@@ -1,0 +1,26 @@
+import { createRouter, createWebHistory } from "vue-router";
+import HomeView from "../views/HomeView.vue";
+import LibraryView from "../views/LibraryView.vue";
+import CategoriesLibraryView from "../views/library/CategoriesLibraryView.vue";
+import SettingsView from "../views/SettingsView.vue";
+
+export const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    { path: "/", name: "home", component: HomeView },
+    { path: "/review", redirect: "/" },
+    {
+      path: "/library",
+      component: LibraryView,
+      redirect: "/library/categories",
+      children: [
+        {
+          path: "categories",
+          name: "library-categories",
+          component: CategoriesLibraryView,
+        },
+      ],
+    },
+    { path: "/settings", name: "settings", component: SettingsView },
+  ],
+});

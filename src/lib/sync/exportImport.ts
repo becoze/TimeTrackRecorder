@@ -1,0 +1,233 @@
+import {
+  getActivityByUuid,
+  insertActivityFromExport,
+  listAllActivities,
+  replaceActivityByUuid,
+  wipeActivities,
+} from "../db/activities";
+import {
+  getCategoryByUuid,
+  insertCategory,
+  listAllCategories,
+  replaceCategoryByUuid,
+  setCategoryParentId,
+  wipeCategories,
+} from "../db/categories";
+import {
+  getTemplateByUuid,
+  insertTemplate,
+  listAllTemplates,
+  replaceTemplateByUuid,
+  wipeTemplates,
+} from "../db/templates";
+import {
+  defaultExportFilename,
+  isNewerTimestamp,
+  parseExportBundle,
+  stringifyExportBundle,
+} from "./bundle";
+import type {
+  ExportActivity,
+  ExportBundle,
+  ExportCategory,
+  ExportTemplate,
+  ImportMode,
+  ImportStats,
+} from "./types";
+
+function emptyStats(): ImportStats {
+  return {
+    activitiesInserted: 0,
+    activitiesUpdated: 0,
+    activitiesSkipped: 0,
+    categoriesInserted: 0,
+    categoriesUpdated: 0,
+    categoriesSkipped: 0,
+    templatesInserted: 0,
+    templatesUpdated: 0,
+    templatesSkipped: 0,
+  };
+}
+
+export async function buildExportBundle(): Promise<ExportBundle> {
+  const [activities, categories, templates] = await Promise.all([
+    listAllActivities(),
+    listAllCategories(),
+    listAllTemplates(),
+  ]);
+
+  return {
+    format_version: 2,
+    exported_at: new Date().toISOString(),
+    activities: activities.map(
+      (a): ExportActivity => ({
+        uuid: a.uuid,
+        topic: a.topic,
+        colour: a.colour,
+        start_at: a.start_at,
+        end_at: a.end_at,
+        note: a.note,
+        updated_at: a.updated_at,
+        deleted_at: a.deleted_at,
+      }),
+    ),
+    categories: categories.map((c): ExportCategory => {
+      const parent = c.parent_id
+        ? categories.find((p) => p.id === c.parent_id)
+        : undefined;
+      return {
+        uuid: c.uuid,
+        name: c.name,
+        colour: c.colour,
+        parent_uuid: parent?.uuid ?? null,
+        updated_at: c.updated_at,
+        deleted_at: c.deleted_at,
+      };
+    }),
+    templates: templates.map(
+      (t): ExportTemplate => ({
+        uuid: t.uuid,
+        name: t.name,
+        colour: t.colour,
+        topic: t.topic,
+        note: t.note,
+        updated_at: t.updated_at,
+        deleted_at: t.deleted_at,
+      }),
+    ),
+  };
+}
+
+async function applyCategoryParentLinks(
+  rows: ExportCategory[],
+): Promise<void> {
+  for (let pass = 0; pass < 3; pass++) {
+    for (const row of rows) {
+      if (!row.parent_uuid) continue;
+      const child = await getCategoryByUuid(row.uuid);
+      const parent = await getCategoryByUuid(row.parent_uuid);
+      if (!child || !parent) continue;
+      if (parent.id === child.id) continue;
+      if (child.parent_id === parent.id) continue;
+      try {
+        await setCategoryParentId(child.id, parent.id);
+      } catch {
+        // Depth/missing parent: leave as-is.
+      }
+    }
+  }
+}
+
+async function mergeActivity(
+  row: ExportActivity,
+  stats: ImportStats,
+): Promise<void> {
+  const local = await getActivityByUuid(row.uuid);
+  if (!local) {
+    await insertActivityFromExport(row);
+    stats.activitiesInserted += 1;
+    return;
+  }
+  if (isNewerTimestamp(row.updated_at, local.updated_at)) {
+    await replaceActivityByUuid(row);
+    stats.activitiesUpdated += 1;
+    return;
+  }
+  stats.activitiesSkipped += 1;
+}
+
+async function mergeCategory(
+  row: ExportCategory,
+  stats: ImportStats,
+): Promise<void> {
+  const local = await getCategoryByUuid(row.uuid);
+  const payload = {
+    uuid: row.uuid,
+    name: row.name,
+    colour: row.colour ?? null,
+    parent_id: null as number | null,
+    updated_at: row.updated_at,
+    deleted_at: row.deleted_at,
+  };
+  if (!local) {
+    await insertCategory(payload);
+    stats.categoriesInserted += 1;
+    return;
+  }
+  if (isNewerTimestamp(row.updated_at, local.updated_at)) {
+    await replaceCategoryByUuid(payload);
+    stats.categoriesUpdated += 1;
+    return;
+  }
+  stats.categoriesSkipped += 1;
+}
+
+async function mergeTemplate(
+  row: ExportTemplate,
+  stats: ImportStats,
+): Promise<void> {
+  const local = await getTemplateByUuid(row.uuid);
+  if (!local) {
+    await insertTemplate(row);
+    stats.templatesInserted += 1;
+    return;
+  }
+  if (isNewerTimestamp(row.updated_at, local.updated_at)) {
+    await replaceTemplateByUuid(row);
+    stats.templatesUpdated += 1;
+    return;
+  }
+  stats.templatesSkipped += 1;
+}
+
+/** Apply bundle: merge (LWW by updated_at) or replace (wipe entities, keep settings). */
+export async function applyImportBundle(
+  bundle: ExportBundle,
+  mode: ImportMode,
+): Promise<ImportStats> {
+  const stats = emptyStats();
+
+  if (mode === "replace") {
+    // FK-safe order: activities + templates before categories.
+    await wipeActivities();
+    await wipeTemplates();
+    await wipeCategories();
+
+    for (const row of bundle.categories) {
+      await insertCategory({
+        uuid: row.uuid,
+        name: row.name,
+        colour: row.colour ?? null,
+        parent_id: null,
+        updated_at: row.updated_at,
+        deleted_at: row.deleted_at,
+      });
+      stats.categoriesInserted += 1;
+    }
+    await applyCategoryParentLinks(bundle.categories);
+    for (const row of bundle.templates) {
+      await insertTemplate(row);
+      stats.templatesInserted += 1;
+    }
+    for (const row of bundle.activities) {
+      await insertActivityFromExport(row);
+      stats.activitiesInserted += 1;
+    }
+    return stats;
+  }
+
+  // Categories first so future linkage can resolve; templates next; activities last.
+  for (const row of bundle.categories) {
+    await mergeCategory(row, stats);
+  }
+  await applyCategoryParentLinks(bundle.categories);
+  for (const row of bundle.templates) {
+    await mergeTemplate(row, stats);
+  }
+  for (const row of bundle.activities) {
+    await mergeActivity(row, stats);
+  }
+  return stats;
+}
+
+export { defaultExportFilename, parseExportBundle, stringifyExportBundle };

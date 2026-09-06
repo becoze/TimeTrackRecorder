@@ -1,0 +1,846 @@
+<script setup lang="ts">
+import {
+  computed,
+  nextTick,
+  onMounted,
+  onUnmounted,
+  reactive,
+  ref,
+  watch,
+} from "vue";
+import { useRouter } from "vue-router";
+import CategoryBranch from "../../components/Library/CategoryBranch.vue";
+import CategoryPanel from "../../components/Library/CategoryPanel.vue";
+import CategoryTag from "../../components/Library/CategoryTag.vue";
+import { useCategories } from "../../composables/useCategories";
+import {
+  applyMoveInMemory,
+  CATEGORY_DRAG_THRESHOLD_PX,
+  currentSlot,
+  desiredDepthFromX,
+  desiredIndexFromY,
+  flattenHidingChildren,
+  pickLegalSlot,
+  slotDepth,
+  slotEq,
+  type DropSlot,
+} from "../../lib/categories/drag";
+import { buildCategoryTree } from "../../lib/categories/nest";
+import { listActivitiesByCategory } from "../../lib/db/activities";
+import {
+  applyUsageFilter,
+  defaultSelectedColours,
+  emptyUsageFilter,
+  type UsageFilterState,
+} from "../../lib/filter/usageFilter";
+import {
+  aoDurationMinutes,
+  aoLocalTimeLabels,
+  isDotUtc,
+  utcIsoToLocalParts,
+} from "../../lib/timeline/aoInterval";
+import {
+  prefersReducedMotion,
+  runSpringFrameLoop,
+  SPRING_DIRECT,
+  SpringValue,
+} from "../../lib/timeline/spring";
+import type { ActivityObject } from "../../lib/models/types";
+import type { Category } from "../../lib/models/types";
+
+const router = useRouter();
+const { load, tree, categories, create, update, remove, move, error } =
+  useCategories();
+
+const treeCardRef = ref<HTMLElement | null>(null);
+const cardBodyRef = ref<HTMLElement | null>(null);
+const treeScrollRef = ref<HTMLElement | null>(null);
+const panelDockRef = ref<HTMLElement | null>(null);
+const expanded = ref<Record<number, boolean>>({});
+const openId = ref<number | null>(null);
+const usageOpen = ref<Record<number, boolean>>({});
+const filterOpen = ref<number | null>(null);
+const filters = reactive<Record<number, UsageFilterState>>({});
+const usages = reactive<Record<number, ActivityObject[]>>({});
+const pendingDelete = ref<number | null>(null);
+const colourPickFor = ref<number | null>(null);
+const movingId = ref<number | null>(null);
+const previewSlot = ref<DropSlot | null>(null);
+const ghost = ref<{
+  x: number;
+  y: number;
+  name: string;
+  colour: string | null;
+} | null>(null);
+const offsets = reactive<Record<number, { x: number; y: number }>>({});
+const insertLine = ref<{ top: number; left: number; width: number } | null>(
+  null,
+);
+const connector = ref<{
+  d: string;
+  width: number;
+  height: number;
+} | null>(null);
+
+type Press = { id: number; x: number; y: number; ox: number; oy: number };
+let press: Press | null = null;
+let expandSnap: { id: number; open: boolean } | null = null;
+let treeLeft = 0;
+let treeTop = 0;
+let indentPx = 28;
+let rowH = 36;
+const springs = new Map<number, { x: SpringValue; y: SpringValue }>();
+let stopSprings: (() => void) | null = null;
+
+function onDocColourDown(e: PointerEvent) {
+  if (colourPickFor.value == null) return;
+  const t = e.target;
+  if (t instanceof Element && t.closest("[data-colour-pick]")) return;
+  colourPickFor.value = null;
+}
+
+onMounted(() => {
+  void load();
+  window.addEventListener("pointermove", onWinMove);
+  window.addEventListener("pointerup", onWinUp);
+  window.addEventListener("pointercancel", onWinUp);
+  window.addEventListener("keydown", onKey);
+  window.addEventListener("resize", syncChrome);
+  document.addEventListener("pointerdown", onDocColourDown, true);
+});
+onUnmounted(() => {
+  window.removeEventListener("pointermove", onWinMove);
+  window.removeEventListener("pointerup", onWinUp);
+  window.removeEventListener("pointercancel", onWinUp);
+  window.removeEventListener("keydown", onKey);
+  window.removeEventListener("resize", syncChrome);
+  document.removeEventListener("pointerdown", onDocColourDown, true);
+  stopSprings?.();
+});
+
+const displayTree = computed(() => {
+  const mid = movingId.value;
+  const s = previewSlot.value;
+  if (mid == null || s == null) return tree.value;
+  return buildCategoryTree(
+    applyMoveInMemory(categories.value, mid, s.parentId, s.beforeId),
+  );
+});
+
+const openCat = computed(() => {
+  const id = openId.value;
+  if (id == null || movingId.value != null) return null;
+  return categories.value.find((c) => c.id === id) ?? null;
+});
+
+function isExpanded(id: number): boolean {
+  if (movingId.value === id) return false;
+  return expanded.value[id] !== false;
+}
+
+function toggleExpand(id: number, e: Event) {
+  e.stopPropagation();
+  if (movingId.value != null) return;
+  expanded.value = { ...expanded.value, [id]: !isExpanded(id) };
+  void nextTick(syncChrome);
+}
+
+function isOpen(id: number): boolean {
+  if (movingId.value != null) return false;
+  return openId.value === id;
+}
+
+async function togglePanel(cat: Category) {
+  if (movingId.value != null) return;
+  if (openId.value === cat.id) {
+    openId.value = null;
+    void nextTick(syncChrome);
+    return;
+  }
+  openId.value = cat.id;
+  await loadUsage(cat);
+  await nextTick();
+  syncChrome();
+}
+
+async function loadUsage(cat: Category) {
+  const rows = await listActivitiesByCategory(cat.id);
+  usages[cat.id] = rows;
+  if (!filters[cat.id]) {
+    filters[cat.id] = {
+      ...emptyUsageFilter(),
+      selectedColours: defaultSelectedColours(
+        cat.colour,
+        rows.map((r) => r.colour ?? ""),
+      ),
+    };
+  }
+}
+
+function filteredUsage(id: number): ActivityObject[] {
+  const rows = usages[id] ?? [];
+  const f = filters[id];
+  if (!f) return rows;
+  return applyUsageFilter(rows, f);
+}
+
+function prettyDate(iso: string): string {
+  const [y, m, d] = iso.split("-");
+  if (!y || !m || !d) return iso;
+  return `${d}/${m}/${y}`;
+}
+
+function usageRow(ao: ActivityObject): {
+  duration: string;
+  time: string;
+  date: string;
+} {
+  const parts = utcIsoToLocalParts(ao.start_at);
+  const labels = aoLocalTimeLabels(ao.start_at, ao.end_at);
+  const date = prettyDate(parts.date);
+  if (isDotUtc(ao.start_at, ao.end_at)) {
+    return { duration: "Event", time: labels.start_time, date };
+  }
+  const dur = aoDurationMinutes(ao.start_at, ao.end_at);
+  return {
+    duration: formatUsageMinutes(dur),
+    time: `${labels.start_time}–${labels.end_time}`,
+    date,
+  };
+}
+
+function formatUsageMinutes(min: number): string {
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  if (m === 0) return `${h} h`;
+  return `${h} h ${String(m).padStart(2, "0")} min`;
+}
+
+function jumpAo(id: number) {
+  void router.push({ path: "/", query: { ao: String(id) } });
+}
+
+function applyFilter(id: number) {
+  filterOpen.value = null;
+  const cat = categories.value.find((c) => c.id === id);
+  if (cat) void loadUsage(cat);
+}
+
+function rowStyle(id: number): Record<string, string> {
+  const o = offsets[id];
+  if (!o || (o.x === 0 && o.y === 0)) return {};
+  return { transform: `translate(${o.x}px, ${o.y}px)` };
+}
+
+function measureRoot(): HTMLElement | null {
+  return treeScrollRef.value;
+}
+
+function measureRows(): Map<number, DOMRect> {
+  const out = new Map<number, DOMRect>();
+  const root = measureRoot();
+  if (!root) return out;
+  for (const el of root.querySelectorAll<HTMLElement>("[data-cat-row]")) {
+    const id = Number(el.dataset.catId);
+    if (Number.isFinite(id)) out.set(id, el.getBoundingClientRect());
+  }
+  return out;
+}
+
+function layoutPoint(id: number, visual: DOMRect): { x: number; y: number } {
+  const o = offsets[id] ?? { x: 0, y: 0 };
+  return { x: visual.left - o.x, y: visual.top - o.y };
+}
+
+function captureMetrics() {
+  const rows = measureRows();
+  let minTop = Infinity;
+  let d0: number | null = null;
+  let d1: number | null = null;
+  let h = 0;
+  const root = measureRoot();
+  for (const [id, r] of rows) {
+    const p = layoutPoint(id, r);
+    if (p.y < minTop) minTop = p.y;
+    const depth = Number(
+      root
+        ?.querySelector(`[data-cat-row][data-cat-id="${id}"]`)
+        ?.getAttribute("data-cat-depth") ?? 0,
+    );
+    if (depth === 0 && d0 == null) d0 = p.x;
+    if (depth === 1 && d1 == null) d1 = p.x;
+    if (!h) h = r.height;
+  }
+  treeTop = Number.isFinite(minTop) ? minTop : 0;
+  treeLeft = d0 ?? root?.getBoundingClientRect().left ?? 0;
+  indentPx = d1 != null && d0 != null ? Math.max(16, d1 - d0) : 28;
+  rowH = h > 0 ? h : 32;
+}
+
+function applyOffsets() {
+  for (const [id, s] of springs) {
+    offsets[id] = { x: s.x.value, y: s.y.value };
+  }
+  syncChrome();
+}
+
+function flipFrom(prev: Map<number, DOMRect>) {
+  const next = measureRows();
+  const mid = movingId.value;
+  for (const [id, lastVis] of next) {
+    const last = layoutPoint(id, lastVis);
+    const firstVis = prev.get(id);
+    const first = firstVis ? layoutPoint(id, firstVis) : last;
+    let pair = springs.get(id);
+    if (!pair) {
+      pair = {
+        x: new SpringValue(0, SPRING_DIRECT),
+        y: new SpringValue(0, SPRING_DIRECT),
+      };
+      springs.set(id, pair);
+    }
+    if (id === mid) {
+      pair.x.jump(0);
+      pair.y.jump(0);
+      offsets[id] = { x: 0, y: 0 };
+      continue;
+    }
+    const dx = first.x - last.x;
+    const dy = first.y - last.y;
+    pair.x.value += dx;
+    pair.y.value += dy;
+    pair.x.setTarget(0);
+    pair.y.setTarget(0);
+  }
+  applyOffsets();
+  stopSprings?.();
+  if (prefersReducedMotion()) {
+    for (const s of springs.values()) {
+      s.x.jump(0);
+      s.y.jump(0);
+    }
+    applyOffsets();
+    return;
+  }
+  const list = [...springs.values()].flatMap((s) => [s.x, s.y]);
+  stopSprings = runSpringFrameLoop(list, applyOffsets);
+}
+
+function setGhost(e: PointerEvent, p: Press) {
+  const cat = categories.value.find((c) => c.id === p.id);
+  ghost.value = {
+    x: e.clientX - p.ox,
+    y: e.clientY - p.oy,
+    name: cat?.name ?? "",
+    colour: cat?.colour ?? null,
+  };
+}
+
+async function enterMove(p: Press, e: PointerEvent) {
+  const prev = measureRows();
+  expandSnap = { id: p.id, open: expanded.value[p.id] !== false };
+  movingId.value = p.id;
+  expanded.value = { ...expanded.value, [p.id]: false };
+  previewSlot.value = currentSlot(categories.value, p.id);
+  setGhost(e, p);
+  await nextTick();
+  if (movingId.value !== p.id) return;
+  captureMetrics();
+  flipFrom(prev);
+  updatePreview(e);
+}
+
+function updatePreview(e: PointerEvent) {
+  const mid = movingId.value;
+  if (mid == null || !press) return;
+  setGhost(e, press);
+  const visible = flattenHidingChildren(displayTree.value, mid);
+  const slot = pickLegalSlot(
+    categories.value,
+    mid,
+    desiredDepthFromX(e.clientX, treeLeft, indentPx),
+    desiredIndexFromY(e.clientY, treeTop, rowH, visible.length),
+  );
+  if (previewSlot.value && slotEq(previewSlot.value, slot)) {
+    syncChrome();
+    return;
+  }
+  const prev = measureRows();
+  previewSlot.value = slot;
+  void nextTick(() => flipFrom(prev));
+}
+
+function insideTree(e: PointerEvent): boolean {
+  const r = treeCardRef.value?.getBoundingClientRect();
+  if (!r) return false;
+  return (
+    e.clientX >= r.left &&
+    e.clientX <= r.right &&
+    e.clientY >= r.top &&
+    e.clientY <= r.bottom
+  );
+}
+
+function endMove(commit: boolean) {
+  const mid = movingId.value;
+  const slot = previewSlot.value;
+  const snap = expandSnap;
+  expandSnap = null;
+  press = null;
+  ghost.value = null;
+  const prev = measureRows();
+  const persist =
+    commit &&
+    mid != null &&
+    slot != null &&
+    !slotEq(currentSlot(categories.value, mid), slot);
+  movingId.value = null;
+  previewSlot.value = null;
+  insertLine.value = null;
+  if (mid != null && snap != null && snap.id === mid) {
+    expanded.value = { ...expanded.value, [mid]: snap.open };
+  }
+  void (async () => {
+    if (persist && mid != null && slot) {
+      await move(mid, slot.parentId, slot.beforeId);
+    }
+    await nextTick();
+    flipFrom(prev);
+    syncChrome();
+  })();
+}
+
+function onTagPointerDown(cat: Category, e: PointerEvent) {
+  if (e.button !== 0) return;
+  const grip = e.currentTarget as HTMLElement;
+  const row = grip.closest("[data-cat-row]");
+  const pill = row?.querySelector<HTMLElement>(".tag-btn");
+  const r = (pill ?? grip).getBoundingClientRect();
+  press = {
+    id: cat.id,
+    x: e.clientX,
+    y: e.clientY,
+    ox: e.clientX - r.left,
+    oy: e.clientY - r.top,
+  };
+}
+
+function onWinMove(e: PointerEvent) {
+  if (!press) return;
+  if (movingId.value == null) {
+    const dx = e.clientX - press.x;
+    const dy = e.clientY - press.y;
+    if (Math.hypot(dx, dy) < CATEGORY_DRAG_THRESHOLD_PX) return;
+    void enterMove(press, e);
+    return;
+  }
+  updatePreview(e);
+}
+
+function onWinUp(e: PointerEvent) {
+  if (movingId.value != null) {
+    endMove(insideTree(e));
+    return;
+  }
+  press = null;
+}
+
+function onKey(e: KeyboardEvent) {
+  if (e.key === "Escape" && movingId.value != null) {
+    e.preventDefault();
+    endMove(false);
+  }
+}
+
+function syncInsertLine() {
+  const mid = movingId.value;
+  const slot = previewSlot.value;
+  const scroll = treeScrollRef.value;
+  if (mid == null || slot == null || !scroll) {
+    insertLine.value = null;
+    return;
+  }
+  const row = scroll.querySelector<HTMLElement>(
+    `[data-cat-row][data-cat-id="${mid}"]`,
+  );
+  const box = scroll.getBoundingClientRect();
+  if (!row) {
+    insertLine.value = null;
+    return;
+  }
+  const r = row.getBoundingClientRect();
+  const depth = slotDepth(categories.value, slot);
+  const left = 10 + depth * indentPx;
+  insertLine.value = {
+    top: r.top + r.height / 2 - box.top + scroll.scrollTop,
+    left,
+    width: Math.max(24, box.width - left - 12),
+  };
+}
+
+function syncConnector() {
+  const id = openId.value;
+  const body = cardBodyRef.value;
+  const scroll = treeScrollRef.value;
+  const dock = panelDockRef.value;
+  if (id == null || movingId.value != null || !body || !scroll || !dock) {
+    connector.value = null;
+    return;
+  }
+  const row = scroll.querySelector<HTMLElement>(
+    `[data-cat-row][data-cat-id="${id}"]`,
+  );
+  const handle = row?.querySelector<HTMLElement>(".grip");
+  const name = dock.querySelector<HTMLElement>("[data-name-row]");
+  if (!row || !handle || !name) {
+    connector.value = null;
+    return;
+  }
+  const a = handle.getBoundingClientRect();
+  const clip = scroll.getBoundingClientRect();
+  if (a.bottom < clip.top || a.top > clip.bottom) {
+    connector.value = null;
+    return;
+  }
+  const n = name.getBoundingClientRect();
+  const panel = dock.getBoundingClientRect();
+  const o = body.getBoundingClientRect();
+  const startX = a.right - o.left;
+  const startY = a.top + a.height / 2 - o.top;
+  const endX = panel.left - o.left;
+  const endY = n.top + n.height / 2 - o.top;
+  const gutterX = Math.max(startX, endX - 10);
+  const d =
+    Math.abs(startY - endY) < 2
+      ? `M ${startX} ${startY} H ${endX}`
+      : `M ${startX} ${startY} H ${gutterX} V ${endY} H ${endX}`;
+  connector.value = { d, width: o.width, height: o.height };
+}
+
+function syncChrome() {
+  syncInsertLine();
+  syncConnector();
+}
+
+function onTreeScroll() {
+  syncChrome();
+}
+
+watch(openCat, async () => {
+  await nextTick();
+  syncChrome();
+});
+
+function confirmDelete() {
+  const id = pendingDelete.value;
+  pendingDelete.value = null;
+  if (id == null) return;
+  if (openId.value === id) openId.value = null;
+  void remove(id);
+}
+</script>
+
+<template>
+  <section class="page">
+    <div
+      ref="treeCardRef"
+      class="tree-card"
+      :class="{ dnd: movingId != null }"
+    >
+      <header class="tree-head">Categories</header>
+      <p v-if="error" class="err">{{ error }}</p>
+      <div ref="cardBodyRef" class="card-body">
+        <div ref="treeScrollRef" class="tree-scroll" @scroll="onTreeScroll">
+          <p v-if="displayTree.length === 0" class="empty">No categories yet.</p>
+          <ul class="tree" :class="{ dnd: movingId != null }">
+            <CategoryBranch
+              v-for="node in displayTree"
+              :key="node.category.id"
+              :node="node"
+              :depth="0"
+              :moving-id="movingId"
+              :is-open="isOpen"
+              :is-expanded="isExpanded"
+              :row-style="rowStyle"
+              @toggle-expand="toggleExpand"
+              @toggle-panel="togglePanel"
+              @tag-pointer-down="onTagPointerDown"
+            />
+          </ul>
+          <div
+            v-if="insertLine"
+            class="insert-line"
+            :style="{
+              top: `${insertLine.top}px`,
+              left: `${insertLine.left}px`,
+              width: `${insertLine.width}px`,
+            }"
+          />
+        </div>
+        <svg
+          v-if="connector"
+          class="connector"
+          :viewBox="`0 0 ${connector.width} ${connector.height}`"
+          :width="connector.width"
+          :height="connector.height"
+          aria-hidden="true"
+        >
+          <path
+            :d="connector.d"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="square"
+            stroke-linejoin="miter"
+          />
+        </svg>
+        <div v-if="openCat" ref="panelDockRef" class="panel-dock">
+          <CategoryPanel
+            :category="openCat"
+            :usages="usages"
+            :filters="filters"
+            :usage-open="usageOpen"
+            :filter-open="filterOpen"
+            :colour-pick-for="colourPickFor"
+            :filtered-usage="filteredUsage"
+            :usage-row="usageRow"
+            @toggle-panel="togglePanel"
+            @update-name="(id, name) => update(id, { name })"
+            @update-colour="
+              (id, hex) => {
+                void update(id, { colour: hex });
+                colourPickFor = null;
+              }
+            "
+            @toggle-usage="(id) => (usageOpen[id] = !usageOpen[id])"
+            @toggle-filter="(id) => (filterOpen = filterOpen === id ? null : id)"
+            @filter-apply="applyFilter"
+            @update-filter="(id, f) => (filters[id] = f)"
+            @jump="jumpAo"
+            @ask-delete="pendingDelete = $event"
+            @toggle-colour-pick="
+              colourPickFor = colourPickFor === $event ? null : $event
+            "
+          />
+        </div>
+      </div>
+      <footer class="tree-foot">
+        <button type="button" class="btn primary" @click="create({})">
+          + Add tags
+        </button>
+      </footer>
+    </div>
+
+    <Teleport to="body">
+      <div
+        v-if="ghost"
+        class="cat-ghost"
+        :style="{ left: `${ghost.x}px`, top: `${ghost.y}px` }"
+      >
+        <CategoryTag :name="ghost.name" :colour="ghost.colour" />
+      </div>
+    </Teleport>
+
+    <div v-if="pendingDelete != null" class="overlay" role="dialog">
+      <div class="dialog">
+        <h3>Delete this category?</h3>
+        <p>Deletes descendants. Those activities become uncategorized.</p>
+        <div class="dialog-actions">
+          <button type="button" class="btn" @click="pendingDelete = null">
+            Cancel
+          </button>
+          <button type="button" class="btn danger" @click="confirmDelete">
+            Delete
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.page {
+  position: relative;
+}
+.tree-card {
+  display: flex;
+  flex-direction: column;
+  width: 50%;
+  max-height: min(36rem, calc(100vh - 12rem));
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--color-text) 10%, transparent);
+}
+.card-body {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  gap: 16px;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+}
+.tree-card.dnd {
+  user-select: none;
+  cursor: grabbing;
+}
+.tree-head {
+  flex: 0 0 auto;
+  padding: 10px 12px 8px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text);
+}
+.tree-scroll {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 8rem;
+  overflow: auto;
+  padding: 4px 10px 8px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-text-muted) transparent;
+}
+.tree-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+.tree-scroll::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+.tree-scroll::-webkit-scrollbar-thumb {
+  background: var(--color-text-muted);
+  border-radius: 999px;
+}
+.tree-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.tree-foot {
+  flex: 0 0 auto;
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--color-border);
+}
+.tree {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.tree.dnd :deep(.kids) {
+  animation: none;
+}
+.insert-line {
+  position: absolute;
+  height: 2px;
+  background: var(--color-accent);
+  pointer-events: none;
+  z-index: 4;
+}
+.insert-line::before,
+.insert-line::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  margin-top: -3.5px;
+  border-radius: 999px;
+  background: var(--color-accent);
+}
+.insert-line::before {
+  left: -3px;
+}
+.insert-line::after {
+  right: -3px;
+}
+.connector {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2;
+  color: var(--color-border);
+  overflow: visible;
+}
+.panel-dock {
+  flex: 0 1 360px;
+  align-self: flex-start;
+  min-width: 0;
+  padding-top: 2px;
+  position: relative;
+  z-index: 3;
+}
+.empty,
+.err {
+  font-size: 13px;
+  margin: 0 0 8px;
+}
+.err {
+  color: #c53030;
+  padding: 0 12px;
+}
+.btn {
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+  color: var(--color-text);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.btn.primary {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: #fff;
+}
+.btn.danger {
+  color: #c53030;
+}
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: color-mix(in srgb, var(--color-text) 28%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  z-index: 30;
+}
+.dialog {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-4);
+  max-width: 22rem;
+}
+.dialog h3 {
+  margin: 0 0 var(--space-2);
+  font-size: 15px;
+}
+.dialog p {
+  margin: 0 0 var(--space-3);
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+</style>
+
+<style>
+.cat-ghost {
+  position: fixed;
+  z-index: 40;
+  pointer-events: none;
+  margin: 0;
+}
+</style>

@@ -1,0 +1,938 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { useActivities } from "../../composables/useActivities";
+import { useCreateMethod } from "../../composables/useCreateMethod";
+import { useTimelineViewport } from "../../composables/useTimelineViewport";
+import { COLOUR_CYCLE } from "../../lib/timeline/colourCycle";
+import {
+  aoLocalEndDate,
+  aoLocalStartDate,
+  aoLocalTimeLabels,
+  encodeLocalEndpoints,
+  isCrossLocalDay,
+  utcIsoToLocalParts,
+} from "../../lib/timeline/aoInterval";
+import { parseTimeToMinutes } from "../../lib/timeline/timeMath";
+import AoNoteEditor from "./AoNoteEditor.vue";
+import CategoryTag from "../Library/CategoryTag.vue";
+import { useCategories } from "../../composables/useCategories";
+
+const { selected, dismiss, update, remove } = useActivities();
+const { load: loadCategories, flat: categoryFlat } = useCategories();
+const { precisionBusy } = useCreateMethod();
+const { animateJumpToDate } = useTimelineViewport();
+
+const topic = ref("");
+const note = ref("");
+const noteEditorRef = ref<InstanceType<typeof AoNoteEditor> | null>(null);
+const startDate = ref("");
+const endDate = ref("");
+const startTime = ref("00:00");
+const endTime = ref("00:00");
+const colour = ref<string | null>(null);
+const categoryId = ref<number | null>(null);
+const saveError = ref<string | null>(null);
+const confirmDelete = ref(false);
+const confirmSwap = ref(false);
+const pendingSwap = ref<{
+  startDate: string;
+  startTime: string;
+  endDate: string;
+  endTime: string;
+} | null>(null);
+
+let topicTimer: ReturnType<typeof setTimeout> | null = null;
+let noteTimer: ReturnType<typeof setTimeout> | null = null;
+let syncing = false;
+
+const isOpen = computed(() => selected.value != null);
+const isDot = computed(
+  () =>
+    startDate.value === endDate.value && startTime.value === endTime.value,
+);
+const isMultiDay = computed(() => {
+  const ao = selected.value;
+  if (ao) return isCrossLocalDay(ao.start_at, ao.end_at);
+  return startDate.value !== endDate.value;
+});
+
+function clearTimers() {
+  if (topicTimer) {
+    clearTimeout(topicTimer);
+    topicTimer = null;
+  }
+  if (noteTimer) {
+    clearTimeout(noteTimer);
+    noteTimer = null;
+  }
+}
+
+function hydrateTime(raw: string): string {
+  const t = raw.slice(0, 5);
+  return t === "24:00" ? "23:59" : t;
+}
+
+function hydrateFromSelected() {
+  const ao = selected.value;
+  if (!ao) {
+    topic.value = "";
+    note.value = "";
+    startDate.value = "";
+    endDate.value = "";
+    startTime.value = "00:00";
+    endTime.value = "00:00";
+    colour.value = null;
+    categoryId.value = null;
+    saveError.value = null;
+    confirmSwap.value = false;
+    pendingSwap.value = null;
+    return;
+  }
+  syncing = true;
+  topic.value = ao.topic;
+  note.value = ao.note ?? "";
+  startDate.value = aoLocalStartDate(ao.start_at);
+  endDate.value = aoLocalEndDate(ao.end_at);
+  const labels = aoLocalTimeLabels(ao.start_at, ao.end_at);
+  startTime.value = hydrateTime(labels.start_time);
+  endTime.value = hydrateTime(labels.end_time);
+  colour.value = ao.colour;
+  categoryId.value = ao.category_id;
+  saveError.value = null;
+  confirmSwap.value = false;
+  pendingSwap.value = null;
+  syncing = false;
+}
+
+watch(
+  () => selected.value?.id,
+  (id) => {
+    if (id == null) return;
+    clearTimers();
+    confirmDelete.value = false;
+    hydrateFromSelected();
+  },
+  { immediate: true },
+);
+
+watch(
+  () => selected.value,
+  (ao) => {
+    if (!ao || syncing) return;
+    if (document.activeElement?.closest?.(".property-editor")) return;
+    hydrateFromSelected();
+  },
+  { deep: true },
+);
+
+async function persist(patch: {
+  topic?: string;
+  note?: string | null;
+  colour?: string | null;
+  category_id?: number | null;
+  start_at?: string;
+  end_at?: string;
+}) {
+  const ao = selected.value;
+  if (!ao) return;
+  try {
+    saveError.value = null;
+    await update(ao.id, patch);
+  } catch (e) {
+    saveError.value = e instanceof Error ? e.message : String(e);
+    console.error("Live save failed", e);
+  }
+}
+
+function onTopicInput() {
+  if (syncing || !selected.value) return;
+  if (topicTimer) clearTimeout(topicTimer);
+  topicTimer = setTimeout(() => {
+    const value = topic.value.trim() || "untitled";
+    void persist({ topic: value });
+  }, 200);
+}
+
+function onNoteMarkdown(md: string) {
+  note.value = md;
+  if (syncing || !selected.value) return;
+  if (noteTimer) clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => {
+    void persist({ note: md });
+  }, 200);
+}
+
+function onColourPick(hex: string) {
+  if (!selected.value) return;
+  colour.value = hex;
+  void persist({ colour: hex });
+}
+
+function onCategoryPick(id: number | null) {
+  if (!selected.value) return;
+  categoryId.value = id;
+  void persist({ category_id: id });
+}
+
+function normalizeTime(raw: string): string | null {
+  const m = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(raw.trim());
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h < 0 || h > 24 || min < 0 || min > 59) return null;
+  if (h === 24 && min !== 0) return null;
+  return `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
+}
+
+function normalizeDate(raw: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) return null;
+  const t = Date.parse(`${raw.trim()}T00:00:00`);
+  if (Number.isNaN(t)) return null;
+  return raw.trim();
+}
+
+function persistEndpoints(
+  sDate: string,
+  sTime: string,
+  eDate: string,
+  eTime: string,
+) {
+  const encoded = encodeLocalEndpoints(
+    sDate,
+    parseTimeToMinutes(sTime),
+    eDate,
+    parseTimeToMinutes(eTime),
+  );
+  void persist({ start_at: encoded.start_at, end_at: encoded.end_at });
+}
+
+function onScheduleCommit() {
+  if (syncing || !selected.value || confirmSwap.value) return;
+  const sDate = normalizeDate(startDate.value);
+  const eDate = normalizeDate(endDate.value);
+  const sTime = normalizeTime(startTime.value);
+  const eTime = normalizeTime(endTime.value);
+  if (!sDate || !eDate || !sTime || !eTime) {
+    saveError.value = "Use a valid date and HH:MM";
+    hydrateFromSelected();
+    return;
+  }
+  startDate.value = sDate;
+  endDate.value = eDate;
+  startTime.value = sTime;
+  endTime.value = eTime;
+
+  const startMs = Date.parse(`${sDate}T${sTime}:00`);
+  const endMs = Date.parse(`${eDate}T${eTime}:00`);
+  if (Number.isNaN(startMs) || Number.isNaN(endMs)) {
+    saveError.value = "Use a valid date and HH:MM";
+    hydrateFromSelected();
+    return;
+  }
+
+  if (endMs < startMs) {
+    pendingSwap.value = {
+      startDate: sDate,
+      startTime: sTime,
+      endDate: eDate,
+      endTime: eTime,
+    };
+    confirmSwap.value = true;
+    saveError.value = null;
+    return;
+  }
+
+  persistEndpoints(sDate, sTime, eDate, eTime);
+}
+
+function cancelSwap() {
+  confirmSwap.value = false;
+  pendingSwap.value = null;
+  hydrateFromSelected();
+}
+
+function confirmSwapAction() {
+  const pending = pendingSwap.value;
+  if (!pending) {
+    cancelSwap();
+    return;
+  }
+  startDate.value = pending.endDate;
+  startTime.value = pending.endTime;
+  endDate.value = pending.startDate;
+  endTime.value = pending.startTime;
+  confirmSwap.value = false;
+  pendingSwap.value = null;
+  persistEndpoints(
+    startDate.value,
+    startTime.value,
+    endDate.value,
+    endTime.value,
+  );
+}
+
+async function onClose() {
+  clearTimers();
+  confirmDelete.value = false;
+  confirmSwap.value = false;
+  pendingSwap.value = null;
+  const ao = selected.value;
+  if (ao) {
+    const flushed = noteEditorRef.value?.flush?.() ?? note.value;
+    note.value = flushed;
+    const t = topic.value.trim() || "untitled";
+    if (t !== ao.topic) await persist({ topic: t });
+    if (flushed !== (ao.note ?? "")) await persist({ note: flushed });
+  }
+  await dismiss();
+}
+
+function onShowOnTimeline() {
+  const ao = selected.value;
+  if (!ao) return;
+  const { date, minutes } = utcIsoToLocalParts(ao.start_at);
+  animateJumpToDate(date, minutes);
+}
+
+function openDeleteConfirm() {
+  confirmDelete.value = true;
+}
+
+function cancelDelete() {
+  confirmDelete.value = false;
+}
+
+async function confirmDeleteAction() {
+  const ao = selected.value;
+  if (!ao) return;
+  clearTimers();
+  confirmDelete.value = false;
+  try {
+    await remove(ao.id);
+  } catch (e) {
+    saveError.value = e instanceof Error ? e.message : String(e);
+    console.error("Delete failed", e);
+  }
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if (precisionBusy.value) return;
+
+  if (e.key === "Escape") {
+    if (confirmSwap.value) {
+      e.preventDefault();
+      cancelSwap();
+      return;
+    }
+    if (confirmDelete.value) {
+      e.preventDefault();
+      confirmDelete.value = false;
+      return;
+    }
+    if (!isOpen.value) return;
+    e.preventDefault();
+    void onClose();
+    return;
+  }
+
+  if (e.key === "Delete") {
+    if (!isOpen.value || !selected.value) return;
+    const t = e.target as HTMLElement | null;
+    if (
+      t &&
+      (t.tagName === "INPUT" ||
+        t.tagName === "TEXTAREA" ||
+        t.isContentEditable)
+    ) {
+      return;
+    }
+    e.preventDefault();
+    openDeleteConfirm();
+  }
+}
+
+onMounted(() => {
+  window.addEventListener("keydown", onKeydown);
+  void loadCategories();
+});
+
+onUnmounted(() => {
+  window.removeEventListener("keydown", onKeydown);
+  clearTimers();
+});
+</script>
+
+<template>
+  <aside
+    class="property-editor"
+    aria-label="Activity properties"
+  >
+    <header class="editor-head">
+      <div class="editor-title">
+        <span class="eyebrow">Activity</span>
+        <span class="kind">{{ isDot ? "Dot" : "Line" }}</span>
+      </div>
+      <div class="editor-head-actions">
+        <button
+          type="button"
+          class="btn-secondary btn-reveal"
+          title="Scroll timeline to this activity’s start"
+          @click="onShowOnTimeline"
+        >
+          Show on timeline
+        </button>
+        <button
+          type="button"
+          class="icon-btn"
+          title="Close (Esc)"
+          aria-label="Close editor"
+          @click="onClose"
+        >
+          ✕
+        </button>
+      </div>
+    </header>
+
+    <div class="editor-body">
+      <label class="field">
+        <span class="label">Topic</span>
+        <input
+          v-model="topic"
+          type="text"
+          class="input"
+          autocomplete="off"
+          spellcheck="true"
+          @input="onTopicInput"
+        />
+      </label>
+
+      <div class="field">
+        <span class="label">Colour</span>
+        <div class="swatches" role="listbox" aria-label="Colour">
+          <button
+            v-for="hex in COLOUR_CYCLE"
+            :key="hex"
+            type="button"
+            class="swatch"
+            :class="{ active: colour?.toLowerCase() === hex.toLowerCase() }"
+            :style="{ background: hex }"
+            :title="hex"
+            :aria-label="`Colour ${hex}`"
+            :aria-selected="colour?.toLowerCase() === hex.toLowerCase()"
+            role="option"
+            @click="onColourPick(hex)"
+          />
+        </div>
+      </div>
+
+      <div class="field">
+        <span class="label">Category</span>
+        <div class="cat-picks" role="listbox" aria-label="Category">
+          <button
+            type="button"
+            class="cat-none"
+            :class="{ active: categoryId == null }"
+            role="option"
+            :aria-selected="categoryId == null"
+            @click="onCategoryPick(null)"
+          >
+            None
+          </button>
+          <button
+            v-for="row in categoryFlat"
+            :key="row.category.id"
+            type="button"
+            class="cat-pick"
+            :class="`cat-pick--d${row.depth}`"
+            role="option"
+            :aria-selected="categoryId === row.category.id"
+            @click="onCategoryPick(row.category.id)"
+          >
+            <CategoryTag
+              :name="row.category.name"
+              :colour="row.category.colour"
+              :active="categoryId === row.category.id"
+            />
+          </button>
+        </div>
+      </div>
+
+      <div class="field">
+        <span class="label">
+          Schedule
+          <span v-if="isMultiDay" class="overnight-tag">Multi-day</span>
+        </span>
+        <div class="schedule-grid">
+          <label class="field">
+            <span class="label-sub">Start date</span>
+            <input
+              v-model="startDate"
+              type="date"
+              class="input"
+              @change="onScheduleCommit"
+              @blur="onScheduleCommit"
+            />
+          </label>
+          <label class="field">
+            <span class="label-sub">Start time</span>
+            <input
+              v-model="startTime"
+              type="time"
+              class="input"
+              step="300"
+              @change="onScheduleCommit"
+              @blur="onScheduleCommit"
+            />
+          </label>
+          <label class="field">
+            <span class="label-sub">End date</span>
+            <input
+              v-model="endDate"
+              type="date"
+              class="input"
+              @change="onScheduleCommit"
+              @blur="onScheduleCommit"
+            />
+          </label>
+          <label class="field">
+            <span class="label-sub">End time</span>
+            <input
+              v-model="endTime"
+              type="time"
+              class="input"
+              step="300"
+              @change="onScheduleCommit"
+              @blur="onScheduleCommit"
+            />
+          </label>
+        </div>
+      </div>
+
+      <div class="field field--note">
+        <span class="label">Note</span>
+        <AoNoteEditor
+          v-if="selected"
+          :key="selected.id"
+          ref="noteEditorRef"
+          :model-value="note"
+          @update:model-value="onNoteMarkdown"
+        />
+      </div>
+
+      <p v-if="saveError" class="error">{{ saveError }}</p>
+      <p class="hint">Changes save automatically. Esc closes. Delete removes.</p>
+
+      <div class="danger-zone">
+        <button
+          type="button"
+          class="btn-danger"
+          @click="openDeleteConfirm"
+        >
+          Delete activity
+        </button>
+      </div>
+    </div>
+
+    <div
+      v-if="confirmSwap"
+      class="confirm-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="swap-title"
+    >
+      <div class="confirm-card">
+        <div class="confirm-card-head">
+          <h3 id="swap-title">End is before start</h3>
+          <button
+            type="button"
+            class="icon-btn"
+            title="Cancel"
+            aria-label="Cancel swap"
+            @click="cancelSwap"
+          >
+            ✕
+          </button>
+        </div>
+        <p>
+          Swap start and end so the activity is chronological?
+        </p>
+        <div class="confirm-actions">
+          <button type="button" class="btn-secondary" @click="cancelSwap">
+            Cancel
+          </button>
+          <button type="button" class="btn-primary" @click="confirmSwapAction">
+            OK — swap
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div
+      v-if="confirmDelete"
+      class="confirm-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="delete-title"
+    >
+      <div class="confirm-card">
+        <h3 id="delete-title">Delete this activity?</h3>
+        <p>This removes it from the timeline. You can cancel if this was a mistake.</p>
+        <div class="confirm-actions">
+          <button type="button" class="btn-secondary" @click="cancelDelete">
+            Cancel
+          </button>
+          <button type="button" class="btn-danger" @click="confirmDeleteAction">
+            Delete
+          </button>
+        </div>
+      </div>
+    </div>
+  </aside>
+</template>
+
+<style scoped>
+.property-editor {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface);
+  font-family: var(--font-sans);
+  box-sizing: border-box;
+}
+
+.editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+  flex: 0 0 auto;
+}
+
+.editor-head-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.btn-reveal {
+  padding: var(--space-1) var(--space-2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.editor-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.eyebrow {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.kind {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.icon-btn {
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  color: var(--color-text);
+  line-height: 1;
+}
+
+.icon-btn:hover {
+  background: var(--color-bg);
+}
+
+.editor-body {
+  padding: var(--space-4);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  flex: 1;
+  min-height: 0;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.field--row {
+  flex-direction: row;
+  gap: var(--space-3);
+}
+
+.grow {
+  flex: 1;
+}
+
+.schedule-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+}
+
+.label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.label-sub {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.overnight-tag {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--color-accent);
+  background: rgba(43, 108, 176, 0.12);
+  padding: 1px 5px;
+  border-radius: 2px;
+}
+
+.input {
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+  color: var(--color-text);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-3);
+  font: inherit;
+  font-size: 13px;
+}
+
+.input:focus {
+  outline: 2px solid color-mix(in srgb, var(--color-accent) 45%, transparent);
+  outline-offset: 1px;
+  background: var(--color-surface);
+}
+
+.textarea {
+  resize: vertical;
+  min-height: 8rem;
+  line-height: 1.45;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.swatch {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  border: 2px solid transparent;
+  cursor: pointer;
+  padding: 0;
+}
+
+.swatch.active {
+  border-color: var(--color-text);
+  box-shadow: 0 0 0 2px var(--color-surface);
+}
+
+.swatch:hover {
+  filter: brightness(0.95);
+}
+
+.cat-picks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.cat-pick {
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+}
+
+.cat-pick--d1 {
+  margin-left: 8px;
+}
+
+.cat-pick--d2 {
+  margin-left: 16px;
+}
+
+.cat-none {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  border: 1px dashed var(--color-border);
+  background: var(--color-bg);
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cat-none.active {
+  border-style: solid;
+  color: var(--color-text);
+  box-shadow: 0 0 0 2px var(--color-surface), 0 0 0 4px var(--color-text);
+}
+
+.error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--timeline-now);
+}
+
+.hint {
+  margin: 0;
+  font-size: 11px;
+  color: var(--color-text-muted);
+}
+
+.danger-zone {
+  margin-top: auto;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.btn-danger {
+  width: 100%;
+  border: 1px solid #c53030;
+  background: #fff5f5;
+  color: #c53030;
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-3);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-danger:hover {
+  background: #c53030;
+  color: #fff;
+}
+
+.btn-secondary {
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-3);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-secondary:hover {
+  background: var(--color-bg);
+}
+
+.btn-primary {
+  border: 1px solid var(--color-accent);
+  background: var(--color-accent);
+  color: #fff;
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-3);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-primary:hover {
+  filter: brightness(0.95);
+}
+
+.confirm-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(26, 29, 36, 0.35);
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  z-index: 2;
+}
+
+.confirm-card {
+  width: 100%;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-4);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+}
+
+.confirm-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.confirm-card-head h3 {
+  margin: 0;
+}
+
+.confirm-card h3 {
+  margin: 0 0 var(--space-2);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.confirm-card p {
+  margin: 0 0 var(--space-4);
+  font-size: 13px;
+  color: var(--color-text-muted);
+  line-height: 1.45;
+}
+
+.confirm-actions {
+  display: flex;
+  gap: var(--space-2);
+  justify-content: flex-end;
+}
+
+.confirm-actions .btn-danger {
+  width: auto;
+}
+</style>

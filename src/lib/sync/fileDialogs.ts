@@ -1,0 +1,59 @@
+import { open, save } from "@tauri-apps/plugin-dialog";
+import { readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
+import {
+  applyImportBundle,
+  buildExportBundle,
+  defaultExportFilename,
+  parseExportBundle,
+  stringifyExportBundle,
+} from "./exportImport";
+import type { ImportMode, ImportStats } from "./types";
+
+export interface ExportResult {
+  path: string;
+  activityCount: number;
+  categoryCount: number;
+  templateCount: number;
+}
+
+export interface ImportResult {
+  path: string;
+  mode: ImportMode;
+  stats: ImportStats;
+}
+
+/** Native save dialog → write format_version 2 JSON. Cancel → null. */
+export async function exportToFile(): Promise<ExportResult | null> {
+  const path = await save({
+    title: "Export TimeTrack data",
+    defaultPath: defaultExportFilename(),
+    filters: [{ name: "JSON", extensions: ["json"] }],
+  });
+  if (!path) return null;
+
+  const bundle = await buildExportBundle();
+  await writeTextFile(path, stringifyExportBundle(bundle));
+  return {
+    path,
+    activityCount: bundle.activities.length,
+    categoryCount: bundle.categories.length,
+    templateCount: bundle.templates.length,
+  };
+}
+
+/** Native open dialog → parse + merge/replace. Cancel → null. */
+export async function importFromFile(
+  mode: ImportMode,
+): Promise<ImportResult | null> {
+  const selected = await open({
+    title: mode === "replace" ? "Import (replace)" : "Import (merge)",
+    multiple: false,
+    filters: [{ name: "JSON", extensions: ["json"] }],
+  });
+  if (!selected || Array.isArray(selected)) return null;
+
+  const text = await readTextFile(selected);
+  const bundle = parseExportBundle(text);
+  const stats = await applyImportBundle(bundle, mode);
+  return { path: selected, mode, stats };
+}

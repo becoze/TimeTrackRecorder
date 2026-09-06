@@ -1,0 +1,54 @@
+-- TTR V2 schema (activity_objects: start_at/end_at UTC — V2.2 T03)
+-- Applied via lib/db/migrations.ts + Tauri SQL migrations
+
+CREATE TABLE IF NOT EXISTS categories (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uuid TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  colour TEXT,
+  parent_id INTEGER,
+  sort_order INTEGER,
+  updated_at TEXT NOT NULL,
+  deleted_at TEXT,
+  FOREIGN KEY (parent_id) REFERENCES categories(id)
+);
+
+CREATE TABLE IF NOT EXISTS activity_objects (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uuid TEXT NOT NULL UNIQUE,
+  topic TEXT NOT NULL DEFAULT 'untitled',
+  category_id INTEGER,
+  colour TEXT,
+  start_at TEXT NOT NULL,
+  end_at TEXT NOT NULL,
+  note TEXT,
+  parent_id INTEGER,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  deleted_at TEXT,
+  FOREIGN KEY (category_id) REFERENCES categories(id),
+  FOREIGN KEY (parent_id) REFERENCES activity_objects(id)
+);
+
+CREATE TABLE IF NOT EXISTS templates (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uuid TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  category_id INTEGER,
+  colour TEXT,
+  topic TEXT,
+  note TEXT,
+  updated_at TEXT NOT NULL,
+  deleted_at TEXT,
+  FOREIGN KEY (category_id) REFERENCES categories(id)
+);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_activity_objects_uuid ON activity_objects(uuid);
+CREATE INDEX IF NOT EXISTS idx_activity_objects_start_at ON activity_objects(start_at);
+CREATE INDEX IF NOT EXISTS idx_categories_uuid ON categories(uuid);
+CREATE INDEX IF NOT EXISTS idx_templates_uuid ON templates(uuid);

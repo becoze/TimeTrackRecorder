@@ -1,0 +1,156 @@
+/** Underdamped mass–spring–damper for canvas settle / lane push (TTR motion style). */
+
+export interface SpringConfig {
+  stiffness: number;
+  damping: number;
+  mass: number;
+}
+
+/** Direct manip snap / lane push — fast settle, one small overshoot. */
+export const SPRING_DIRECT: SpringConfig = {
+  stiffness: 520,
+  damping: 34,
+  mass: 1,
+};
+
+/** Slightly softer neighbour slide. */
+export const SPRING_LANE: SpringConfig = {
+  stiffness: 420,
+  damping: 28,
+  mass: 1,
+};
+
+/** Joining-dot enlarge / settle — visible bounce, still one overshoot. */
+export const SPRING_JOIN: SpringConfig = {
+  stiffness: 380,
+  damping: 16,
+  mass: 1,
+};
+
+/** Camera / day-pick zoom enter–exit. */
+export const SPRING_CAMERA: SpringConfig = {
+  stiffness: 280,
+  damping: 26,
+  mass: 1,
+};
+
+/** Month spiral deck settle (T11 Part 1). */
+export const SPRING_CARD: SpringConfig = {
+  stiffness: 340,
+  damping: 28,
+  mass: 1,
+};
+
+const REST_DIST = 0.35;
+const REST_VEL = 0.15;
+const MAX_DT = 1 / 30;
+
+/** Settings “Reduce motion” — synced from useReduceMotion (T13). */
+let settingsReduceMotion = false;
+
+/** Called by the Settings store when the persisted toggle changes. */
+export function setSettingsReduceMotion(on: boolean) {
+  settingsReduceMotion = on;
+}
+
+/**
+ * True when motion should be skipped (instant).
+ * Settings “Reduce motion” OR OS prefers-reduced-motion (T13).
+ */
+export function prefersReducedMotion(): boolean {
+  if (settingsReduceMotion) return true;
+  if (typeof window === "undefined" || !window.matchMedia) return false;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+export class SpringValue {
+  value: number;
+  velocity = 0;
+  target: number;
+  readonly config: SpringConfig;
+
+  constructor(initial: number, config: SpringConfig = SPRING_DIRECT) {
+    this.value = initial;
+    this.target = initial;
+    this.config = config;
+  }
+
+  setTarget(target: number) {
+    this.target = target;
+  }
+
+  /** Instant jump — used for reduce-motion and the dragged AO. */
+  jump(target: number) {
+    this.value = target;
+    this.target = target;
+    this.velocity = 0;
+  }
+
+  get atRest(): boolean {
+    return (
+      Math.abs(this.value - this.target) < REST_DIST &&
+      Math.abs(this.velocity) < REST_VEL
+    );
+  }
+
+  /**
+   * Advance simulation. Returns true if still moving.
+   * Clamps large dt so a paused window cannot fling values.
+   */
+  step(dtSeconds: number): boolean {
+    if (this.atRest) {
+      this.value = this.target;
+      this.velocity = 0;
+      return false;
+    }
+    const { stiffness, damping, mass } = this.config;
+    let remaining = Math.min(Math.max(0, dtSeconds), 0.1);
+    while (remaining > 0) {
+      const dt = Math.min(remaining, MAX_DT);
+      const force = -stiffness * (this.value - this.target) - damping * this.velocity;
+      const accel = force / mass;
+      this.velocity += accel * dt;
+      this.value += this.velocity * dt;
+      remaining -= dt;
+    }
+    if (this.atRest) {
+      this.value = this.target;
+      this.velocity = 0;
+      return false;
+    }
+    return true;
+  }
+}
+
+/** Drive one or more springs until all rest; calls onFrame each tick. */
+export function runSpringFrameLoop(
+  springs: SpringValue[],
+  onFrame: () => void,
+): () => void {
+  let raf = 0;
+  let last = performance.now();
+  let cancelled = false;
+
+  const tick = (now: number) => {
+    if (cancelled) return;
+    const dt = (now - last) / 1000;
+    last = now;
+    let moving = false;
+    for (const s of springs) {
+      if (s.step(dt)) moving = true;
+    }
+    onFrame();
+    if (moving) {
+      raf = requestAnimationFrame(tick);
+    } else {
+      raf = 0;
+    }
+  };
+
+  raf = requestAnimationFrame(tick);
+  return () => {
+    cancelled = true;
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+  };
+}

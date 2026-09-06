@@ -1,0 +1,255 @@
+/**
+ * AO interval helpers (V2.2 T03).
+ *
+ * Storage: UTC ISO instants `start_at` / `end_at` (…Z).
+ * UI: OS-local calendar days + minutes-of-day.
+ * Display: unlimited multi-day / ≥24h segments.
+ * Create/manip encode: still clamped to <24h until T04.
+ */
+
+import {
+  MINUTES_PER_DAY,
+  addDays,
+  daysBetween,
+  formatLocalDate,
+  formatMinutesToTime,
+  parseLocalDate,
+  parseTimeToMinutes,
+} from "./timeMath";
+
+const DOT_EPS = 1e-6;
+
+/** Local calendar date + minutes-of-day from a UTC ISO instant. */
+export function utcIsoToLocalParts(iso: string): {
+  date: string;
+  minutes: number;
+} {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) {
+    throw new Error(`Invalid UTC instant: ${iso}`);
+  }
+  return {
+    date: formatLocalDate(d),
+    minutes: minutesOfLocalDay(d),
+  };
+}
+
+function minutesOfLocalDay(d: Date): number {
+  return (
+    d.getHours() * 60 +
+    d.getMinutes() +
+    d.getSeconds() / 60 +
+    d.getMilliseconds() / 60000
+  );
+}
+
+/** Local date + minutes-of-day → UTC ISO (Z). Minutes may be 1440 (= next midnight). */
+export function localDateMinutesToUtcIso(
+  date: string,
+  minutes: number,
+): string {
+  const d = parseLocalDate(date);
+  d.setHours(0, 0, 0, 0);
+  d.setMinutes(Math.round(minutes));
+  return d.toISOString();
+}
+
+export function aoLocalStartDate(start_at: string): string {
+  return utcIsoToLocalParts(start_at).date;
+}
+
+export function aoLocalEndDate(end_at: string): string {
+  return utcIsoToLocalParts(end_at).date;
+}
+
+export function isDotUtc(start_at: string, end_at: string): boolean {
+  return Math.abs(Date.parse(end_at) - Date.parse(start_at)) < 1000;
+}
+
+/** True when start and end fall on different local calendar days. */
+export function isCrossLocalDay(start_at: string, end_at: string): boolean {
+  if (isDotUtc(start_at, end_at)) return false;
+  return aoLocalStartDate(start_at) !== aoLocalEndDate(end_at);
+}
+
+/** @deprecated Prefer isCrossLocalDay — kept name for overnight UI badge. */
+export function isOvernightTimes(
+  start_time: string,
+  end_time: string,
+): boolean {
+  if (
+    Math.abs(parseTimeToMinutes(start_time) - parseTimeToMinutes(end_time)) <
+    DOT_EPS
+  ) {
+    return false;
+  }
+  return parseTimeToMinutes(end_time) < parseTimeToMinutes(start_time);
+}
+
+/** Duration in minutes (dots → 0). */
+export function aoDurationMinutes(start_at: string, end_at: string): number {
+  const ms = Date.parse(end_at) - Date.parse(start_at);
+  if (!Number.isFinite(ms) || Math.abs(ms) < 1000) return 0;
+  return Math.round(ms / 60000);
+}
+
+export interface AoDaySegment {
+  date: string;
+  startMinutes: number;
+  endMinutes: number;
+  role: "full" | "start-stub" | "end-stub" | "mid-stub";
+}
+
+/** Paint / hit / lane segments for one AO (1..N local days). */
+export function aoDaySegments(
+  start_at: string,
+  end_at: string,
+): AoDaySegment[] {
+  const start = utcIsoToLocalParts(start_at);
+  const end = utcIsoToLocalParts(end_at);
+  if (isDotUtc(start_at, end_at)) {
+    return [
+      {
+        date: start.date,
+        startMinutes: start.minutes,
+        endMinutes: start.minutes,
+        role: "full",
+      },
+    ];
+  }
+
+  const origin = start.date;
+  let startAbs = absoluteMinutes(origin, start.date, start.minutes);
+  let endAbs = absoluteMinutes(origin, end.date, end.minutes);
+  if (endAbs < startAbs) {
+    const t = startAbs;
+    startAbs = endAbs;
+    endAbs = t;
+  }
+
+  const segs: AoDaySegment[] = [];
+  const firstDay = Math.floor(startAbs / MINUTES_PER_DAY);
+  const lastDay = Math.ceil(endAbs / MINUTES_PER_DAY) - 1;
+  for (let i = firstDay; i <= lastDay; i++) {
+    const dayStart = i * MINUTES_PER_DAY;
+    const s = Math.max(startAbs, dayStart) - dayStart;
+    const e = Math.min(endAbs, dayStart + MINUTES_PER_DAY) - dayStart;
+    if (e - s < DOT_EPS) continue;
+    const openTop = startAbs < dayStart - DOT_EPS;
+    const openBottom = endAbs > dayStart + MINUTES_PER_DAY + DOT_EPS;
+    let role: AoDaySegment["role"] = "full";
+    if (openTop && openBottom) role = "mid-stub";
+    else if (openTop) role = "end-stub";
+    else if (openBottom) role = "start-stub";
+    segs.push({
+      date: addDays(origin, i),
+      startMinutes: s,
+      endMinutes: e,
+      role,
+    });
+  }
+  return segs;
+}
+
+/** Which segment should carry the topic label (longer stub wins). */
+export function labelSegmentIndex(segments: AoDaySegment[]): number {
+  if (segments.length <= 1) return 0;
+  let best = 0;
+  let bestLen = -1;
+  for (let i = 0; i < segments.length; i++) {
+    const len = segments[i].endMinutes - segments[i].startMinutes;
+    if (len > bestLen) {
+      bestLen = len;
+      best = i;
+    }
+  }
+  return best;
+}
+
+/** Absolute minutes from originDate's midnight. */
+export function absoluteMinutes(
+  originDate: string,
+  date: string,
+  minutes: number,
+): number {
+  return daysBetween(originDate, date) * MINUTES_PER_DAY + minutes;
+}
+
+export function fromAbsoluteMinutes(
+  originDate: string,
+  abs: number,
+): { date: string; minutes: number } {
+  let a = abs;
+  let idx = Math.floor(a / MINUTES_PER_DAY);
+  let minutes = a - idx * MINUTES_PER_DAY;
+  if (minutes < 0) {
+    idx -= 1;
+    minutes += MINUTES_PER_DAY;
+  }
+  if (minutes > MINUTES_PER_DAY) {
+    idx += Math.floor(minutes / MINUTES_PER_DAY);
+    minutes = minutes % MINUTES_PER_DAY;
+  }
+  return { date: addDays(originDate, idx), minutes };
+}
+
+/**
+ * Encode two endpoints into UTC storage.
+ * Chronological order (swaps if needed). No duration clamp (T04).
+ */
+export function encodeChronologicalSpan(
+  originDate: string,
+  aDate: string,
+  aMinutes: number,
+  bDate: string,
+  bMinutes: number,
+): { start_at: string; end_at: string } {
+  let aAbs = absoluteMinutes(originDate, aDate, aMinutes);
+  let bAbs = absoluteMinutes(originDate, bDate, bMinutes);
+  if (bAbs < aAbs) {
+    const t = aAbs;
+    aAbs = bAbs;
+    bAbs = t;
+  }
+  const start = fromAbsoluteMinutes(originDate, aAbs);
+  const end = fromAbsoluteMinutes(originDate, bAbs);
+  return {
+    start_at: localDateMinutesToUtcIso(start.date, start.minutes),
+    end_at: localDateMinutesToUtcIso(end.date, end.minutes),
+  };
+}
+
+/** Encode local date+minutes as given (no swap, no clamp). */
+export function encodeLocalEndpoints(
+  startDate: string,
+  startMinutes: number,
+  endDate: string,
+  endMinutes: number,
+): { start_at: string; end_at: string } {
+  return {
+    start_at: localDateMinutesToUtcIso(startDate, startMinutes),
+    end_at: localDateMinutesToUtcIso(endDate, endMinutes),
+  };
+}
+
+/** AOs that should appear when painting/hit-testing calendar day `viewDate`. */
+export function aoTouchesDate(
+  start_at: string,
+  end_at: string,
+  viewDate: string,
+): boolean {
+  return aoDaySegments(start_at, end_at).some((s) => s.date === viewDate);
+}
+
+/** HH:MM local labels for editor hydrate. */
+export function aoLocalTimeLabels(
+  start_at: string,
+  end_at: string,
+): { start_time: string; end_time: string } {
+  const s = utcIsoToLocalParts(start_at);
+  const e = utcIsoToLocalParts(end_at);
+  return {
+    start_time: formatMinutesToTime(s.minutes),
+    end_time: formatMinutesToTime(e.minutes),
+  };
+}

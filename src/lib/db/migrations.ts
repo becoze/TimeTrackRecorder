@@ -1,0 +1,148 @@
+import type Database from "@tauri-apps/plugin-sql";
+import schemaSql from "./schema.sql?raw";
+
+interface MigrationRow {
+  version: number;
+}
+
+interface TableRow {
+  name: string;
+}
+
+interface ColumnRow {
+  name: string;
+}
+
+const AO_UTC_DDL = `
+CREATE TABLE activity_objects (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uuid TEXT NOT NULL UNIQUE,
+  topic TEXT NOT NULL DEFAULT 'untitled',
+  category_id INTEGER,
+  colour TEXT,
+  start_at TEXT NOT NULL,
+  end_at TEXT NOT NULL,
+  note TEXT,
+  parent_id INTEGER,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  deleted_at TEXT,
+  FOREIGN KEY (category_id) REFERENCES categories(id),
+  FOREIGN KEY (parent_id) REFERENCES activity_objects(id)
+);
+CREATE INDEX IF NOT EXISTS idx_activity_objects_uuid ON activity_objects(uuid);
+CREATE INDEX IF NOT EXISTS idx_activity_objects_start_at ON activity_objects(start_at);
+`;
+
+/** Split SQL file into executable statements (sqlx runs one at a time). */
+function splitStatements(sql: string): string[] {
+  return sql
+    .split(";")
+    .map((part) =>
+      part
+        .split("\n")
+        .filter((line) => !line.trim().startsWith("--"))
+        .join("\n")
+        .trim(),
+    )
+    .filter((statement) => statement.length > 0);
+}
+
+async function activityObjectsNeedsUtcCutover(db: Database): Promise<boolean> {
+  const tables = await db.select<TableRow[]>(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'activity_objects'",
+  );
+  if (tables.length === 0) return false;
+  const cols = await db.select<ColumnRow[]>(
+    "PRAGMA table_info(activity_objects)",
+  );
+  const names = new Set(cols.map((c) => c.name));
+  return names.has("date") || !names.has("start_at");
+}
+
+/** V3 T04: add categories.parent_id when missing (existing DBs). */
+async function ensureCategoriesParentId(db: Database): Promise<void> {
+  const tables = await db.select<TableRow[]>(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'categories'",
+  );
+  if (tables.length === 0) return;
+  const cols = await db.select<ColumnRow[]>(
+    "PRAGMA table_info(categories)",
+  );
+  if (cols.some((c) => c.name === "parent_id")) return;
+  await db.execute("ALTER TABLE categories ADD COLUMN parent_id INTEGER");
+}
+
+/** V3 T17: sibling order. Backfill with id when null. */
+async function ensureCategoriesSortOrder(db: Database): Promise<void> {
+  const tables = await db.select<TableRow[]>(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'categories'",
+  );
+  if (tables.length === 0) return;
+  const cols = await db.select<ColumnRow[]>("PRAGMA table_info(categories)");
+  if (!cols.some((c) => c.name === "sort_order")) {
+    await db.execute("ALTER TABLE categories ADD COLUMN sort_order INTEGER");
+  }
+  await db.execute(
+    "UPDATE categories SET sort_order = id WHERE sort_order IS NULL",
+  );
+}
+
+/** DROP+recreate activity_objects for start_at/end_at UTC (no row copy). */
+async function cutoverActivityObjectsToUtc(db: Database): Promise<void> {
+  await db.execute("DROP INDEX IF EXISTS idx_activity_objects_date");
+  await db.execute("DROP TABLE IF EXISTS activity_objects");
+  for (const statement of splitStatements(AO_UTC_DDL)) {
+    await db.execute(statement);
+  }
+}
+
+/**
+ * Ensure V2 tables exist. Prefer Rust preload migrations; this runner is
+ * idempotent backup + schema_migrations bookkeeping for the frontend.
+ * V2.2 T03: wipe-recreate AO table when old date/time columns are present.
+ */
+export async function runMigrations(db: Database): Promise<void> {
+  const existing = await db.select<TableRow[]>(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'activity_objects'",
+  );
+
+  if (existing.length === 0) {
+    for (const statement of splitStatements(schemaSql)) {
+      await db.execute(statement);
+    }
+  } else if (await activityObjectsNeedsUtcCutover(db)) {
+    await cutoverActivityObjectsToUtc(db);
+  }
+
+  await ensureCategoriesParentId(db);
+  await ensureCategoriesSortOrder(db);
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      version INTEGER PRIMARY KEY,
+      description TEXT NOT NULL,
+      applied_at TEXT NOT NULL
+    )
+  `);
+
+  const applied = await db.select<MigrationRow[]>(
+    "SELECT version FROM schema_migrations ORDER BY version ASC",
+  );
+  const appliedVersions = new Set(applied.map((row) => row.version));
+
+  const bookkeeping: { version: number; description: string }[] = [
+    { version: 1, description: "create_initial_tables" },
+    { version: 2, description: "activity_objects_start_at_end_at_utc" },
+  ];
+
+  for (const migration of bookkeeping) {
+    if (appliedVersions.has(migration.version)) {
+      continue;
+    }
+    await db.execute(
+      "INSERT INTO schema_migrations (version, description, applied_at) VALUES ($1, $2, $3)",
+      [migration.version, migration.description, new Date().toISOString()],
+    );
+  }
+}
