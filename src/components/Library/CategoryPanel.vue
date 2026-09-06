@@ -83,6 +83,8 @@ const id = () => props.category.id;
           "
         />
       </label>
+    </div>
+    <div class="field-row">
       <div class="inline colour" data-colour-pick>
         Colour:
         <button
@@ -175,14 +177,14 @@ const id = () => props.category.id;
 <style scoped>
 .panel {
   position: relative;
-  width: 360px;
+  width: 280px;
   max-width: 100%;
   box-sizing: border-box;
   border: 1px solid var(--color-border);
   border-radius: 8px;
   padding: 8px 10px 10px;
   background: var(--color-surface);
-  box-shadow: 0 6px 18px color-mix(in srgb, var(--color-text) 10%, transparent);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--color-text) 18%, transparent);
 }
 .chrome {
   display: flex;
@@ -251,7 +253,7 @@ const id = () => props.category.id;
   position: absolute;
   z-index: 6;
   top: calc(100% + 4px);
-  right: 0;
+  left: 0;
   width: 10.5rem;
   display: flex;
   flex-wrap: wrap;
@@ -337,7 +339,7 @@ const id = () => props.category.id;
 }
 .usage li {
   display: grid;
-  grid-template-columns: 18px 5.5rem 6.2rem 5.6rem 22px;
+  grid-template-columns: 18px 4.1rem 4.7rem 4.2rem 22px;
   align-items: center;
   column-gap: 6px;
   height: 1.7rem;

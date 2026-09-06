@@ -17,13 +17,12 @@ import {
   applyMoveInMemory,
   CATEGORY_DRAG_THRESHOLD_PX,
   currentSlot,
-  desiredDepthFromX,
-  desiredIndexFromY,
-  flattenHidingChildren,
-  pickLegalSlot,
+  pickSlotFromPointer,
   slotDepth,
   slotEq,
   type DropSlot,
+  type HitZone,
+  type RowBox,
 } from "../../lib/categories/drag";
 import { buildCategoryTree } from "../../lib/categories/nest";
 import { listActivitiesByCategory } from "../../lib/db/activities";
@@ -81,16 +80,17 @@ const connector = ref<{
   width: number;
   height: number;
 } | null>(null);
+const panelTop = ref(2);
 
 type Press = { id: number; x: number; y: number; ox: number; oy: number };
 let press: Press | null = null;
 let expandSnap: { id: number; open: boolean } | null = null;
-let treeLeft = 0;
-let treeTop = 0;
 let indentPx = 28;
 let rowH = 36;
 const springs = new Map<number, { x: SpringValue; y: SpringValue }>();
 let stopSprings: (() => void) | null = null;
+let stopGhostSpring: (() => void) | null = null;
+let settling = false;
 
 function onDocColourDown(e: PointerEvent) {
   if (colourPickFor.value == null) return;
@@ -116,6 +116,7 @@ onUnmounted(() => {
   window.removeEventListener("resize", syncChrome);
   document.removeEventListener("pointerdown", onDocColourDown, true);
   stopSprings?.();
+  stopGhostSpring?.();
 });
 
 const displayTree = computed(() => {
@@ -255,14 +256,12 @@ function layoutPoint(id: number, visual: DOMRect): { x: number; y: number } {
 
 function captureMetrics() {
   const rows = measureRows();
-  let minTop = Infinity;
   let d0: number | null = null;
   let d1: number | null = null;
   let h = 0;
   const root = measureRoot();
   for (const [id, r] of rows) {
     const p = layoutPoint(id, r);
-    if (p.y < minTop) minTop = p.y;
     const depth = Number(
       root
         ?.querySelector(`[data-cat-row][data-cat-id="${id}"]`)
@@ -272,8 +271,6 @@ function captureMetrics() {
     if (depth === 1 && d1 == null) d1 = p.x;
     if (!h) h = r.height;
   }
-  treeTop = Number.isFinite(minTop) ? minTop : 0;
-  treeLeft = d0 ?? root?.getBoundingClientRect().left ?? 0;
   indentPx = d1 != null && d0 != null ? Math.max(16, d1 - d0) : 28;
   rowH = h > 0 ? h : 32;
 }
@@ -351,16 +348,77 @@ async function enterMove(p: Press, e: PointerEvent) {
   updatePreview(e);
 }
 
+function collectRowBoxes(): RowBox[] {
+  const root = measureRoot();
+  if (!root) return [];
+  const out: RowBox[] = [];
+  for (const el of root.querySelectorAll<HTMLElement>("[data-cat-row]")) {
+    const id = Number(el.dataset.catId);
+    const depth = Number(el.dataset.catDepth ?? 0);
+    if (!Number.isFinite(id)) continue;
+    const r = el.getBoundingClientRect();
+    out.push({
+      id,
+      depth,
+      left: r.left,
+      top: r.top,
+      right: r.right,
+      bottom: r.bottom,
+    });
+  }
+  return out;
+}
+
+function hitZone(e: PointerEvent): HitZone {
+  if (!insideTree(e)) return "outside";
+  const r = treeScrollRef.value?.getBoundingClientRect();
+  if (!r) return "chrome";
+  if (
+    e.clientX >= r.left &&
+    e.clientX <= r.right &&
+    e.clientY >= r.top &&
+    e.clientY <= r.bottom
+  ) {
+    return "tree";
+  }
+  return "chrome";
+}
+
 function updatePreview(e: PointerEvent) {
   const mid = movingId.value;
   if (mid == null || !press) return;
   setGhost(e, press);
-  const visible = flattenHidingChildren(displayTree.value, mid);
-  const slot = pickLegalSlot(
-    categories.value,
-    mid,
-    desiredDepthFromX(e.clientX, treeLeft, indentPx),
-    desiredIndexFromY(e.clientY, treeTop, rowH, visible.length),
+  const zone = hitZone(e);
+  const last = previewSlot.value ?? currentSlot(categories.value, mid);
+  if (zone !== "tree") {
+    syncChrome();
+    return;
+  }
+  captureMetrics();
+  const scroll = treeScrollRef.value?.getBoundingClientRect();
+  if (!scroll) {
+    syncChrome();
+    return;
+  }
+  const slot = pickSlotFromPointer(
+    {
+      cats: categories.value,
+      moverId: mid,
+      x: e.clientX,
+      y: e.clientY,
+      rows: collectRowBoxes(),
+      expanded: (id) => id !== mid && expanded.value[id] !== false,
+      indentPx,
+      rowH,
+      tree: {
+        left: scroll.left,
+        top: scroll.top,
+        right: scroll.right,
+        bottom: scroll.bottom,
+      },
+      zone,
+    },
+    last,
   );
   if (previewSlot.value && slotEq(previewSlot.value, slot)) {
     syncChrome();
@@ -382,36 +440,88 @@ function insideTree(e: PointerEvent): boolean {
   );
 }
 
+function pillRect(id: number): DOMRect | null {
+  const scroll = treeScrollRef.value;
+  const row = scroll?.querySelector<HTMLElement>(
+    `[data-cat-row][data-cat-id="${id}"]`,
+  );
+  const pill = row?.querySelector<HTMLElement>(".tag-btn");
+  return (pill ?? row)?.getBoundingClientRect() ?? null;
+}
+
+function finishSettle(
+  mid: number,
+  snap: { id: number; open: boolean } | null,
+) {
+  if (!settling) return;
+  settling = false;
+  stopGhostSpring?.();
+  stopGhostSpring = null;
+  ghost.value = null;
+  const prev = measureRows();
+  movingId.value = null;
+  previewSlot.value = null;
+  if (snap != null && snap.id === mid) {
+    expanded.value = { ...expanded.value, [mid]: snap.open };
+  }
+  void nextTick(() => {
+    flipFrom(prev);
+    syncChrome();
+  });
+}
+
 function endMove(commit: boolean) {
+  if (settling) return;
   const mid = movingId.value;
   const slot = previewSlot.value;
   const snap = expandSnap;
   expandSnap = null;
   press = null;
-  ghost.value = null;
-  const prev = measureRows();
+  insertLine.value = null;
+  if (mid == null) return;
+
   const persist =
     commit &&
-    mid != null &&
     slot != null &&
     !slotEq(currentSlot(categories.value, mid), slot);
-  movingId.value = null;
-  previewSlot.value = null;
-  insertLine.value = null;
-  if (mid != null && snap != null && snap.id === mid) {
-    expanded.value = { ...expanded.value, [mid]: snap.open };
+
+  if (!commit) {
+    previewSlot.value = null;
+  } else if (persist && slot?.parentId != null) {
+    expanded.value = { ...expanded.value, [slot.parentId]: true };
   }
+  if (persist && slot) {
+    void move(mid, slot.parentId, slot.beforeId);
+  }
+
+  settling = true;
+  const start = ghost.value;
   void (async () => {
-    if (persist && mid != null && slot) {
-      await move(mid, slot.parentId, slot.beforeId);
-    }
+    const prev = measureRows();
     await nextTick();
     flipFrom(prev);
-    syncChrome();
+    await nextTick();
+    const dest = pillRect(mid);
+    if (!start || !dest || prefersReducedMotion()) {
+      finishSettle(mid, snap);
+      return;
+    }
+    const sx = new SpringValue(start.x, SPRING_DIRECT);
+    const sy = new SpringValue(start.y, SPRING_DIRECT);
+    sx.setTarget(dest.left);
+    sy.setTarget(dest.top);
+    stopGhostSpring?.();
+    stopGhostSpring = runSpringFrameLoop([sx, sy], () => {
+      if (ghost.value) {
+        ghost.value = { ...ghost.value, x: sx.value, y: sy.value };
+      }
+      if (sx.atRest && sy.atRest) finishSettle(mid, snap);
+    });
   })();
 }
 
 function onTagPointerDown(cat: Category, e: PointerEvent) {
+  if (settling || movingId.value != null) return;
   if (e.button !== 0) return;
   const grip = e.currentTarget as HTMLElement;
   const row = grip.closest("[data-cat-row]");
@@ -439,6 +549,7 @@ function onWinMove(e: PointerEvent) {
 }
 
 function onWinUp(e: PointerEvent) {
+  if (settling) return;
   if (movingId.value != null) {
     endMove(insideTree(e));
     return;
@@ -447,10 +558,10 @@ function onWinUp(e: PointerEvent) {
 }
 
 function onKey(e: KeyboardEvent) {
-  if (e.key === "Escape" && movingId.value != null) {
-    e.preventDefault();
-    endMove(false);
-  }
+  if (e.key !== "Escape" || movingId.value == null) return;
+  e.preventDefault();
+  if (settling) return;
+  endMove(false);
 }
 
 function syncInsertLine() {
@@ -503,8 +614,17 @@ function syncConnector() {
     connector.value = null;
     return;
   }
-  const n = name.getBoundingClientRect();
   const panel = dock.getBoundingClientRect();
+  if (
+    a.left >= panel.left &&
+    a.right <= panel.right &&
+    a.top >= panel.top &&
+    a.bottom <= panel.bottom
+  ) {
+    connector.value = null;
+    return;
+  }
+  const n = name.getBoundingClientRect();
   const o = body.getBoundingClientRect();
   const startX = a.right - o.left;
   const startY = a.top + a.height / 2 - o.top;
@@ -518,7 +638,46 @@ function syncConnector() {
   connector.value = { d, width: o.width, height: o.height };
 }
 
+const USAGE_LIST_RESERVE_PX = 8 + 7 * 1.7 * 16;
+
+function panelMaxHeight(): number {
+  const dock = panelDockRef.value;
+  if (!dock) return 280;
+  const usage = dock.querySelector<HTMLElement>(".usage");
+  const dockH = dock.getBoundingClientRect().height;
+  const usageH = usage?.getBoundingClientRect().height ?? 0;
+  return dockH - usageH + USAGE_LIST_RESERVE_PX;
+}
+
+function syncPanelFollow() {
+  const id = openId.value;
+  const body = cardBodyRef.value;
+  const scroll = treeScrollRef.value;
+  if (id == null || movingId.value != null || !body || !scroll) {
+    panelTop.value = 2;
+    return;
+  }
+  const bodyBox = body.getBoundingClientRect();
+  const clip = scroll.getBoundingClientRect();
+  const minTop = 2;
+  const maxTop = Math.max(minTop, bodyBox.height - panelMaxHeight());
+  const row = scroll.querySelector<HTMLElement>(
+    `[data-cat-row][data-cat-id="${id}"]`,
+  );
+  if (!row) {
+    panelTop.value = minTop;
+    return;
+  }
+  const r = row.getBoundingClientRect();
+  let next: number;
+  if (r.bottom < clip.top) next = minTop;
+  else if (r.top > clip.bottom) next = maxTop;
+  else next = r.top - bodyBox.top;
+  panelTop.value = Math.min(maxTop, Math.max(minTop, next));
+}
+
 function syncChrome() {
+  syncPanelFollow();
   syncInsertLine();
   syncConnector();
 }
@@ -595,7 +754,12 @@ function confirmDelete() {
             stroke-linejoin="miter"
           />
         </svg>
-        <div v-if="openCat" ref="panelDockRef" class="panel-dock">
+        <div
+          v-if="openCat"
+          class="panel-layer"
+          :style="{ top: `${panelTop}px` }"
+        >
+          <div ref="panelDockRef" class="panel-dock">
           <CategoryPanel
             :category="openCat"
             :usages="usages"
@@ -613,7 +777,12 @@ function confirmDelete() {
                 colourPickFor = null;
               }
             "
-            @toggle-usage="(id) => (usageOpen[id] = !usageOpen[id])"
+            @toggle-usage="
+              (id) => {
+                usageOpen[id] = !usageOpen[id];
+                void nextTick(syncChrome);
+              }
+            "
             @toggle-filter="(id) => (filterOpen = filterOpen === id ? null : id)"
             @filter-apply="applyFilter"
             @update-filter="(id, f) => (filters[id] = f)"
@@ -623,6 +792,7 @@ function confirmDelete() {
               colourPickFor = colourPickFor === $event ? null : $event
             "
           />
+          </div>
         </div>
       </div>
       <footer class="tree-foot">
@@ -676,8 +846,7 @@ function confirmDelete() {
 .card-body {
   position: relative;
   display: flex;
-  align-items: stretch;
-  gap: 16px;
+  flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
   min-width: 0;
@@ -698,6 +867,7 @@ function confirmDelete() {
 .tree-scroll {
   position: relative;
   flex: 1 1 auto;
+  width: 100%;
   min-width: 0;
   min-height: 8rem;
   overflow: auto;
@@ -767,13 +937,20 @@ function confirmDelete() {
   color: var(--color-border);
   overflow: visible;
 }
-.panel-dock {
-  flex: 0 1 360px;
-  align-self: flex-start;
-  min-width: 0;
-  padding-top: 2px;
-  position: relative;
+.panel-layer {
+  position: absolute;
+  top: 2px;
+  right: 8px;
+  width: min(280px, calc(100% - 16px));
   z-index: 3;
+  pointer-events: none;
+}
+.panel-dock {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  min-width: 0;
+  pointer-events: auto;
 }
 .empty,
 .err {
