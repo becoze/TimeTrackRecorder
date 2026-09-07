@@ -248,6 +248,12 @@ export async function softDeleteCategoryTree(id: number): Promise<void> {
        WHERE category_id = $2 AND deleted_at IS NULL`,
       [now, cid],
     );
+    await db.execute(
+      `UPDATE templates
+       SET category_id = NULL, updated_at = $1
+       WHERE category_id = $2 AND deleted_at IS NULL`,
+      [now, cid],
+    );
   }
 }
 

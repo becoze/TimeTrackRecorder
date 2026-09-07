@@ -13,6 +13,9 @@ import { RouterLink, RouterView } from "vue-router";
       <RouterLink to="/library/categories" active-class="active">
         Categories
       </RouterLink>
+      <RouterLink to="/library/templates" active-class="active">
+        Templates
+      </RouterLink>
     </nav>
     <RouterView />
   </section>

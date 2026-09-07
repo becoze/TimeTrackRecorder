@@ -84,17 +84,20 @@ export async function buildExportBundle(): Promise<ExportBundle> {
         deleted_at: c.deleted_at,
       };
     }),
-    templates: templates.map(
-      (t): ExportTemplate => ({
+    templates: templates.map((t): ExportTemplate => {
+      const cat = t.category_id
+        ? categories.find((c) => c.id === t.category_id)
+        : undefined;
+      return {
         uuid: t.uuid,
-        name: t.name,
         colour: t.colour,
         topic: t.topic,
         note: t.note,
+        category_uuid: cat?.uuid ?? null,
         updated_at: t.updated_at,
         deleted_at: t.deleted_at,
-      }),
-    ),
+      };
+    }),
   };
 }
 
@@ -162,18 +165,49 @@ async function mergeCategory(
   stats.categoriesSkipped += 1;
 }
 
+async function templatePayload(row: ExportTemplate): Promise<{
+  uuid: string;
+  colour: string;
+  topic: string;
+  note: string | null;
+  category_id: number | null;
+  updated_at: string;
+  deleted_at: string | null;
+}> {
+  let categoryId: number | null = null;
+  if (row.category_uuid) {
+    const cat = await getCategoryByUuid(row.category_uuid);
+    if (!cat) {
+      throw new Error(
+        `Invalid bundle: template ${row.uuid} category_uuid does not match any category`,
+      );
+    }
+    if (!cat.deleted_at) categoryId = cat.id;
+  }
+  return {
+    uuid: row.uuid,
+    colour: row.colour,
+    topic: row.topic,
+    note: row.note,
+    category_id: categoryId,
+    updated_at: row.updated_at,
+    deleted_at: row.deleted_at,
+  };
+}
+
 async function mergeTemplate(
   row: ExportTemplate,
   stats: ImportStats,
 ): Promise<void> {
+  const payload = await templatePayload(row);
   const local = await getTemplateByUuid(row.uuid);
   if (!local) {
-    await insertTemplate(row);
+    await insertTemplate(payload);
     stats.templatesInserted += 1;
     return;
   }
   if (isNewerTimestamp(row.updated_at, local.updated_at)) {
-    await replaceTemplateByUuid(row);
+    await replaceTemplateByUuid(payload);
     stats.templatesUpdated += 1;
     return;
   }
@@ -205,8 +239,9 @@ export async function applyImportBundle(
       stats.categoriesInserted += 1;
     }
     await applyCategoryParentLinks(bundle.categories);
-    for (const row of bundle.templates) {
-      await insertTemplate(row);
+    for (let i = 0; i < bundle.templates.length; i++) {
+      const payload = await templatePayload(bundle.templates[i]);
+      await insertTemplate({ ...payload, sort_order: i + 1 });
       stats.templatesInserted += 1;
     }
     for (const row of bundle.activities) {

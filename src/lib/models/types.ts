@@ -33,11 +33,12 @@ export interface Category {
 export interface Template {
   id: number;
   uuid: string;
-  name: string;
   category_id: number | null;
-  colour: string | null;
-  topic: string | null;
+  colour: string;
+  topic: string;
   note: string | null;
+  /** Flat list order. New rows append. */
+  sort_order: number | null;
   updated_at: string;
   deleted_at: string | null;
 }

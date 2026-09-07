@@ -16,9 +16,12 @@ import { parseTimeToMinutes } from "../../lib/timeline/timeMath";
 import AoNoteEditor from "./AoNoteEditor.vue";
 import CategoryTag from "../Library/CategoryTag.vue";
 import { useCategories } from "../../composables/useCategories";
+import { useTemplates } from "../../composables/useTemplates";
 
 const { selected, dismiss, update, remove } = useActivities();
 const { load: loadCategories, flat: categoryFlat } = useCategories();
+const { load: loadTemplates, templates } = useTemplates();
+const templatePick = ref("");
 const { precisionBusy } = useCreateMethod();
 const { animateJumpToDate } = useTimelineViewport();
 
@@ -172,6 +175,31 @@ function onCategoryPick(id: number | null) {
   if (!selected.value) return;
   categoryId.value = id;
   void persist({ category_id: id });
+}
+
+async function onTemplateApply() {
+  const uuid = templatePick.value;
+  templatePick.value = "";
+  if (!uuid || !selected.value) return;
+  const tpl = templates.value.find((t) => t.uuid === uuid);
+  if (!tpl) return;
+  const liveIds = new Set(categoryFlat.value.map((r) => r.category.id));
+  const nextCategory =
+    tpl.category_id != null && liveIds.has(tpl.category_id)
+      ? tpl.category_id
+      : null;
+  syncing = true;
+  topic.value = tpl.topic;
+  colour.value = tpl.colour;
+  categoryId.value = nextCategory;
+  note.value = tpl.note ?? "";
+  syncing = false;
+  await persist({
+    topic: tpl.topic,
+    colour: tpl.colour,
+    category_id: nextCategory,
+    note: tpl.note,
+  });
 }
 
 function normalizeTime(raw: string): string | null {
@@ -351,9 +379,17 @@ function onKeydown(e: KeyboardEvent) {
   }
 }
 
+watch(
+  isOpen,
+  (open) => {
+    if (open) void loadTemplates();
+  },
+);
+
 onMounted(() => {
   window.addEventListener("keydown", onKeydown);
   void loadCategories();
+  void loadTemplates();
 });
 
 onUnmounted(() => {
@@ -394,6 +430,25 @@ onUnmounted(() => {
     </header>
 
     <div class="editor-body">
+      <label class="field">
+        <span class="label">Template</span>
+        <select
+          v-model="templatePick"
+          class="input"
+          :disabled="templates.length === 0"
+          @change="onTemplateApply"
+        >
+          <option value="">None</option>
+          <option
+            v-for="tpl in templates"
+            :key="tpl.id"
+            :value="tpl.uuid"
+          >
+            {{ tpl.topic }}
+          </option>
+        </select>
+      </label>
+
       <label class="field">
         <span class="label">Topic</span>
         <input

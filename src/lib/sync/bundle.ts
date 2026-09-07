@@ -68,22 +68,75 @@ function parseCategory(raw: unknown, index: number): ExportCategory {
   };
 }
 
+const TEMPLATE_KEYS = [
+  "uuid",
+  "colour",
+  "topic",
+  "note",
+  "category_uuid",
+  "updated_at",
+  "deleted_at",
+] as const;
+
 function parseTemplate(raw: unknown, index: number): ExportTemplate {
   if (!isRecord(raw)) {
     throw new Error(`Invalid bundle: templates[${index}] must be an object`);
   }
+  for (const key of Object.keys(raw)) {
+    if (!(TEMPLATE_KEYS as readonly string[]).includes(key)) {
+      throw new Error(
+        `Invalid bundle: templates[${index}] has unknown field ${key}`,
+      );
+    }
+  }
+  for (const key of TEMPLATE_KEYS) {
+    if (!(key in raw)) {
+      throw new Error(
+        `Invalid bundle: templates[${index}].${key} is required`,
+      );
+    }
+  }
+  const topic = asString(raw.topic, `templates[${index}].topic`);
+  if (!topic.trim()) {
+    throw new Error(
+      `Invalid bundle: templates[${index}].topic must be a non-empty string`,
+    );
+  }
+  const colour = asString(raw.colour, `templates[${index}].colour`);
+  if (!colour.trim()) {
+    throw new Error(
+      `Invalid bundle: templates[${index}].colour must be a non-empty string`,
+    );
+  }
   return {
     uuid: asString(raw.uuid, `templates[${index}].uuid`),
-    name: asString(raw.name, `templates[${index}].name`),
-    colour: asStringOrNull(raw.colour, `templates[${index}].colour`),
-    topic: asStringOrNull(raw.topic, `templates[${index}].topic`),
+    colour,
+    topic,
     note: asStringOrNull(raw.note, `templates[${index}].note`),
+    category_uuid: asStringOrNull(
+      raw.category_uuid,
+      `templates[${index}].category_uuid`,
+    ),
     updated_at: asString(raw.updated_at, `templates[${index}].updated_at`),
     deleted_at: asStringOrNull(
       raw.deleted_at,
       `templates[${index}].deleted_at`,
     ),
   };
+}
+
+function assertTemplateCategories(
+  templates: ExportTemplate[],
+  categories: ExportCategory[],
+): void {
+  const uuids = new Set(categories.map((c) => c.uuid));
+  templates.forEach((row, index) => {
+    if (row.category_uuid && !uuids.has(row.category_uuid)) {
+      throw new Error(
+        `Invalid bundle: templates[${index}].category_uuid does not match any category`,
+      );
+    }
+  });
 }
 
 /** Parse and validate a format_version 2 export bundle. */
@@ -113,12 +166,16 @@ export function parseExportBundle(jsonText: string): ExportBundle {
     throw new Error("Invalid bundle: templates must be an array");
   }
 
+  const categories = parsed.categories.map(parseCategory);
+  const templates = parsed.templates.map(parseTemplate);
+  assertTemplateCategories(templates, categories);
+
   return {
     format_version: SUPPORTED_VERSION,
     exported_at: asString(parsed.exported_at, "exported_at"),
     activities: parsed.activities.map(parseActivity),
-    categories: parsed.categories.map(parseCategory),
-    templates: parsed.templates.map(parseTemplate),
+    categories,
+    templates,
   };
 }
 

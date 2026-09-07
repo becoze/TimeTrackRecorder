@@ -1,4 +1,5 @@
--- TTR V2 schema (activity_objects: start_at/end_at UTC — V2.2 T03)
+-- TTR V3 schema (activity_objects: start_at/end_at UTC — V2.2 T03;
+-- templates: T05 drop name, required topic/colour, sort_order)
 -- Applied via lib/db/migrations.ts + Tauri SQL migrations
 
 CREATE TABLE IF NOT EXISTS categories (
@@ -33,11 +34,11 @@ CREATE TABLE IF NOT EXISTS activity_objects (
 CREATE TABLE IF NOT EXISTS templates (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   uuid TEXT NOT NULL UNIQUE,
-  name TEXT NOT NULL,
   category_id INTEGER,
-  colour TEXT,
-  topic TEXT,
+  colour TEXT NOT NULL,
+  topic TEXT NOT NULL DEFAULT 'untitled',
   note TEXT,
+  sort_order INTEGER,
   updated_at TEXT NOT NULL,
   deleted_at TEXT,
   FOREIGN KEY (category_id) REFERENCES categories(id)

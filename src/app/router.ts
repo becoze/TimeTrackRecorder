@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from "vue-router";
 import HomeView from "../views/HomeView.vue";
 import LibraryView from "../views/LibraryView.vue";
 import CategoriesLibraryView from "../views/library/CategoriesLibraryView.vue";
+import TemplatesLibraryView from "../views/library/TemplatesLibraryView.vue";
 import SettingsView from "../views/SettingsView.vue";
 
 export const router = createRouter({
@@ -18,6 +19,11 @@ export const router = createRouter({
           path: "categories",
           name: "library-categories",
           component: CategoriesLibraryView,
+        },
+        {
+          path: "templates",
+          name: "library-templates",
+          component: TemplatesLibraryView,
         },
       ],
     },

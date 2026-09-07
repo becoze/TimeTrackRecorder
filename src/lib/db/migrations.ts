@@ -13,6 +13,22 @@ interface ColumnRow {
   name: string;
 }
 
+const TEMPLATES_T05_DDL = `
+CREATE TABLE templates (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uuid TEXT NOT NULL UNIQUE,
+  category_id INTEGER,
+  colour TEXT NOT NULL,
+  topic TEXT NOT NULL DEFAULT 'untitled',
+  note TEXT,
+  sort_order INTEGER,
+  updated_at TEXT NOT NULL,
+  deleted_at TEXT,
+  FOREIGN KEY (category_id) REFERENCES categories(id)
+);
+CREATE INDEX IF NOT EXISTS idx_templates_uuid ON templates(uuid);
+`;
+
 const AO_UTC_DDL = `
 CREATE TABLE activity_objects (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -88,6 +104,25 @@ async function ensureCategoriesSortOrder(db: Database): Promise<void> {
   );
 }
 
+/** V3 T05: drop templates.name; topic/colour required; sort_order. Wipe, no row copy. */
+async function templatesNeedT05Cutover(db: Database): Promise<boolean> {
+  const tables = await db.select<TableRow[]>(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'templates'",
+  );
+  if (tables.length === 0) return true;
+  const cols = await db.select<ColumnRow[]>("PRAGMA table_info(templates)");
+  const names = new Set(cols.map((c) => c.name));
+  return names.has("name") || !names.has("sort_order");
+}
+
+async function cutoverTemplatesT05(db: Database): Promise<void> {
+  await db.execute("DROP INDEX IF EXISTS idx_templates_uuid");
+  await db.execute("DROP TABLE IF EXISTS templates");
+  for (const statement of splitStatements(TEMPLATES_T05_DDL)) {
+    await db.execute(statement);
+  }
+}
+
 /** DROP+recreate activity_objects for start_at/end_at UTC (no row copy). */
 async function cutoverActivityObjectsToUtc(db: Database): Promise<void> {
   await db.execute("DROP INDEX IF EXISTS idx_activity_objects_date");
@@ -117,6 +152,9 @@ export async function runMigrations(db: Database): Promise<void> {
 
   await ensureCategoriesParentId(db);
   await ensureCategoriesSortOrder(db);
+  if (await templatesNeedT05Cutover(db)) {
+    await cutoverTemplatesT05(db);
+  }
 
   await db.execute(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -134,6 +172,7 @@ export async function runMigrations(db: Database): Promise<void> {
   const bookkeeping: { version: number; description: string }[] = [
     { version: 1, description: "create_initial_tables" },
     { version: 2, description: "activity_objects_start_at_end_at_utc" },
+    { version: 3, description: "templates_t05_drop_name" },
   ];
 
   for (const migration of bookkeeping) {

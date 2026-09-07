@@ -98,6 +98,31 @@ pub fn run() {
             sql: "ALTER TABLE categories ADD COLUMN sort_order INTEGER;",
             kind: MigrationKind::Up,
         },
+        // V3 T05: wipe-recreate templates (drop name; topic/colour required; sort_order).
+        Migration {
+            version: 16,
+            description: "drop_idx_templates_uuid_for_t05",
+            sql: "DROP INDEX IF EXISTS idx_templates_uuid;",
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 17,
+            description: "drop_templates_for_t05",
+            sql: "DROP TABLE IF EXISTS templates;",
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 18,
+            description: "create_templates_t05",
+            sql: "CREATE TABLE templates (id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL UNIQUE, category_id INTEGER, colour TEXT NOT NULL, topic TEXT NOT NULL DEFAULT 'untitled', note TEXT, sort_order INTEGER, updated_at TEXT NOT NULL, deleted_at TEXT, FOREIGN KEY (category_id) REFERENCES categories(id));",
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 19,
+            description: "idx_templates_uuid_t05",
+            sql: "CREATE INDEX IF NOT EXISTS idx_templates_uuid ON templates(uuid);",
+            kind: MigrationKind::Up,
+        },
     ];
 
     tauri::Builder::default()

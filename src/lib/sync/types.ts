@@ -23,10 +23,10 @@ export interface ExportCategory {
 
 export interface ExportTemplate {
   uuid: string;
-  name: string;
-  colour: string | null;
-  topic: string | null;
+  colour: string;
+  topic: string;
   note: string | null;
+  category_uuid: string | null;
   updated_at: string;
   deleted_at: string | null;
 }

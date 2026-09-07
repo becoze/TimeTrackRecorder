@@ -14,6 +14,7 @@ import {
 } from "../lib/categories/nest";
 import type { Category } from "../lib/models/types";
 import { useActivities } from "./useActivities";
+import { useTemplates } from "./useTemplates";
 
 export type { CategoryTreeNode };
 
@@ -25,6 +26,7 @@ const error = ref<string | null>(null);
 
 export function useCategories() {
   const { refresh: refreshActivities } = useActivities();
+  const { refresh: refreshTemplates } = useTemplates();
 
   async function refresh() {
     loading.value = true;
@@ -80,6 +82,7 @@ export function useCategories() {
     await softDeleteCategoryTree(id);
     categories.value = categories.value.filter((c) => !gone.has(c.id));
     await refreshActivities();
+    await refreshTemplates();
   }
 
   async function move(
