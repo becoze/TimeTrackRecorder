@@ -28,6 +28,12 @@ defineProps<{
   height: 1em;
   display: block;
   flex: 0 0 auto;
+  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .chev-icon {
+    transition: none;
+  }
 }
 .chev-icon.right {
   transform: rotate(-90deg);

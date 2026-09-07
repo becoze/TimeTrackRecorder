@@ -85,8 +85,8 @@ const emit = defineEmits<{
       </div>
     </div>
     <div class="field-block">
-      <span class="lbl">Category</span>
-      <div class="cat-picks" role="listbox" aria-label="Category">
+      <span class="lbl">Tag</span>
+      <div class="cat-picks" role="listbox" aria-label="Tag">
         <button
           type="button"
           class="cat-none"
@@ -102,7 +102,6 @@ const emit = defineEmits<{
           :key="row.category.id"
           type="button"
           class="cat-pick"
-          :class="`cat-pick--d${row.depth}`"
           role="option"
           :aria-selected="template.category_id === row.category.id"
           @click="emit('updateCategory', row.category.id)"
@@ -246,12 +245,6 @@ const emit = defineEmits<{
   background: transparent;
   padding: 0;
   cursor: pointer;
-}
-.cat-pick--d1 {
-  margin-left: 8px;
-}
-.cat-pick--d2 {
-  margin-left: 16px;
 }
 .cat-none {
   display: inline-flex;

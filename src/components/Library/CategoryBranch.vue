@@ -1,24 +1,121 @@
 <script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import CategoryBranch from "./CategoryBranch.vue";
 import CategoryTag from "./CategoryTag.vue";
 import Chevron from "../ui/Chevron.vue";
 import type { CategoryTreeNode } from "../../lib/categories/nest";
 import type { Category } from "../../lib/models/types";
+import {
+  SPRING_DIRECT,
+  SpringValue,
+  prefersReducedMotion,
+  runSpringFrameLoop,
+} from "../../lib/timeline/spring";
 
-defineProps<{
-  node: CategoryTreeNode;
-  depth: number;
-  movingId: number | null;
-  isOpen: (id: number) => boolean;
-  isExpanded: (id: number) => boolean;
-  rowStyle: (id: number) => Record<string, string>;
-}>();
+const SLIDE_PX = 18;
+
+const props = withDefaults(
+  defineProps<{
+    node: CategoryTreeNode;
+    depth: number;
+    movingId: number | null;
+    isOpen: (id: number) => boolean;
+    isExpanded: (id: number) => boolean;
+    rowStyle: (id: number) => Record<string, string>;
+    pickMode?: boolean;
+  }>(),
+  { pickMode: false },
+);
 
 const emit = defineEmits<{
   toggleExpand: [id: number, e: Event];
   togglePanel: [cat: Category];
   tagPointerDown: [cat: Category, e: PointerEvent];
+  pick: [cat: Category];
 }>();
+
+function onTagClick(cat: Category) {
+  if (props.pickMode) emit("pick", cat);
+  else emit("togglePanel", cat);
+}
+
+const expanded = computed(() => props.isExpanded(props.node.category.id));
+const kidsRef = ref<HTMLElement | null>(null);
+const clipH = ref<number | null>(expanded.value ? null : 0);
+const fade = ref(expanded.value ? 1 : 0);
+const slideY = ref(expanded.value ? 0 : -SLIDE_PX);
+
+const spring = new SpringValue(expanded.value ? 1 : 0, SPRING_DIRECT);
+let stopLoop: (() => void) | null = null;
+let painted = false;
+
+function instant(): boolean {
+  return prefersReducedMotion() || props.movingId != null;
+}
+
+function paint() {
+  const t = spring.value;
+  const contentH = kidsRef.value?.scrollHeight ?? 0;
+  fade.value = Math.min(1, Math.max(0, t));
+  slideY.value = (1 - fade.value) * -SLIDE_PX;
+  if (spring.atRest && spring.target >= 1) {
+    clipH.value = null;
+  } else {
+    clipH.value = Math.max(0, t * contentH);
+  }
+}
+
+function go(open: boolean, jump: boolean) {
+  const target = open ? 1 : 0;
+  if (jump) {
+    stopLoop?.();
+    stopLoop = null;
+    spring.jump(target);
+    paint();
+    return;
+  }
+  spring.setTarget(target);
+  if (spring.atRest) {
+    paint();
+    return;
+  }
+  paint();
+  if (!stopLoop) {
+    stopLoop = runSpringFrameLoop([spring], () => {
+      paint();
+      if (spring.atRest) {
+        stopLoop?.();
+        stopLoop = null;
+      }
+    });
+  }
+}
+
+onMounted(() => {
+  if (props.node.children.length) go(expanded.value, true);
+  painted = true;
+});
+
+watch(
+  [expanded, () => props.movingId],
+  ([open, id], [, prevId]) => {
+    if (!painted || !props.node.children.length) return;
+    go(open, instant() || id != null || prevId != null);
+  },
+);
+
+onUnmounted(() => {
+  stopLoop?.();
+  stopLoop = null;
+});
+
+const clipStyle = computed(() =>
+  clipH.value == null ? undefined : { height: `${clipH.value}px` },
+);
+const kidsStyle = computed(() => ({
+  opacity: String(fade.value),
+  transform: `translateY(${slideY.value}px)`,
+}));
 </script>
 
 <template>
@@ -49,7 +146,7 @@ const emit = defineEmits<{
       <button
         type="button"
         class="tag-btn"
-        @click="emit('togglePanel', node.category)"
+        @click="onTagClick(node.category)"
       >
         <CategoryTag
           :name="node.category.name"
@@ -58,6 +155,7 @@ const emit = defineEmits<{
         />
       </button>
       <button
+        v-if="!pickMode"
         type="button"
         class="grip"
         aria-label="Drag to reorder"
@@ -66,21 +164,29 @@ const emit = defineEmits<{
         <i /><i /><i /><i /><i /><i />
       </button>
     </div>
-    <ul v-if="isExpanded(node.category.id) && node.children.length" class="kids">
-      <CategoryBranch
-        v-for="child in node.children"
-        :key="child.category.id"
-        :node="child"
-        :depth="depth + 1"
-        :moving-id="movingId"
-        :is-open="isOpen"
-        :is-expanded="isExpanded"
-        :row-style="rowStyle"
-        @toggle-expand="(id, e) => emit('toggleExpand', id, e)"
-        @toggle-panel="(c) => emit('togglePanel', c)"
-        @tag-pointer-down="(c, e) => emit('tagPointerDown', c, e)"
-      />
-    </ul>
+    <div
+      v-if="node.children.length"
+      class="kids-clip"
+      :style="clipStyle"
+    >
+      <ul ref="kidsRef" class="kids" :style="kidsStyle">
+        <CategoryBranch
+          v-for="child in node.children"
+          :key="child.category.id"
+          :node="child"
+          :depth="depth + 1"
+          :moving-id="movingId"
+          :is-open="isOpen"
+          :is-expanded="isExpanded"
+          :row-style="rowStyle"
+          :pick-mode="pickMode"
+          @toggle-expand="(id, e) => emit('toggleExpand', id, e)"
+          @toggle-panel="(c) => emit('togglePanel', c)"
+          @tag-pointer-down="(c, e) => emit('tagPointerDown', c, e)"
+          @pick="(c) => emit('pick', c)"
+        />
+      </ul>
+    </div>
   </li>
 </template>
 
@@ -95,7 +201,7 @@ const emit = defineEmits<{
   display: flex;
   align-items: center;
   gap: 4px;
-  min-height: 42px;
+  min-height: 34px;
 }
 .chev,
 .tag-btn,
@@ -136,6 +242,9 @@ const emit = defineEmits<{
   height: 3px;
   border-radius: 999px;
   background: var(--color-text-muted);
+}
+.kids-clip {
+  overflow: hidden;
 }
 .kids {
   position: relative;

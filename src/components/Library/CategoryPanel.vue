@@ -53,7 +53,7 @@ const id = () => props.category.id;
       <button
         type="button"
         class="icon-btn trash"
-        aria-label="Delete category"
+        aria-label="Delete tag"
         @click="emit('askDelete', id())"
       >
         <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">

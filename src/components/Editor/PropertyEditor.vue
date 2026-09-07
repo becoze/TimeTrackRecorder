@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { useRouter } from "vue-router";
 import { useActivities } from "../../composables/useActivities";
 import { useCreateMethod } from "../../composables/useCreateMethod";
 import { useTimelineViewport } from "../../composables/useTimelineViewport";
+import { listCategoryIdsForActivity } from "../../lib/db/activities";
+import CategoryBranch from "../Library/CategoryBranch.vue";
 import { COLOUR_CYCLE } from "../../lib/timeline/colourCycle";
 import {
   aoLocalEndDate,
@@ -18,8 +21,10 @@ import CategoryTag from "../Library/CategoryTag.vue";
 import { useCategories } from "../../composables/useCategories";
 import { useTemplates } from "../../composables/useTemplates";
 
+const router = useRouter();
 const { selected, dismiss, update, remove } = useActivities();
-const { load: loadCategories, flat: categoryFlat } = useCategories();
+const { load: loadCategories, flat: categoryFlat, tree: categoryTree } =
+  useCategories();
 const { load: loadTemplates, templates } = useTemplates();
 const templatePick = ref("");
 const { precisionBusy } = useCreateMethod();
@@ -33,7 +38,9 @@ const endDate = ref("");
 const startTime = ref("00:00");
 const endTime = ref("00:00");
 const colour = ref<string | null>(null);
-const categoryId = ref<number | null>(null);
+const categoryIds = ref<number[]>([]);
+const tagPickOpen = ref(false);
+const pickExpanded = ref<Record<number, boolean>>({});
 const saveError = ref<string | null>(null);
 const confirmDelete = ref(false);
 const confirmSwap = ref(false);
@@ -75,7 +82,7 @@ function hydrateTime(raw: string): string {
   return t === "24:00" ? "23:59" : t;
 }
 
-function hydrateFromSelected() {
+async function hydrateFromSelected() {
   const ao = selected.value;
   if (!ao) {
     topic.value = "";
@@ -85,7 +92,8 @@ function hydrateFromSelected() {
     startTime.value = "00:00";
     endTime.value = "00:00";
     colour.value = null;
-    categoryId.value = null;
+    categoryIds.value = [];
+    tagPickOpen.value = false;
     saveError.value = null;
     confirmSwap.value = false;
     pendingSwap.value = null;
@@ -100,10 +108,16 @@ function hydrateFromSelected() {
   startTime.value = hydrateTime(labels.start_time);
   endTime.value = hydrateTime(labels.end_time);
   colour.value = ao.colour;
-  categoryId.value = ao.category_id;
+  categoryIds.value = [];
   saveError.value = null;
   confirmSwap.value = false;
   pendingSwap.value = null;
+  try {
+    categoryIds.value = await listCategoryIdsForActivity(ao.id);
+  } catch (e) {
+    console.error("Failed to load tags", e);
+    categoryIds.value = ao.category_id != null ? [ao.category_id] : [];
+  }
   syncing = false;
 }
 
@@ -113,7 +127,7 @@ watch(
     if (id == null) return;
     clearTimers();
     confirmDelete.value = false;
-    hydrateFromSelected();
+    void hydrateFromSelected();
   },
   { immediate: true },
 );
@@ -123,7 +137,7 @@ watch(
   (ao) => {
     if (!ao || syncing) return;
     if (document.activeElement?.closest?.(".property-editor")) return;
-    hydrateFromSelected();
+    void hydrateFromSelected();
   },
   { deep: true },
 );
@@ -133,6 +147,7 @@ async function persist(patch: {
   note?: string | null;
   colour?: string | null;
   category_id?: number | null;
+  category_ids?: number[];
   start_at?: string;
   end_at?: string;
 }) {
@@ -171,10 +186,74 @@ function onColourPick(hex: string) {
   void persist({ colour: hex });
 }
 
-function onCategoryPick(id: number | null) {
+const selectedTags = computed(() =>
+  categoryIds.value
+    .map((id) => categoryFlat.value.find((r) => r.category.id === id)?.category)
+    .filter((c): c is NonNullable<typeof c> => c != null),
+);
+
+function persistTagIds(next: number[]) {
+  categoryIds.value = next;
+  void persist({ category_ids: next });
+}
+
+function removeTag(id: number) {
   if (!selected.value) return;
-  categoryId.value = id;
-  void persist({ category_id: id });
+  persistTagIds(categoryIds.value.filter((x) => x !== id));
+}
+
+function toggleTag(id: number) {
+  if (!selected.value) return;
+  if (categoryIds.value.includes(id)) {
+    persistTagIds(categoryIds.value.filter((x) => x !== id));
+    return;
+  }
+  persistTagIds([...categoryIds.value, id]);
+}
+
+function isPickSelected(id: number): boolean {
+  return categoryIds.value.includes(id);
+}
+
+function isPickExpanded(id: number): boolean {
+  return pickExpanded.value[id] !== false;
+}
+
+function togglePickExpand(id: number, e: Event) {
+  e.stopPropagation();
+  pickExpanded.value = {
+    ...pickExpanded.value,
+    [id]: !isPickExpanded(id),
+  };
+}
+
+function pickRowStyle(): Record<string, string> {
+  return {};
+}
+
+function closeTagPick() {
+  tagPickOpen.value = false;
+}
+
+function toggleTagPick() {
+  tagPickOpen.value = !tagPickOpen.value;
+}
+
+function onEditTags() {
+  closeTagPick();
+  void router.push("/library/categories");
+}
+
+function isTagPickToggle(el: EventTarget | null): boolean {
+  return el instanceof Element && !!el.closest("[data-tag-pick-toggle]");
+}
+
+function onDocTagPickDown(e: PointerEvent) {
+  if (!tagPickOpen.value) return;
+  const t = e.target;
+  if (t instanceof Element && t.closest("[data-tag-pick]")) return;
+  if (isTagPickToggle(t)) return;
+  closeTagPick();
 }
 
 async function onTemplateApply() {
@@ -191,13 +270,13 @@ async function onTemplateApply() {
   syncing = true;
   topic.value = tpl.topic;
   colour.value = tpl.colour;
-  categoryId.value = nextCategory;
+  categoryIds.value = nextCategory != null ? [nextCategory] : [];
   note.value = tpl.note ?? "";
   syncing = false;
   await persist({
     topic: tpl.topic,
     colour: tpl.colour,
-    category_id: nextCategory,
+    category_ids: nextCategory != null ? [nextCategory] : [],
     note: tpl.note,
   });
 }
@@ -347,6 +426,11 @@ function onKeydown(e: KeyboardEvent) {
   if (precisionBusy.value) return;
 
   if (e.key === "Escape") {
+    if (tagPickOpen.value) {
+      e.preventDefault();
+      closeTagPick();
+      return;
+    }
     if (confirmSwap.value) {
       e.preventDefault();
       cancelSwap();
@@ -388,12 +472,14 @@ watch(
 
 onMounted(() => {
   window.addEventListener("keydown", onKeydown);
+  document.addEventListener("pointerdown", onDocTagPickDown, true);
   void loadCategories();
   void loadTemplates();
 });
 
 onUnmounted(() => {
   window.removeEventListener("keydown", onKeydown);
+  document.removeEventListener("pointerdown", onDocTagPickDown, true);
   clearTimers();
 });
 </script>
@@ -480,35 +566,50 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <div class="field">
-        <span class="label">Category</span>
-        <div class="cat-picks" role="listbox" aria-label="Category">
-          <button
-            type="button"
-            class="cat-none"
-            :class="{ active: categoryId == null }"
-            role="option"
-            :aria-selected="categoryId == null"
-            @click="onCategoryPick(null)"
-          >
-            None
-          </button>
-          <button
-            v-for="row in categoryFlat"
-            :key="row.category.id"
-            type="button"
-            class="cat-pick"
-            :class="`cat-pick--d${row.depth}`"
-            role="option"
-            :aria-selected="categoryId === row.category.id"
-            @click="onCategoryPick(row.category.id)"
-          >
+      <div class="field tag-field">
+        <span class="label">Tag</span>
+        <div class="cat-picks" aria-label="Tag">
+          <span v-for="cat in selectedTags" :key="cat.id" class="cat-pick">
             <CategoryTag
-              :name="row.category.name"
-              :colour="row.category.colour"
-              :active="categoryId === row.category.id"
+              :name="cat.name"
+              :colour="cat.colour"
+              clearable
+              @clear="removeTag(cat.id)"
             />
+          </span>
+          <button
+            type="button"
+            class="cat-add"
+            data-tag-pick-toggle
+            :aria-expanded="tagPickOpen"
+            @click="toggleTagPick"
+          >
+            + Tags
           </button>
+        </div>
+        <div v-if="tagPickOpen" class="tag-pop" data-tag-pick>
+          <div class="tag-pop-head">
+            <span>Tags</span>
+            <button type="button" class="tag-edit" @click="onEditTags">
+              Edit tags
+            </button>
+          </div>
+          <p v-if="categoryTree.length === 0" class="tag-empty">No tags yet.</p>
+          <ul v-else class="tag-tree">
+            <CategoryBranch
+              v-for="node in categoryTree"
+              :key="node.category.id"
+              :node="node"
+              :depth="0"
+              :moving-id="null"
+              :is-open="isPickSelected"
+              :is-expanded="isPickExpanded"
+              :row-style="pickRowStyle"
+              pick-mode
+              @toggle-expand="togglePickExpand"
+              @pick="(c) => toggleTag(c.id)"
+            />
+          </ul>
         </div>
       </div>
 
@@ -835,38 +936,81 @@ onUnmounted(() => {
   gap: 6px;
 }
 
-.cat-pick {
+.cat-pick,
+.cat-add {
   border: none;
   background: transparent;
   padding: 0;
   cursor: pointer;
 }
 
-.cat-pick--d1 {
-  margin-left: 8px;
-}
-
-.cat-pick--d2 {
-  margin-left: 16px;
-}
-
-.cat-none {
+.cat-add {
   display: inline-flex;
   align-items: center;
-  padding: 0.1rem 0.5rem;
+  padding: 0.2rem 0.5rem;
   border-radius: 999px;
   border: 1px dashed var(--color-border);
   background: var(--color-bg);
   color: var(--color-text-muted);
   font-size: 12px;
   font-weight: 600;
+}
+
+.tag-field {
+  position: relative;
+}
+
+.tag-pop {
+  position: absolute;
+  z-index: 12;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 18rem;
+  overflow: auto;
+  padding: 8px 8px 10px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--color-text) 18%, transparent);
+}
+
+.tag-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.tag-edit {
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+  color: var(--color-text);
+  border-radius: 6px;
+  padding: 2px 7px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
   cursor: pointer;
 }
 
-.cat-none.active {
-  border-style: solid;
-  color: var(--color-text);
-  box-shadow: 0 0 0 2px var(--color-surface), 0 0 0 4px var(--color-text);
+.tag-empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.tag-tree {
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
 
 .error {

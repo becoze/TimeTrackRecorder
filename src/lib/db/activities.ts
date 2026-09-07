@@ -12,17 +12,59 @@ export interface CreateActivityInput {
 const SELECT_COLS = `id, uuid, topic, category_id, colour, start_at, end_at,
             note, parent_id, created_at, updated_at, deleted_at`;
 
-/** Live AOs with this category (usage list). */
+/** Live AOs that have this tag (join). */
 export async function listActivitiesByCategory(
   categoryId: number,
 ): Promise<ActivityObject[]> {
   const db = getDb();
   return db.select<ActivityObject[]>(
-    `SELECT ${SELECT_COLS}
-     FROM activity_objects
-     WHERE deleted_at IS NULL AND category_id = $1
-     ORDER BY start_at ASC, id ASC`,
+    `SELECT a.id, a.uuid, a.topic, a.category_id, a.colour, a.start_at, a.end_at,
+            a.note, a.parent_id, a.created_at, a.updated_at, a.deleted_at
+     FROM activity_objects a
+     INNER JOIN activity_object_categories j ON j.activity_id = a.id
+     WHERE a.deleted_at IS NULL AND j.category_id = $1
+     ORDER BY a.start_at ASC, a.id ASC`,
     [categoryId],
+  );
+}
+
+export async function listCategoryIdsForActivity(
+  activityId: number,
+): Promise<number[]> {
+  const db = getDb();
+  const rows = await db.select<{ category_id: number }[]>(
+    `SELECT category_id FROM activity_object_categories
+     WHERE activity_id = $1
+     ORDER BY sort_order ASC, category_id ASC`,
+    [activityId],
+  );
+  return rows.map((r) => r.category_id);
+}
+
+/** Replace AO tags (pick order). Syncs `category_id` to the first tag. */
+export async function setActivityCategories(
+  activityId: number,
+  categoryIds: number[],
+): Promise<void> {
+  const db = getDb();
+  const ids = [...new Set(categoryIds)];
+  await db.execute(
+    `DELETE FROM activity_object_categories WHERE activity_id = $1`,
+    [activityId],
+  );
+  for (let i = 0; i < ids.length; i++) {
+    await db.execute(
+      `INSERT INTO activity_object_categories (activity_id, category_id, sort_order)
+       VALUES ($1, $2, $3)`,
+      [activityId, ids[i], i + 1],
+    );
+  }
+  const now = new Date().toISOString();
+  await db.execute(
+    `UPDATE activity_objects
+     SET category_id = $1, updated_at = $2
+     WHERE id = $3 AND deleted_at IS NULL`,
+    [ids[0] ?? null, now, activityId],
   );
 }
 
@@ -90,6 +132,7 @@ export interface UpdateActivityInput {
   topic?: string;
   colour?: string | null;
   category_id?: number | null;
+  category_ids?: number[];
   start_at?: string;
   end_at?: string;
   note?: string | null;
@@ -119,8 +162,6 @@ export async function updateActivity(
   const topic = patch.topic ?? current.topic;
   const colour =
     patch.colour !== undefined ? patch.colour : current.colour;
-  const categoryId =
-    patch.category_id !== undefined ? patch.category_id : current.category_id;
   const note = patch.note !== undefined ? patch.note : current.note;
   const now = new Date().toISOString();
 
@@ -128,10 +169,18 @@ export async function updateActivity(
   await db.execute(
     `UPDATE activity_objects
      SET topic = $1, colour = $2, start_at = $3, end_at = $4,
-         note = $5, updated_at = $6, category_id = $7
-     WHERE id = $8 AND deleted_at IS NULL`,
-    [topic, colour, start, end, note, now, categoryId, id],
+         note = $5, updated_at = $6
+     WHERE id = $7 AND deleted_at IS NULL`,
+    [topic, colour, start, end, note, now, id],
   );
+  if (patch.category_ids !== undefined) {
+    await setActivityCategories(id, patch.category_ids);
+  } else if (patch.category_id !== undefined) {
+    await setActivityCategories(
+      id,
+      patch.category_id == null ? [] : [patch.category_id],
+    );
+  }
   return fetchById(id);
 }
 
@@ -148,6 +197,10 @@ export async function softDeleteActivity(id: number): Promise<void> {
 /** Hard-delete: drop the row (mis-draw / never intentionally saved). */
 export async function hardDeleteActivity(id: number): Promise<void> {
   const db = getDb();
+  await db.execute(
+    `DELETE FROM activity_object_categories WHERE activity_id = $1`,
+    [id],
+  );
   await db.execute(`DELETE FROM activity_objects WHERE id = $1`, [id]);
 }
 
@@ -235,5 +288,6 @@ export async function replaceActivityByUuid(
 /** Hard-delete all AOs (replace import). Keeps app_settings. */
 export async function wipeActivities(): Promise<void> {
   const db = getDb();
+  await db.execute(`DELETE FROM activity_object_categories`);
   await db.execute(`DELETE FROM activity_objects`);
 }

@@ -6,12 +6,12 @@ import { RouterLink, RouterView } from "vue-router";
   <section class="library">
     <h1>Library</h1>
     <p class="lede">
-      Categories, templates, and other experience presets. App behaviour stays
+      Tags, templates, and other experience presets. App behaviour stays
       in Settings.
     </p>
     <nav class="subnav" aria-label="Library sections">
       <RouterLink to="/library/categories" active-class="active">
-        Categories
+        Tags
       </RouterLink>
       <RouterLink to="/library/templates" active-class="active">
         Templates

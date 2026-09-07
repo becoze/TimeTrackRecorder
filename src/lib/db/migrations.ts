@@ -104,6 +104,31 @@ async function ensureCategoriesSortOrder(db: Database): Promise<void> {
   );
 }
 
+/** Many tags per AO. Backfill from activity_objects.category_id. */
+async function ensureActivityObjectCategories(db: Database): Promise<void> {
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS activity_object_categories (
+      activity_id INTEGER NOT NULL,
+      category_id INTEGER NOT NULL,
+      sort_order INTEGER NOT NULL,
+      PRIMARY KEY (activity_id, category_id),
+      FOREIGN KEY (activity_id) REFERENCES activity_objects(id),
+      FOREIGN KEY (category_id) REFERENCES categories(id)
+    )
+  `);
+  await db.execute(`
+    CREATE INDEX IF NOT EXISTS idx_activity_object_categories_category
+      ON activity_object_categories(category_id)
+  `);
+  await db.execute(`
+    INSERT OR IGNORE INTO activity_object_categories
+      (activity_id, category_id, sort_order)
+    SELECT id, category_id, 1
+    FROM activity_objects
+    WHERE category_id IS NOT NULL
+  `);
+}
+
 /** V3 T05: drop templates.name; topic/colour required; sort_order. Wipe, no row copy. */
 async function templatesNeedT05Cutover(db: Database): Promise<boolean> {
   const tables = await db.select<TableRow[]>(
@@ -152,6 +177,7 @@ export async function runMigrations(db: Database): Promise<void> {
 
   await ensureCategoriesParentId(db);
   await ensureCategoriesSortOrder(db);
+  await ensureActivityObjectCategories(db);
   if (await templatesNeedT05Cutover(db)) {
     await cutoverTemplatesT05(db);
   }

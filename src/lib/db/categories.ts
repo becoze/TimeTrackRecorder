@@ -243,6 +243,10 @@ export async function softDeleteCategoryTree(id: number): Promise<void> {
       [now, cid],
     );
     await db.execute(
+      `DELETE FROM activity_object_categories WHERE category_id = $1`,
+      [cid],
+    );
+    await db.execute(
       `UPDATE activity_objects
        SET category_id = NULL, updated_at = $1
        WHERE category_id = $2 AND deleted_at IS NULL`,
@@ -259,5 +263,6 @@ export async function softDeleteCategoryTree(id: number): Promise<void> {
 
 export async function wipeCategories(): Promise<void> {
   const db = getDb();
+  await db.execute(`DELETE FROM activity_object_categories`);
   await db.execute(`DELETE FROM categories`);
 }

@@ -707,12 +707,12 @@ function confirmDelete() {
       class="tree-card"
       :class="{ dnd: movingId != null }"
     >
-      <header class="tree-head">Categories</header>
+      <header class="tree-head">Tags</header>
       <p v-if="error" class="err">{{ error }}</p>
       <div ref="cardBodyRef" class="card-body">
         <div ref="treeScrollRef" class="tree-scroll" @scroll="onTreeScroll">
-          <p v-if="displayTree.length === 0" class="empty">No categories yet.</p>
-          <ul class="tree" :class="{ dnd: movingId != null }">
+          <p v-if="displayTree.length === 0" class="empty">No tags yet.</p>
+          <ul class="tree">
             <CategoryBranch
               v-for="node in displayTree"
               :key="node.category.id"
@@ -814,8 +814,8 @@ function confirmDelete() {
 
     <div v-if="pendingDelete != null" class="overlay" role="dialog">
       <div class="dialog">
-        <h3>Delete this category?</h3>
-        <p>Deletes descendants. Those activities become uncategorized.</p>
+        <h3>Delete this tag?</h3>
+        <p>Deletes descendants. Those activities lose this tag.</p>
         <div class="dialog-actions">
           <button type="button" class="btn" @click="pendingDelete = null">
             Cancel
@@ -899,9 +899,6 @@ function confirmDelete() {
   list-style: none;
   margin: 0;
   padding: 0;
-}
-.tree.dnd :deep(.kids) {
-  animation: none;
 }
 .insert-line {
   position: absolute;

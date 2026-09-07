@@ -5,6 +5,11 @@ const props = defineProps<{
   name: string;
   colour: string | null;
   active?: boolean;
+  clearable?: boolean;
+}>();
+
+const emit = defineEmits<{
+  clear: [];
 }>();
 
 const el = ref<HTMLElement | null>(null);
@@ -28,26 +33,65 @@ watch(() => props.name, () => void nextTick(syncTip));
     :style="{ '--tag-colour': colour || 'var(--color-border)' }"
     :title="tip"
   >
-    {{ name }}
+    <svg class="hash" viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
+      <path
+        d="M5 1.2L4.2 10.8M7.8 1.2L7 10.8M2.1 4.4h8.2M1.7 7.6h8.2"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.35"
+        stroke-linecap="round"
+      />
+    </svg>
+    <span class="name">{{ name }}</span>
+    <button
+      v-if="clearable"
+      type="button"
+      class="clear"
+      :aria-label="`Remove ${name}`"
+      @click.stop="emit('clear')"
+    >
+      ×
+    </button>
   </span>
 </template>
 
 <style scoped>
 .cat-tag {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   max-width: 11rem;
-  padding: 0.35rem 0.9rem;
+  padding: 0.2rem 0.5rem 0.2rem 0.4rem;
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--tag-colour) 55%, var(--color-border));
   background: color-mix(in srgb, var(--tag-colour) 78%, var(--color-surface));
   color: var(--color-text);
   font-size: 13px;
   font-weight: 500;
-  line-height: 1.35;
-  white-space: nowrap;
+  line-height: 1.15;
+  vertical-align: middle;
+}
+.hash {
+  flex: 0 0 auto;
+  display: block;
+}
+.name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  vertical-align: middle;
+  white-space: nowrap;
+}
+.clear {
+  flex: 0 0 auto;
+  margin: 0 -2px 0 1px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
 }
 
 .cat-tag.active {
