@@ -1,14 +1,18 @@
 <script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { useRouter } from "vue-router";
 import AoNoteEditor from "../Editor/AoNoteEditor.vue";
+import CategoryBranch from "./CategoryBranch.vue";
 import CategoryTag from "./CategoryTag.vue";
 import { COLOUR_CYCLE } from "../../lib/timeline/colourCycle";
-import type { Template } from "../../lib/models/types";
-import type { Category } from "../../lib/models/types";
+import type { CategoryTreeNode } from "../../lib/categories/nest";
+import type { Category, Template } from "../../lib/models/types";
 
-defineProps<{
+const props = defineProps<{
   template: Template;
   colourPickOpen: boolean;
   categoryFlat: { category: Category; depth: number }[];
+  categoryTree: CategoryTreeNode[];
 }>();
 
 const emit = defineEmits<{
@@ -16,10 +20,113 @@ const emit = defineEmits<{
   askDelete: [];
   updateTopic: [topic: string];
   updateColour: [hex: string];
-  updateCategory: [id: number | null];
+  updateCategoryIds: [ids: number[]];
   updateNote: [note: string | null];
   toggleColourPick: [];
+  closeColourPick: [];
 }>();
+
+const router = useRouter();
+const tagPickOpen = ref(false);
+const pickExpanded = ref<Record<number, boolean>>({});
+
+const selectedTags = computed(() =>
+  props.template.category_ids
+    .map((id) => props.categoryFlat.find((r) => r.category.id === id)?.category)
+    .filter((c): c is Category => c != null),
+);
+
+function closeTagPick() {
+  tagPickOpen.value = false;
+}
+
+function toggleTagPick() {
+  if (!tagPickOpen.value) emit("closeColourPick");
+  tagPickOpen.value = !tagPickOpen.value;
+}
+
+function persistTagIds(next: number[]) {
+  emit("updateCategoryIds", next);
+}
+
+function removeTag(id: number) {
+  persistTagIds(props.template.category_ids.filter((x) => x !== id));
+}
+
+function toggleTag(id: number) {
+  if (props.template.category_ids.includes(id)) {
+    persistTagIds(props.template.category_ids.filter((x) => x !== id));
+    return;
+  }
+  persistTagIds([...props.template.category_ids, id]);
+}
+
+function isPickSelected(id: number): boolean {
+  return props.template.category_ids.includes(id);
+}
+
+function isPickExpanded(id: number): boolean {
+  return pickExpanded.value[id] !== false;
+}
+
+function togglePickExpand(id: number, e: Event) {
+  e.stopPropagation();
+  pickExpanded.value = {
+    ...pickExpanded.value,
+    [id]: !isPickExpanded(id),
+  };
+}
+
+function pickRowStyle(): Record<string, string> {
+  return {};
+}
+
+function onEditTags() {
+  closeTagPick();
+  void router.push("/library/categories");
+}
+
+function isTagPickToggle(el: EventTarget | null): boolean {
+  return el instanceof Element && !!el.closest("[data-tag-pick-toggle]");
+}
+
+function onDocTagPickDown(e: PointerEvent) {
+  if (!tagPickOpen.value) return;
+  const t = e.target;
+  if (t instanceof Element && t.closest("[data-tag-pick]")) return;
+  if (isTagPickToggle(t)) return;
+  closeTagPick();
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.key !== "Escape" || !tagPickOpen.value) return;
+  e.preventDefault();
+  closeTagPick();
+}
+
+watch(
+  () => props.template.id,
+  () => {
+    closeTagPick();
+    pickExpanded.value = {};
+  },
+);
+
+watch(
+  () => props.colourPickOpen,
+  (open) => {
+    if (open) closeTagPick();
+  },
+);
+
+onMounted(() => {
+  document.addEventListener("pointerdown", onDocTagPickDown, true);
+  window.addEventListener("keydown", onKeydown);
+});
+onUnmounted(() => {
+  document.removeEventListener("pointerdown", onDocTagPickDown, true);
+  window.removeEventListener("keydown", onKeydown);
+});
 </script>
 
 <template>
@@ -84,34 +191,50 @@ const emit = defineEmits<{
         </div>
       </div>
     </div>
-    <div class="field-block">
+    <div class="field-block tag-field">
       <span class="lbl">Tag</span>
-      <div class="cat-picks" role="listbox" aria-label="Tag">
-        <button
-          type="button"
-          class="cat-none"
-          :class="{ active: template.category_id == null }"
-          role="option"
-          :aria-selected="template.category_id == null"
-          @click="emit('updateCategory', null)"
-        >
-          None
-        </button>
-        <button
-          v-for="row in categoryFlat"
-          :key="row.category.id"
-          type="button"
-          class="cat-pick"
-          role="option"
-          :aria-selected="template.category_id === row.category.id"
-          @click="emit('updateCategory', row.category.id)"
-        >
+      <div class="cat-picks" aria-label="Tag">
+        <span v-for="cat in selectedTags" :key="cat.id" class="cat-pick">
           <CategoryTag
-            :name="row.category.name"
-            :colour="row.category.colour"
-            :active="template.category_id === row.category.id"
+            :name="cat.name"
+            :colour="cat.colour"
+            clearable
+            @clear="removeTag(cat.id)"
           />
+        </span>
+        <button
+          type="button"
+          class="cat-add"
+          data-tag-pick-toggle
+          :aria-expanded="tagPickOpen"
+          @click="toggleTagPick"
+        >
+          + Tags
         </button>
+      </div>
+      <div v-if="tagPickOpen" class="tag-pop" data-tag-pick>
+        <div class="tag-pop-head">
+          <span>Tags</span>
+          <button type="button" class="tag-edit" @click="onEditTags">
+            Edit tags
+          </button>
+        </div>
+        <p v-if="categoryTree.length === 0" class="tag-empty">No tags yet.</p>
+        <ul v-else class="tag-tree">
+          <CategoryBranch
+            v-for="node in categoryTree"
+            :key="node.category.id"
+            :node="node"
+            :depth="0"
+            :moving-id="null"
+            :is-open="isPickSelected"
+            :is-expanded="isPickExpanded"
+            :row-style="pickRowStyle"
+            pick-mode
+            @toggle-expand="togglePickExpand"
+            @pick="(c) => toggleTag(c.id)"
+          />
+        </ul>
       </div>
     </div>
     <div class="field-block field-note">
@@ -138,6 +261,7 @@ const emit = defineEmits<{
   padding: 8px 10px 10px;
   background: var(--color-surface);
   box-shadow: 0 1px 4px color-mix(in srgb, var(--color-text) 18%, transparent);
+  overflow: visible;
 }
 .chrome {
   display: flex;
@@ -240,28 +364,75 @@ const emit = defineEmits<{
   align-items: center;
   gap: 6px;
 }
-.cat-pick {
+.cat-pick,
+.cat-add {
   border: none;
   background: transparent;
   padding: 0;
   cursor: pointer;
 }
-.cat-none {
+.cat-add {
   display: inline-flex;
   align-items: center;
-  padding: 0.1rem 0.5rem;
+  padding: 0.2rem 0.5rem;
   border-radius: 999px;
   border: 1px dashed var(--color-border);
   background: var(--color-bg);
   color: var(--color-text-muted);
   font-size: 12px;
   font-weight: 600;
+}
+.tag-field {
+  position: relative;
+}
+.tag-pop {
+  position: absolute;
+  z-index: 12;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 100%;
+  width: max(100%, 16rem);
+  max-height: 18rem;
+  overflow: auto;
+  padding: 8px 8px 10px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--color-text) 18%, transparent);
+}
+.tag-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.tag-edit {
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+  color: var(--color-text);
+  border-radius: 6px;
+  padding: 2px 7px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
   cursor: pointer;
 }
-.cat-none.active {
-  border-style: solid;
-  color: var(--color-text);
-  box-shadow: 0 0 0 2px var(--color-surface), 0 0 0 4px var(--color-text);
+.tag-empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+.tag-tree {
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
 .field-note :deep(.ao-note-editor) {
   min-height: 8rem;

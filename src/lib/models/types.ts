@@ -33,7 +33,10 @@ export interface Category {
 export interface Template {
   id: number;
   uuid: string;
+  /** First join tag; copy of template_categories[0]. */
   category_id: number | null;
+  /** Pick order. Hydrated from template_categories; not a column. */
+  category_ids: number[];
   colour: string;
   topic: string;
   note: string | null;

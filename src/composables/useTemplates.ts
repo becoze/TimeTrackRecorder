@@ -48,6 +48,7 @@ export function useTemplates() {
       topic?: string;
       colour?: string;
       category_id?: number | null;
+      category_ids?: number[];
       note?: string | null;
     },
   ): Promise<Template> {

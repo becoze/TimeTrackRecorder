@@ -129,7 +129,31 @@ async function ensureActivityObjectCategories(db: Database): Promise<void> {
   `);
 }
 
-/** V3 T05: drop templates.name; topic/colour required; sort_order. Wipe, no row copy. */
+/** Many tags per template. Backfill from templates.category_id. */
+async function ensureTemplateCategories(db: Database): Promise<void> {
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS template_categories (
+      template_id INTEGER NOT NULL,
+      category_id INTEGER NOT NULL,
+      sort_order INTEGER NOT NULL,
+      PRIMARY KEY (template_id, category_id),
+      FOREIGN KEY (template_id) REFERENCES templates(id),
+      FOREIGN KEY (category_id) REFERENCES categories(id)
+    )
+  `);
+  await db.execute(`
+    CREATE INDEX IF NOT EXISTS idx_template_categories_category
+      ON template_categories(category_id)
+  `);
+  await db.execute(`
+    INSERT OR IGNORE INTO template_categories
+      (template_id, category_id, sort_order)
+    SELECT id, category_id, 1
+    FROM templates
+    WHERE category_id IS NOT NULL
+  `);
+}
+
 async function templatesNeedT05Cutover(db: Database): Promise<boolean> {
   const tables = await db.select<TableRow[]>(
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'templates'",
@@ -181,6 +205,7 @@ export async function runMigrations(db: Database): Promise<void> {
   if (await templatesNeedT05Cutover(db)) {
     await cutoverTemplatesT05(db);
   }
+  await ensureTemplateCategories(db);
 
   await db.execute(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -199,6 +224,7 @@ export async function runMigrations(db: Database): Promise<void> {
     { version: 1, description: "create_initial_tables" },
     { version: 2, description: "activity_objects_start_at_end_at_utc" },
     { version: 3, description: "templates_t05_drop_name" },
+    { version: 4, description: "template_categories_join" },
   ];
 
   for (const migration of bookkeeping) {

@@ -26,7 +26,8 @@ export interface ExportTemplate {
   colour: string;
   topic: string;
   note: string | null;
-  category_uuid: string | null;
+  /** Tag uuids in pick order. [] = none. */
+  category_uuids: string[];
   updated_at: string;
   deleted_at: string | null;
 }

@@ -7,7 +7,8 @@ import type { Template } from "../../lib/models/types";
 
 const { load: loadTemplates, templates, create, update, remove, error } =
   useTemplates();
-const { load: loadCategories, flat: categoryFlat } = useCategories();
+const { load: loadCategories, flat: categoryFlat, tree: categoryTree } =
+  useCategories();
 
 const cardBodyRef = ref<HTMLElement | null>(null);
 const listScrollRef = ref<HTMLElement | null>(null);
@@ -119,9 +120,9 @@ function onColourUpdate(hex: string) {
   colourPickOpen.value = false;
 }
 
-function onCategoryUpdate(categoryId: number | null) {
+function onCategoryIdsUpdate(ids: number[]) {
   const id = openId.value;
-  if (id != null) void update(id, { category_id: categoryId });
+  if (id != null) void update(id, { category_ids: ids });
 }
 
 async function addTemplate() {
@@ -174,16 +175,19 @@ function confirmDelete() {
         >
           <div ref="panelDockRef" class="panel-dock">
             <TemplatePanel
+              :key="openTpl.id"
               :template="openTpl"
               :colour-pick-open="colourPickOpen"
               :category-flat="categoryFlat"
+              :category-tree="categoryTree"
               @close="closePanel"
               @ask-delete="askDelete"
               @update-topic="onTopicUpdate"
               @update-colour="onColourUpdate"
-              @update-category="onCategoryUpdate"
+              @update-category-ids="onCategoryIdsUpdate"
               @update-note="onNoteUpdate"
               @toggle-colour-pick="colourPickOpen = !colourPickOpen"
+              @close-colour-pick="colourPickOpen = false"
             />
           </div>
         </div>
@@ -314,6 +318,7 @@ function confirmDelete() {
   width: min(280px, calc(100% - 16px));
   z-index: 3;
   pointer-events: none;
+  overflow: visible;
 }
 .panel-dock {
   position: relative;

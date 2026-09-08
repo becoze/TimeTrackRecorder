@@ -263,20 +263,17 @@ async function onTemplateApply() {
   const tpl = templates.value.find((t) => t.uuid === uuid);
   if (!tpl) return;
   const liveIds = new Set(categoryFlat.value.map((r) => r.category.id));
-  const nextCategory =
-    tpl.category_id != null && liveIds.has(tpl.category_id)
-      ? tpl.category_id
-      : null;
+  const nextIds = tpl.category_ids.filter((id) => liveIds.has(id));
   syncing = true;
   topic.value = tpl.topic;
   colour.value = tpl.colour;
-  categoryIds.value = nextCategory != null ? [nextCategory] : [];
+  categoryIds.value = nextIds;
   note.value = tpl.note ?? "";
   syncing = false;
   await persist({
     topic: tpl.topic,
     colour: tpl.colour,
-    category_ids: nextCategory != null ? [nextCategory] : [],
+    category_ids: nextIds,
     note: tpl.note,
   });
 }

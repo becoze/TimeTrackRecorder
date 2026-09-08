@@ -123,6 +123,18 @@ pub fn run() {
             sql: "CREATE INDEX IF NOT EXISTS idx_templates_uuid ON templates(uuid);",
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 20,
+            description: "create_template_categories",
+            sql: "CREATE TABLE IF NOT EXISTS template_categories (template_id INTEGER NOT NULL, category_id INTEGER NOT NULL, sort_order INTEGER NOT NULL, PRIMARY KEY (template_id, category_id), FOREIGN KEY (template_id) REFERENCES templates(id), FOREIGN KEY (category_id) REFERENCES categories(id));",
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 21,
+            description: "idx_template_categories_category",
+            sql: "CREATE INDEX IF NOT EXISTS idx_template_categories_category ON template_categories(category_id);",
+            kind: MigrationKind::Up,
+        },
     ];
 
     tauri::Builder::default()

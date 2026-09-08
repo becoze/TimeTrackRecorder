@@ -85,15 +85,15 @@ export async function buildExportBundle(): Promise<ExportBundle> {
       };
     }),
     templates: templates.map((t): ExportTemplate => {
-      const cat = t.category_id
-        ? categories.find((c) => c.id === t.category_id)
-        : undefined;
+      const category_uuids = t.category_ids
+        .map((id) => categories.find((c) => c.id === id)?.uuid)
+        .filter((u): u is string => u != null);
       return {
         uuid: t.uuid,
         colour: t.colour,
         topic: t.topic,
         note: t.note,
-        category_uuid: cat?.uuid ?? null,
+        category_uuids,
         updated_at: t.updated_at,
         deleted_at: t.deleted_at,
       };
@@ -171,25 +171,27 @@ async function templatePayload(row: ExportTemplate): Promise<{
   topic: string;
   note: string | null;
   category_id: number | null;
+  category_ids: number[];
   updated_at: string;
   deleted_at: string | null;
 }> {
-  let categoryId: number | null = null;
-  if (row.category_uuid) {
-    const cat = await getCategoryByUuid(row.category_uuid);
+  const categoryIds: number[] = [];
+  for (const u of row.category_uuids) {
+    const cat = await getCategoryByUuid(u);
     if (!cat) {
       throw new Error(
-        `Invalid bundle: template ${row.uuid} category_uuid does not match any category`,
+        `Invalid bundle: template ${row.uuid} category_uuids does not match any category`,
       );
     }
-    if (!cat.deleted_at) categoryId = cat.id;
+    if (!cat.deleted_at) categoryIds.push(cat.id);
   }
   return {
     uuid: row.uuid,
     colour: row.colour,
     topic: row.topic,
     note: row.note,
-    category_id: categoryId,
+    category_id: categoryIds[0] ?? null,
+    category_ids: categoryIds,
     updated_at: row.updated_at,
     deleted_at: row.deleted_at,
   };

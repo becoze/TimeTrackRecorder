@@ -73,10 +73,27 @@ const TEMPLATE_KEYS = [
   "colour",
   "topic",
   "note",
-  "category_uuid",
+  "category_uuids",
   "updated_at",
   "deleted_at",
 ] as const;
+
+function asStringArray(v: unknown, field: string): string[] {
+  if (!Array.isArray(v)) {
+    throw new Error(`Invalid bundle: ${field} must be an array`);
+  }
+  const out: string[] = [];
+  const seen = new Set<string>();
+  v.forEach((item, i) => {
+    if (typeof item !== "string" || !item.trim()) {
+      throw new Error(`Invalid bundle: ${field}[${i}] must be a non-empty string`);
+    }
+    if (seen.has(item)) return;
+    seen.add(item);
+    out.push(item);
+  });
+  return out;
+}
 
 function parseTemplate(raw: unknown, index: number): ExportTemplate {
   if (!isRecord(raw)) {
@@ -113,9 +130,9 @@ function parseTemplate(raw: unknown, index: number): ExportTemplate {
     colour,
     topic,
     note: asStringOrNull(raw.note, `templates[${index}].note`),
-    category_uuid: asStringOrNull(
-      raw.category_uuid,
-      `templates[${index}].category_uuid`,
+    category_uuids: asStringArray(
+      raw.category_uuids,
+      `templates[${index}].category_uuids`,
     ),
     updated_at: asString(raw.updated_at, `templates[${index}].updated_at`),
     deleted_at: asStringOrNull(
@@ -131,11 +148,13 @@ function assertTemplateCategories(
 ): void {
   const uuids = new Set(categories.map((c) => c.uuid));
   templates.forEach((row, index) => {
-    if (row.category_uuid && !uuids.has(row.category_uuid)) {
-      throw new Error(
-        `Invalid bundle: templates[${index}].category_uuid does not match any category`,
-      );
-    }
+    row.category_uuids.forEach((u, j) => {
+      if (!uuids.has(u)) {
+        throw new Error(
+          `Invalid bundle: templates[${index}].category_uuids[${j}] does not match any category`,
+        );
+      }
+    });
   });
 }
 

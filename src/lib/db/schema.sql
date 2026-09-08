@@ -44,6 +44,15 @@ CREATE TABLE IF NOT EXISTS templates (
   FOREIGN KEY (category_id) REFERENCES categories(id)
 );
 
+CREATE TABLE IF NOT EXISTS template_categories (
+  template_id INTEGER NOT NULL,
+  category_id INTEGER NOT NULL,
+  sort_order INTEGER NOT NULL,
+  PRIMARY KEY (template_id, category_id),
+  FOREIGN KEY (template_id) REFERENCES templates(id),
+  FOREIGN KEY (category_id) REFERENCES categories(id)
+);
+
 CREATE TABLE IF NOT EXISTS app_settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -64,3 +73,5 @@ CREATE INDEX IF NOT EXISTS idx_activity_object_categories_category
   ON activity_object_categories(category_id);
 CREATE INDEX IF NOT EXISTS idx_categories_uuid ON categories(uuid);
 CREATE INDEX IF NOT EXISTS idx_templates_uuid ON templates(uuid);
+CREATE INDEX IF NOT EXISTS idx_template_categories_category
+  ON template_categories(category_id);
