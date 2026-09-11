@@ -1,11 +1,12 @@
 /**
  * AO interval helpers (V2.2 T03).
  *
- * Storage: UTC ISO instants `start_at` / `end_at` (…Z).
+ * Storage: UTC ISO instants `start_at` / `end_at` (…Z), or `end_at === "open"` (Doing).
  * UI: OS-local calendar days + minutes-of-day.
  * Display: unlimited multi-day / ≥24h segments.
- * Create/manip encode: still clamped to <24h until T04.
  */
+
+import { resolveEndAt, isDoingEnd } from "./doing";
 
 import {
   MINUTES_PER_DAY,
@@ -58,11 +59,12 @@ export function aoLocalStartDate(start_at: string): string {
   return utcIsoToLocalParts(start_at).date;
 }
 
-export function aoLocalEndDate(end_at: string): string {
-  return utcIsoToLocalParts(end_at).date;
+export function aoLocalEndDate(end_at: string, now: Date = new Date()): string {
+  return utcIsoToLocalParts(resolveEndAt(end_at, now)).date;
 }
 
 export function isDotUtc(start_at: string, end_at: string): boolean {
+  if (isDoingEnd(end_at)) return false;
   return Math.abs(Date.parse(end_at) - Date.parse(start_at)) < 1000;
 }
 
@@ -86,9 +88,13 @@ export function isOvernightTimes(
   return parseTimeToMinutes(end_time) < parseTimeToMinutes(start_time);
 }
 
-/** Duration in minutes (dots → 0). */
-export function aoDurationMinutes(start_at: string, end_at: string): number {
-  const ms = Date.parse(end_at) - Date.parse(start_at);
+/** Duration in minutes (dots → 0). Doing uses now as end. */
+export function aoDurationMinutes(
+  start_at: string,
+  end_at: string,
+  now: Date = new Date(),
+): number {
+  const ms = Date.parse(resolveEndAt(end_at, now)) - Date.parse(start_at);
   if (!Number.isFinite(ms) || Math.abs(ms) < 1000) return 0;
   return Math.round(ms / 60000);
 }
@@ -104,9 +110,10 @@ export interface AoDaySegment {
 export function aoDaySegments(
   start_at: string,
   end_at: string,
+  now: Date = new Date(),
 ): AoDaySegment[] {
   const start = utcIsoToLocalParts(start_at);
-  const end = utcIsoToLocalParts(end_at);
+  const end = utcIsoToLocalParts(resolveEndAt(end_at, now));
   if (isDotUtc(start_at, end_at)) {
     return [
       {
@@ -245,9 +252,10 @@ export function aoTouchesDate(
 export function aoLocalTimeLabels(
   start_at: string,
   end_at: string,
+  now: Date = new Date(),
 ): { start_time: string; end_time: string } {
   const s = utcIsoToLocalParts(start_at);
-  const e = utcIsoToLocalParts(end_at);
+  const e = utcIsoToLocalParts(resolveEndAt(end_at, now));
   return {
     start_time: formatMinutesToTime(s.minutes),
     end_time: formatMinutesToTime(e.minutes),

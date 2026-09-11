@@ -13,9 +13,12 @@ import {
   aoLocalTimeLabels,
   encodeLocalEndpoints,
   isCrossLocalDay,
+  isDotUtc,
+  localDateMinutesToUtcIso,
   utcIsoToLocalParts,
 } from "../../lib/timeline/aoInterval";
 import { parseTimeToMinutes } from "../../lib/timeline/timeMath";
+import { DOING_END, isDoingEnd } from "../../lib/timeline/doing";
 import AoNoteEditor from "./AoNoteEditor.vue";
 import CategoryTag from "../Library/CategoryTag.vue";
 import { useCategories } from "../../composables/useCategories";
@@ -56,9 +59,16 @@ let noteTimer: ReturnType<typeof setTimeout> | null = null;
 let syncing = false;
 
 const isOpen = computed(() => selected.value != null);
+const isDoing = computed(
+  () => selected.value != null && isDoingEnd(selected.value.end_at),
+);
+const isEvent = computed(() => {
+  const ao = selected.value;
+  if (!ao || isDoingEnd(ao.end_at)) return false;
+  return isDotUtc(ao.start_at, ao.end_at);
+});
 const isDot = computed(
-  () =>
-    startDate.value === endDate.value && startTime.value === endTime.value,
+  () => isEvent.value,
 );
 const isMultiDay = computed(() => {
   const ao = selected.value;
@@ -295,6 +305,27 @@ function normalizeDate(raw: string): string | null {
   return raw.trim();
 }
 
+function stopDoingNow() {
+  if (!selected.value || !isDoingEnd(selected.value.end_at)) return;
+  void persist({ end_at: new Date().toISOString() });
+}
+
+function onDoingSwitch() {
+  if (!selected.value) return;
+  if (isDoingEnd(selected.value.end_at)) {
+    stopDoingNow();
+    return;
+  }
+  void persist({ end_at: DOING_END });
+}
+
+function onEventSwitch() {
+  const ao = selected.value;
+  if (!ao) return;
+  if (isDotUtc(ao.start_at, ao.end_at) && !isDoingEnd(ao.end_at)) return;
+  void persist({ end_at: ao.start_at });
+}
+
 function persistEndpoints(
   sDate: string,
   sTime: string,
@@ -312,6 +343,22 @@ function persistEndpoints(
 
 function onScheduleCommit() {
   if (syncing || !selected.value || confirmSwap.value) return;
+  if (isDoingEnd(selected.value.end_at)) {
+    const sDate = normalizeDate(startDate.value);
+    const sTime = normalizeTime(startTime.value);
+    if (!sDate || !sTime) {
+      saveError.value = "Use a valid date and HH:MM";
+      hydrateFromSelected();
+      return;
+    }
+    startDate.value = sDate;
+    startTime.value = sTime;
+    void persist({
+      start_at: localDateMinutesToUtcIso(sDate, parseTimeToMinutes(sTime)),
+      end_at: DOING_END,
+    });
+    return;
+  }
   const sDate = normalizeDate(startDate.value);
   const eDate = normalizeDate(endDate.value);
   const sTime = normalizeTime(startTime.value);
@@ -489,7 +536,7 @@ onUnmounted(() => {
     <header class="editor-head">
       <div class="editor-title">
         <span class="eyebrow">Activity</span>
-        <span class="kind">{{ isDot ? "Dot" : "Line" }}</span>
+        <span class="kind">{{ isDoing ? "Doing" : isDot ? "Dot" : "Line" }}</span>
       </div>
       <div class="editor-head-actions">
         <button
@@ -640,16 +687,26 @@ onUnmounted(() => {
           <label class="field">
             <span class="label-sub">End date</span>
             <input
+              v-if="!isDoing"
               v-model="endDate"
               type="date"
               class="input"
               @change="onScheduleCommit"
               @blur="onScheduleCommit"
             />
+            <input
+              v-else
+              class="input doing-end"
+              type="text"
+              readonly
+              value="End now"
+              @click="stopDoingNow"
+            />
           </label>
           <label class="field">
             <span class="label-sub">End time</span>
             <input
+              v-if="!isDoing"
               v-model="endTime"
               type="time"
               class="input"
@@ -657,7 +714,33 @@ onUnmounted(() => {
               @change="onScheduleCommit"
               @blur="onScheduleCommit"
             />
+            <input
+              v-else
+              class="input doing-end"
+              type="text"
+              readonly
+              value="End now"
+              @click="stopDoingNow"
+            />
           </label>
+          <div class="kind-switches">
+            <button
+              type="button"
+              class="kind-switch"
+              :class="{ on: isDoing }"
+              @click="onDoingSwitch"
+            >
+              Doing
+            </button>
+            <button
+              type="button"
+              class="kind-switch"
+              :class="{ on: isEvent }"
+              @click="onEventSwitch"
+            >
+              Event
+            </button>
+          </div>
         </div>
       </div>
 
@@ -846,6 +929,37 @@ onUnmounted(() => {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--space-3);
+}
+
+.kind-switches {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 8px;
+}
+
+.kind-switch {
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+  color: var(--color-text-muted);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.kind-switch.on {
+  border-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 16%, var(--color-surface));
+  color: var(--color-text);
+}
+
+.doing-end {
+  border-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 16%, var(--color-surface));
+  color: var(--color-text);
+  cursor: pointer;
 }
 
 .label {

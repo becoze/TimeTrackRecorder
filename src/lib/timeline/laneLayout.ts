@@ -124,8 +124,9 @@ export function laneIndexFromContentX(
   blockInset: number,
   laneColW: number,
   laneGap: number,
+  leftGutter = 0,
 ): number {
-  const origin = axisWidth + blockInset;
+  const origin = axisWidth + blockInset + leftGutter;
   if (contentX <= origin) return 0;
   const pitch = laneColW + laneGap;
   return Math.max(0, Math.round((contentX - origin - laneColW / 2) / pitch));
@@ -138,8 +139,9 @@ export function spineXFromContentX(
   blockInset: number,
   spineX: number,
   cssW: number,
+  leftGutter = 0,
 ): number {
-  const minX = axisWidth + blockInset + spineX;
+  const minX = axisWidth + blockInset + leftGutter + spineX;
   const maxX = Math.max(minX, cssW - blockInset - 8);
   return Math.min(maxX, Math.max(minX, contentX));
 }

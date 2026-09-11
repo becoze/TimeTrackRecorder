@@ -9,6 +9,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   mark: [offsetMinutes: NowMarkOffset];
+  doing: [];
 }>();
 
 const OFFSETS: { offset: NowMarkOffset; label: string; primary?: boolean }[] = [
@@ -54,6 +55,22 @@ function onMark(offset: NowMarkOffset, e: MouseEvent) {
       @click="onMark(item.offset, $event)"
     >
       {{ item.label }}
+    </button>
+    <button
+      type="button"
+      class="now-mark-bar__btn doing"
+      :disabled="busy"
+      title="Start a Doing from now"
+      @pointerdown.stop
+      @click="
+        (e: MouseEvent) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!busy) emit('doing');
+        }
+      "
+    >
+      Doing
     </button>
   </div>
 </template>
@@ -108,8 +125,8 @@ function onMark(offset: NowMarkOffset, e: MouseEvent) {
   border-color: var(--timeline-now);
 }
 
-.now-mark-bar__btn:disabled {
-  opacity: 0.55;
-  cursor: wait;
+.now-mark-bar__btn.doing {
+  color: var(--color-text);
+  font-weight: 700;
 }
 </style>

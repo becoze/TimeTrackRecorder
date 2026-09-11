@@ -8,7 +8,7 @@ export interface ActivityObject {
   colour: string | null;
   /** UTC ISO instant (…Z). */
   start_at: string;
-  /** UTC ISO instant (…Z); equal start_at = dot. */
+  /** UTC ISO instant (…Z), or `"open"` while Doing. Equal start_at = Dot. */
   end_at: string;
   note: string | null;
   parent_id: number | null;

@@ -4,6 +4,7 @@ import type {
   ExportCategory,
   ExportTemplate,
 } from "./types";
+import { assertAoEndAt, assertAoStartAt } from "../timeline/doing";
 
 const SUPPORTED_VERSION = 2;
 
@@ -30,12 +31,16 @@ function parseActivity(raw: unknown, index: number): ExportActivity {
   if (!isRecord(raw)) {
     throw new Error(`Invalid bundle: activities[${index}] must be an object`);
   }
+  const start_at = asString(raw.start_at, `activities[${index}].start_at`);
+  const end_at = asString(raw.end_at, `activities[${index}].end_at`);
+  assertAoStartAt(start_at, `activities[${index}].start_at`);
+  assertAoEndAt(end_at, `activities[${index}].end_at`);
   return {
     uuid: asString(raw.uuid, `activities[${index}].uuid`),
     topic: asString(raw.topic, `activities[${index}].topic`),
     colour: asStringOrNull(raw.colour, `activities[${index}].colour`),
-    start_at: asString(raw.start_at, `activities[${index}].start_at`),
-    end_at: asString(raw.end_at, `activities[${index}].end_at`),
+    start_at,
+    end_at,
     note: asStringOrNull(raw.note, `activities[${index}].note`),
     updated_at: asString(raw.updated_at, `activities[${index}].updated_at`),
     deleted_at: asStringOrNull(

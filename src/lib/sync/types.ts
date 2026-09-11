@@ -5,6 +5,7 @@ export interface ExportActivity {
   topic: string;
   colour: string | null;
   start_at: string;
+  /** UTC ISO instant or `"open"`. */
   end_at: string;
   note: string | null;
   updated_at: string;
