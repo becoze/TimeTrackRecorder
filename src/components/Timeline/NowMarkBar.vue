@@ -1,5 +1,5 @@
 <script setup lang="ts">
-export type NowMarkOffset = -15 | -10 | -5 | 0 | 5 | 10;
+import type { NowMarkOffset } from "../../lib/timeline/nowCluster";
 
 const props = defineProps<{
   viewportY: number;

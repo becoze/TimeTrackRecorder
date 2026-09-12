@@ -1,10 +1,33 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
-import NowClock from "./NowClock.vue";
-import NowMarkBar, { type NowMarkOffset } from "./NowMarkBar.vue";
+import { onMounted, onUnmounted, ref, watch } from "vue";
+import NowCluster from "./NowCluster.vue";
 import { useActivities } from "../../composables/useActivities";
 import { useCreateMethod } from "../../composables/useCreateMethod";
+import { useNowCluster } from "../../composables/useNowCluster";
 import { useTimelineViewport } from "../../composables/useTimelineViewport";
+import {
+  AXIS_WIDTH,
+  BLOCK_INSET,
+  DIAMOND_R,
+  DOT_DRAG_PX,
+  DOT_RADIUS,
+  EDGE_SCROLL_PX,
+  EDGE_SCROLL_SPEED,
+  LANE0_GUTTER,
+  LANE_COL_W,
+  LANE_GAP,
+  LINE_STROKE_W,
+  RING_STROKE_W,
+  ROUND_CORNER_FRAC,
+  SPINE_X,
+  drawRoundedRect,
+  paintAoBlock,
+  paintHandles,
+  paintJunctionBridge,
+  paintJunctionNode,
+  snapAbsMinutes,
+} from "../../lib/timeline/canvasKit";
+import { paintNowLine } from "../../lib/timeline/nowCluster";
 import {
   findJoinSnapTarget,
   JOIN_SCALE_ACTIVE,
@@ -57,7 +80,6 @@ import {
   railSlotLoadInDurationMs,
 } from "../../lib/motion/railLoadIn";
 import {
-  absoluteY,
   addDays,
   dateAndMinutesAtY,
   dayHeightPx,
@@ -69,40 +91,12 @@ import {
   minutesOfDay,
   parseLocalDate,
   showHalfHourTicks,
-  SNAP_MINUTES,
-  snapMinutes,
   todayLocal,
   yWithinDay,
 } from "../../lib/timeline/timeMath";
 import { registerCreateAbort } from "../../lib/desktop/homeBack";
 import type { ActivityObject } from "../../lib/models/types";
 import { TOTAL_DAYS } from "../../composables/useTimelineViewport";
-
-const AXIS_WIDTH = 68;
-const BLOCK_INSET = 10;
-/** Extra space axis → lane 0 so play chrome stays in the AO pane. */
-const LANE0_GUTTER = 18;
-/** Compact column width for overlapping AOs (packed left). */
-const LANE_COL_W = 56;
-/** Gap between packed columns. */
-const LANE_GAP = 8;
-/** Station ring outer radius (metro hollow-dot style). */
-const DOT_RADIUS = 8;
-const DIAMOND_R = DOT_RADIUS * 1.3;
-/** Corner radius as a fraction of the diamond / play size (soft, still four-sided). */
-const ROUND_CORNER_FRAC = 0.28;
-/** Horizontal offset of the AO spine (line + endpoint discs) within a lane. */
-const SPINE_X = 14;
-/** Stroke width for timed (line) AOs — metro rail thickness. */
-const LINE_STROKE_W = 10;
-/** Hollow ring stroke for single-colour stations. */
-const RING_STROKE_W = 3.5;
-/** Halftone grid step (px) for junction discs. */
-const HALFTONE_STEP = 2.5;
-/** Max pointer travel (px) for click → dot instead of line. */
-const DOT_DRAG_PX = 6;
-const EDGE_SCROLL_PX = 48;
-const EDGE_SCROLL_SPEED = 14;
 
 /**
  * Draw ghost in absolute minutes from the viewport origin date,
@@ -243,84 +237,24 @@ const { createMethod, precisionBusy, load: loadCreateMethod } =
 const scrollEl = ref<HTMLElement | null>(null);
 const canvasEl = ref<HTMLCanvasElement | null>(null);
 
-/** Drives now-clock Y at 1 Hz (minutesOfDay includes seconds). */
-const nowClockTick = ref(0);
-let nowClockTimer: ReturnType<typeof setInterval> | null = null;
-
-const nowViewportY = computed(() => {
-  void nowClockTick.value;
-  const absY = absoluteY(
-    originDate.value,
-    todayLocal(),
-    minutesOfDay(),
-    zoomPercent.value,
-    viewportHeight.value,
-  );
-  return absY - scrollTop.value;
+const {
+  nowViewportY,
+  clockVisible,
+  markBusy,
+  createMarkAtOffset,
+  createDoingNow,
+  startTicks: startNowTicks,
+  stopTicks: stopNowTicks,
+} = useNowCluster({
+  originDate,
+  zoomPercent,
+  viewportHeight,
+  scrollTop,
+  getContentWidth: () => scrollEl.value?.clientWidth ?? 800,
+  onCreated: (id, date, fromSpineX) =>
+    beginSettleAfterCreate(id, date, fromSpineX),
+  onInvalidate: () => invalidate(),
 });
-
-const clockVisible = computed(() => {
-  const y = nowViewportY.value;
-  const vh = viewportHeight.value;
-  return y >= -40 && y <= vh + 40;
-});
-
-const markBusy = ref(false);
-
-/**
- * Quick mark: create a dot at now + offsetMinutes (clamped to today),
- * open property editor (via create → selectedId), settle into leftmost lane.
- */
-async function createMarkAtOffset(offsetMinutes: NowMarkOffset) {
-  if (markBusy.value) return;
-  markBusy.value = true;
-  try {
-    const date = todayLocal();
-    const raw = minutesOfDay() + offsetMinutes;
-    const snapped = snapMinutes(raw);
-    const host = scrollEl.value;
-    const cssW = host?.clientWidth ?? 800;
-    const fromSpineX =
-      AXIS_WIDTH + Math.max(SPINE_X, (cssW - AXIS_WIDTH) * 0.4);
-    const encoded = encodeChronologicalSpan(
-      date,
-      date,
-      snapped,
-      date,
-      snapped,
-    );
-    const created = await create(encoded);
-    beginSettleAfterCreate(created.id, date, fromSpineX);
-    invalidate();
-  } catch (err) {
-    console.error("Mark-now create failed", err);
-  } finally {
-    markBusy.value = false;
-  }
-}
-
-async function createDoingNow() {
-  if (markBusy.value) return;
-  markBusy.value = true;
-  try {
-    const now = new Date();
-    const date = todayLocal();
-    const host = scrollEl.value;
-    const cssW = host?.clientWidth ?? 800;
-    const fromSpineX =
-      AXIS_WIDTH + Math.max(SPINE_X, (cssW - AXIS_WIDTH) * 0.4);
-    const created = await create({
-      start_at: now.toISOString(),
-      end_at: DOING_END,
-    });
-    beginSettleAfterCreate(created.id, date, fromSpineX);
-    invalidate();
-  } catch (err) {
-    console.error("Doing create failed", err);
-  } finally {
-    markBusy.value = false;
-  }
-}
 
 let rafId = 0;
 let needsDraw = true;
@@ -331,7 +265,6 @@ let axisLoadInUntilMs = 0;
 /** Frozen `date|hour` → stagger index for the whole load-in (no remapping). */
 let axisLoadInRoster: Map<string, number> | null = null;
 let resizeObserver: ResizeObserver | null = null;
-let nowTimer: ReturnType<typeof setInterval> | null = null;
 let pointerOrigin: PointerOrigin | null = null;
 let preview: DrawPreview | null = null;
 let manip: ManipState | null = null;
@@ -821,44 +754,12 @@ function colors() {
   };
 }
 
-function drawRoundedRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number,
-) {
-  const radius = Math.min(r, w / 2, h / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + radius, y);
-  ctx.arcTo(x + w, y, x + w, y + h, radius);
-  ctx.arcTo(x + w, y + h, x, y + h, radius);
-  ctx.arcTo(x, y + h, x, y, radius);
-  ctx.arcTo(x, y, x + w, y, radius);
-  ctx.closePath();
-}
-
 /** Axis day stamp, en-GB style (e.g. "31 Jul"). */
 function formatAxisDayMonth(iso: string): string {
   return parseLocalDate(iso).toLocaleDateString("en-GB", {
     day: "2-digit",
     month: "short",
   });
-}
-
-function truncate(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number,
-): string {
-  if (maxWidth <= 0) return "";
-  if (ctx.measureText(text).width <= maxWidth) return text;
-  let t = text;
-  while (t.length > 0 && ctx.measureText(`${t}…`).width > maxWidth) {
-    t = t.slice(0, -1);
-  }
-  return t.length ? `${t}…` : "";
 }
 
 /** Content-space coords from a client pointer event. */
@@ -1173,11 +1074,6 @@ function clampAbs(minutes: number): number {
   return Math.min(maxAbsMinutes(), Math.max(0, minutes));
 }
 
-/** Snap absolute minutes to the create grid — no day clamp (overnight allowed). */
-function snapAbsMinutes(minutes: number): number {
-  return Math.max(0, Math.round(minutes / SNAP_MINUTES) * SNAP_MINUTES);
-}
-
 /** A′ storage encoding for an absolute span → UTC instants. */
 function encodeAbsSpan(startAbs: number, endAbs: number) {
   const org = originDate.value;
@@ -1362,24 +1258,6 @@ function doingMetrics(): DoingMetrics {
   };
 }
 
-function paintStationRing(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  fill: string,
-  alphaMul: number,
-) {
-  ctx.globalAlpha = alphaMul;
-  ctx.beginPath();
-  ctx.fillStyle = "#ffffff";
-  ctx.arc(cx, cy, DOT_RADIUS, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = fill;
-  ctx.lineWidth = RING_STROKE_W;
-  ctx.stroke();
-  ctx.globalAlpha = 1;
-}
-
 function paintBlock(
   ctx: CanvasRenderingContext2D,
   opts: {
@@ -1395,7 +1273,6 @@ function paintBlock(
     ghost?: boolean;
     omitStartDisc?: boolean;
     omitEndDisc?: boolean;
-    /** Span continues past this end (cross-midnight) — no disc, no selection ring. */
     openStart?: boolean;
     openEnd?: boolean;
     doing?: boolean;
@@ -1404,269 +1281,44 @@ function paintBlock(
     c: ReturnType<typeof colors>;
   },
 ) {
-  const {
-    x,
-    y0,
-    y1,
-    isDot,
+  const { doing, pauseArmed, fill, c } = opts;
+  paintAoBlock(ctx, {
+    x: opts.x,
+    y0: opts.y0,
+    y1: opts.y1,
+    isDot: opts.isDot,
     fill,
-    topic,
-    startLabel,
-    endLabel,
-    selected,
-    ghost,
-    omitStartDisc,
-    omitEndDisc,
-    openStart,
-    openEnd,
-    doing,
-    pauseArmed,
-    labelMaxW,
-    c,
-  } = opts;
-  const alphaMul = ghost ? 0.55 : 1;
-  const cx = x + SPINE_X;
-
-  if (isDot) {
-    if (!omitStartDisc) {
-      paintStationRing(ctx, cx, y0, fill, alphaMul);
-    }
-
-    if (selected) {
-      ctx.beginPath();
-      ctx.strokeStyle = c.accent;
-      ctx.lineWidth = 2;
-      ctx.arc(cx, y0, DOT_RADIUS + 3.5, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    if (!ghost && labelMaxW > 8) {
-      ctx.fillStyle = c.text;
-      ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
-      ctx.textAlign = "left";
-      ctx.textBaseline = "middle";
-      ctx.fillText(truncate(ctx, topic, labelMaxW), cx + DOT_RADIUS + 8, y0);
-    }
-    return;
-  }
-
-  const top = Math.min(y0, y1);
-  const bot = Math.max(y0, y1);
-  const h = Math.max(6, bot - top);
-  const paintStart = !omitStartDisc && !openStart;
-  const paintEnd = !omitEndDisc && !openEnd;
-
-  if (doing && !ghost) {
-    paintDoingChrome({
-      ctx,
-      colour: fill,
-      cx,
-      y0,
-      y1,
-      paintStart,
-      paintEnd,
-      pauseArmed: !!pauseArmed,
-      selected,
-      selectedAccent: c.accent,
-      alphaMul,
-      metrics: doingMetrics(),
-    });
-  } else {
-    ctx.globalAlpha = alphaMul;
-    ctx.strokeStyle = fill;
-    ctx.lineWidth = LINE_STROKE_W;
-    ctx.lineCap = "butt";
-    ctx.beginPath();
-    ctx.moveTo(cx, top);
-    ctx.lineTo(cx, bot);
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-
-    if (paintStart) {
-      paintStationRing(ctx, cx, y0, fill, alphaMul);
-    }
-    if (paintEnd) {
-      paintStationRing(ctx, cx, y1, fill, alphaMul);
-    }
-
-    if (selected) {
-      ctx.strokeStyle = c.accent;
-      ctx.lineWidth = 2;
-      const rings = [openStart ? null : y0, openEnd ? null : y1];
-      for (const yy of rings) {
-        if (yy == null) continue;
-        ctx.beginPath();
-        ctx.arc(cx, yy, DOT_RADIUS + 3.5, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-    }
-  }
-
-  const labelX = cx + DOT_RADIUS + 8;
-  if (!ghost && h >= 18 && labelMaxW > 8) {
-    ctx.fillStyle = c.text;
-    ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    ctx.fillText(
-      truncate(ctx, topic, labelMaxW),
-      labelX,
-      top + Math.min(14, h / 2),
-    );
-  }
-  if (!ghost && h >= 34 && labelMaxW > 40) {
-    ctx.fillStyle = c.muted;
-    ctx.font = '11px "Segoe UI", system-ui, sans-serif';
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    const range = `${startLabel.slice(0, 5)} – ${endLabel.slice(0, 5)}`;
-    ctx.fillText(range, labelX, top + Math.min(28, h / 2 + 14));
-  }
-}
-
-/** Multi-colour hollow junction ring — same outer size as paintStationRing. */
-function paintJunctionNode(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  node: JunctionNode,
-  scale = 1,
-) {
-  const segs = node.segments;
-  if (segs.length === 0) return;
-
-  const s = Math.max(0.5, scale);
-  // Match paintStationRing: stroke path at DOT_RADIUS, width RING_STROKE_W.
-  const rOuter = (DOT_RADIUS + RING_STROKE_W / 2) * s;
-  const rInner = Math.max(2, (DOT_RADIUS - RING_STROKE_W / 2) * s);
-
-  ctx.save();
-  // Clip to annulus so wedges form a rim (not a tiny filled pie).
-  ctx.beginPath();
-  ctx.arc(cx, cy, rOuter, 0, Math.PI * 2);
-  ctx.arc(cx, cy, rInner, 0, Math.PI * 2, true);
-  ctx.clip("evenodd");
-
-  if (segs.length === 1) {
-    ctx.fillStyle = segs[0].colour;
-    ctx.beginPath();
-    ctx.arc(cx, cy, rOuter, 0, Math.PI * 2);
-    ctx.fill();
-  } else {
-    // Half/half only — never ⅓+ pies (multi-column joins use bridges).
-    const top = segs[0]?.colour ?? "#888";
-    const bot = segs[1]?.colour ?? top;
-    ctx.fillStyle = top;
-    ctx.fillRect(cx - rOuter, cy - rOuter, rOuter * 2, rOuter);
-    ctx.fillStyle = bot;
-    ctx.fillRect(cx - rOuter, cy, rOuter * 2, rOuter);
-  }
-
-  // Light halftone near splits.
-  const step = HALFTONE_STEP * Math.max(1, s);
-  for (let dx = -rOuter; dx <= rOuter; dx += step) {
-    for (let dy = -rOuter; dy <= rOuter; dy += step) {
-      const distSq = dx * dx + dy * dy;
-      if (distSq > rOuter * rOuter || distSq < rInner * rInner) continue;
-      const dist = Math.sqrt(distSq) / rOuter;
-      const nearSplit =
-        segs.length === 2
-          ? 1 - Math.min(1, Math.abs(dy) / (rOuter * 0.55))
-          : 0.45;
-      const alpha = (0.1 + 0.22 * nearSplit) * (1 - dist * 0.35);
-      if (alpha < 0.04) continue;
-      ctx.fillStyle = `rgba(255,255,255,${alpha})`;
-      ctx.beginPath();
-      ctx.arc(cx + dx, cy + dy, 0.85 * s, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-  ctx.restore();
-
-  // White centre + thin inner hairline (joined-dot indicator look).
-  ctx.beginPath();
-  ctx.fillStyle = "#ffffff";
-  ctx.arc(cx, cy, rInner, 0, Math.PI * 2);
-  ctx.fill();
-  if (segs.length >= 2) {
-    ctx.beginPath();
-    ctx.arc(cx, cy, rInner, 0, Math.PI * 2);
-    ctx.strokeStyle = "rgba(255,255,255,0.95)";
-    ctx.lineWidth = Math.max(1, 1.25 * s);
-    ctx.stroke();
-  }
-}
-
-/** Horizontal ladder bridge with colour transition between column spines. */
-function paintJunctionBridge(
-  ctx: CanvasRenderingContext2D,
-  x0: number,
-  x1: number,
-  cy: number,
-  colour0: string,
-  colour1: string,
-) {
-  const left = Math.min(x0, x1);
-  const right = Math.max(x0, x1);
-  if (right - left < 4) return;
-  const h = DOT_RADIUS * 0.95;
-  const yTop = cy - h / 2;
-  const cLeft = x0 <= x1 ? colour0 : colour1;
-  const cRight = x0 <= x1 ? colour1 : colour0;
-
-  // Soft fill capsule
-  ctx.fillStyle = "#ffffff";
-  drawRoundedRect(ctx, left, yTop, right - left, h, h / 2);
-  ctx.fill();
-
-  // Dual rails with colour transition (image 3).
-  const railGap = Math.max(2.5, h * 0.28);
-  const yRail0 = cy - railGap / 2;
-  const yRail1 = cy + railGap / 2;
-  const grad = ctx.createLinearGradient(left, cy, right, cy);
-  grad.addColorStop(0, cLeft);
-  grad.addColorStop(0.45, cLeft);
-  grad.addColorStop(0.55, cRight);
-  grad.addColorStop(1, cRight);
-
-  ctx.strokeStyle = grad;
-  ctx.lineWidth = 2.25;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(left + DOT_RADIUS * 0.35, yRail0);
-  ctx.lineTo(right - DOT_RADIUS * 0.35, yRail0);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(left + DOT_RADIUS * 0.35, yRail1);
-  ctx.lineTo(right - DOT_RADIUS * 0.35, yRail1);
-  ctx.stroke();
-}
-
-function paintHandles(
-  ctx: CanvasRenderingContext2D,
-  opts: {
-    x: number;
-    y0: number;
-    isDot: boolean;
-    fill: string;
-  },
-) {
-  const { x, y0, isDot, fill } = opts;
-  // Scale / expand handles only on dots (lines use endpoint discs).
-  if (!isDot) return;
-
-  const cx = x + SPINE_X;
-  const topHy = y0 - DOT_RADIUS - 12;
-  const botHy = y0 + DOT_RADIUS + 12;
-  ctx.fillStyle = fill;
-  ctx.strokeStyle = "#ffffff";
-  ctx.lineWidth = 1.5;
-  for (const yy of [topHy, botHy]) {
-    // Compact pill — distinct from endpoint discs (handle-only expand).
-    drawRoundedRect(ctx, cx - 6, yy - 2.5, 12, 5, 2);
-    ctx.fill();
-    ctx.stroke();
-  }
+    topic: opts.topic,
+    startLabel: opts.startLabel,
+    endLabel: opts.endLabel,
+    selected: opts.selected,
+    ghost: opts.ghost,
+    omitStartDisc: opts.omitStartDisc,
+    omitEndDisc: opts.omitEndDisc,
+    openStart: opts.openStart,
+    openEnd: opts.openEnd,
+    labelMaxW: opts.labelMaxW,
+    c: { accent: c.accent, text: c.text, muted: c.muted },
+    paintDoing:
+      doing && !opts.isDot
+        ? ({ cx, y0, y1, paintStart, paintEnd, alphaMul }) => {
+            paintDoingChrome({
+              ctx,
+              colour: fill,
+              cx,
+              y0,
+              y1,
+              paintStart,
+              paintEnd,
+              pauseArmed: !!pauseArmed,
+              selected: opts.selected,
+              selectedAccent: c.accent,
+              alphaMul,
+              metrics: doingMetrics(),
+            });
+          }
+        : undefined,
+  });
 }
 
 function paint() {
@@ -2033,21 +1685,7 @@ function paint() {
     if (isToday) {
       const nowY = dayTop + yWithinDay(minutesOfDay(), zoom, vh);
       if (nowY >= -4 && nowY <= cssH + 4) {
-        ctx.strokeStyle = c.now;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(AXIS_WIDTH, nowY);
-        ctx.lineTo(cssW, nowY);
-        ctx.stroke();
-
-        ctx.fillStyle = c.now;
-        ctx.beginPath();
-        ctx.moveTo(AXIS_WIDTH - 6, nowY - 5);
-        ctx.lineTo(AXIS_WIDTH + 2, nowY);
-        ctx.lineTo(AXIS_WIDTH - 6, nowY + 5);
-        ctx.closePath();
-        ctx.fill();
-        // NOW pill retired — mark bar (+NOW / ±offsets) is the right chrome.
+        paintNowLine(ctx, { cssW, nowY, color: c.now });
       }
     }
   }
@@ -3120,11 +2758,7 @@ onMounted(async () => {
     requestAnimationFrame(() => startAxisLoadIn());
   });
 
-  nowTimer = setInterval(() => invalidate(), 30_000);
-  nowClockTick.value += 1;
-  nowClockTimer = setInterval(() => {
-    nowClockTick.value += 1;
-  }, 1000);
+  startNowTicks();
   rafId = requestAnimationFrame(loop);
   registerCreateAbort(abortIncompleteCreate);
 });
@@ -3138,9 +2772,7 @@ onUnmounted(() => {
   laneSpineSprings.clear();
   joinScaleSprings.clear();
   joinScaleWasActive.clear();
-  if (nowTimer) clearInterval(nowTimer);
-  if (nowClockTimer) clearInterval(nowClockTimer);
-  nowClockTimer = null;
+  stopNowTicks();
   const el = scrollEl.value;
   if (el) {
     el.removeEventListener("scroll", onScroll);
@@ -3164,8 +2796,7 @@ onUnmounted(() => {
         <canvas ref="canvasEl" class="timeline-canvas" />
       </div>
     </div>
-    <NowClock :viewport-y="nowViewportY" :visible="clockVisible" />
-    <NowMarkBar
+    <NowCluster
       :viewport-y="nowViewportY"
       :visible="clockVisible"
       :busy="markBusy"
