@@ -13,21 +13,29 @@ import {
 } from "./path";
 import type { DoingChargeSpec, DoingMetrics, PathPoint } from "./types";
 
-export const PULSE_SPEED = 40;
+export const PULSE_SPEED = 90;
 export const FADE_BLOCK_LEN = 48;
 export const FADE_BLOCK_W = 8;
 export const ON_LINE_GAP_MS = 3000;
 export const TRUCK_W = 4;
 export const TRUCK_H = 14;
 export const TRUCK_GAP_PX = 1.5;
-export const TRUCK_SPEEDS = [0.85, 1, 1.15] as const;
+export const TRUCK_SPEED = 40;
+export const TRUCK_SPEEDS = [0.9, 1, 1.1] as const;
 export const TRUCK_GAP_MIN_MS = 6000;
 export const TRUCK_GAP_MAX_MS = 10000;
+export const TRUCK_LEFT_PRELUDE_MS = 6000;
+export const TRUCK_RIGHT_PRELUDE_MS = 1000;
 
 type Run = { t0: number; speed: number };
 type FadeState = { run: Run | null; nextAt: number };
 type TruckSide = { runs: Run[]; nextAt: number };
-type AoPulse = { onLine: FadeState; left: TruckSide; right: TruckSide };
+type AoPulse = {
+  onLine: FadeState;
+  left: TruckSide;
+  right: TruckSide;
+  sending: boolean;
+};
 
 const pulses = new Map<number, AoPulse>();
 
@@ -76,9 +84,10 @@ function stepRun(
   travel: number,
   speed: number,
   afterGap: () => number,
+  canSend: boolean,
 ): number | null {
   if (!side.run) {
-    if (now >= side.nextAt) {
+    if (canSend && now >= side.nextAt) {
       side.run = { t0: now, speed };
     } else {
       return null;
@@ -94,9 +103,14 @@ function stepRun(
 }
 
 /** Send on interval from spawn; many trucks may share a side. */
-function stepTrucks(side: TruckSide, now: number, travel: number): number[] {
-  if (now >= side.nextAt) {
-    side.runs.push({ t0: now, speed: PULSE_SPEED * pickTruckSpeed() });
+function stepTrucks(
+  side: TruckSide,
+  now: number,
+  travel: number,
+  canSend: boolean,
+): number[] {
+  if (canSend && now >= side.nextAt) {
+    side.runs.push({ t0: now, speed: TRUCK_SPEED * pickTruckSpeed() });
     side.nextAt = now + randGap();
   }
   const heads: number[] = [];
@@ -236,9 +250,26 @@ function railPts(cx: number, y0: number, y1: number): PathPoint[] {
   ];
 }
 
+export function hasDoingCharge(aoId: number): boolean {
+  return pulses.has(aoId);
+}
+
+function chargeIdle(st: AoPulse): boolean {
+  return (
+    st.onLine.run == null && st.left.runs.length === 0 && st.right.runs.length === 0
+  );
+}
+
+function armDoingOn(st: AoPulse, now: number): void {
+  st.left.nextAt = now + TRUCK_LEFT_PRELUDE_MS;
+  st.right.nextAt = now + TRUCK_RIGHT_PRELUDE_MS;
+  if (!st.onLine.run) st.onLine.nextAt = now;
+}
+
 export function paintDoingCharge(spec: DoingChargeSpec): void {
   if (prefersReducedMotion()) return;
-  const { ctx, aoId, colour, cx, y0, y1, wrapStart, wrapEnd, nowMs } = spec;
+  const { ctx, aoId, colour, cx, y0, y1, wrapStart, wrapEnd, nowMs, sending } =
+    spec;
   const m: DoingMetrics = spec.metrics;
   const L = Math.abs(y1 - y0);
   if (L < 4) return;
@@ -249,9 +280,12 @@ export function paintDoingCharge(spec: DoingChargeSpec): void {
       onLine: emptyFade(nowMs),
       left: emptyTrucks(nowMs),
       right: emptyTrucks(nowMs),
+      sending: false,
     };
     pulses.set(aoId, st);
   }
+  if (sending && !st.sending) armDoingOn(st, nowMs);
+  st.sending = sending;
 
   const startInset = wrapStart ? m.dotR : 0;
   const endInset = wrapEnd ? m.diamondR : 0;
@@ -266,6 +300,7 @@ export function paintDoingCharge(spec: DoingChargeSpec): void {
     L + FADE_BLOCK_LEN,
     PULSE_SPEED,
     () => ON_LINE_GAP_MS,
+    sending,
   );
 
   if (head != null) {
@@ -320,8 +355,8 @@ export function paintDoingCharge(spec: DoingChargeSpec): void {
   const full = railPts(cx, y0, y1);
   const truckTravel = L + TRUCK_H;
   const offset = m.lineW / 2 + TRUCK_GAP_PX + TRUCK_W / 2;
-  const leftHeads = stepTrucks(st.left, nowMs, truckTravel);
-  const rightHeads = stepTrucks(st.right, nowMs, truckTravel);
+  const leftHeads = stepTrucks(st.left, nowMs, truckTravel, sending);
+  const rightHeads = stepTrucks(st.right, nowMs, truckTravel, sending);
   if (leftHeads.length > 0) {
     ctx.save();
     clipRibbon(ctx, full, -1, offset);
@@ -346,6 +381,8 @@ export function paintDoingCharge(spec: DoingChargeSpec): void {
     }
     ctx.restore();
   }
+
+  if (!sending && chargeIdle(st)) pulses.delete(aoId);
 }
 
 export function pruneDoingCharge(liveIds: Set<number>): void {

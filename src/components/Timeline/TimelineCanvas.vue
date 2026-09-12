@@ -28,6 +28,7 @@ import {
 } from "../../lib/timeline/aoInterval";
 import { DOING_END, isDoingEnd, resolveEndAt } from "../../lib/timeline/doing";
 import {
+  hasDoingCharge,
   paintDoingCharge,
   paintDoingChrome,
   paintDoingPause,
@@ -2051,12 +2052,13 @@ function paint() {
     }
   }
 
-  const doingIds = new Set<number>();
+  const keepIds = new Set<number>();
   const metrics = doingMetrics();
   const nowMs = performance.now();
   for (const ao of activities.value) {
-    if (!isDoingEnd(ao.end_at)) continue;
-    doingIds.add(ao.id);
+    keepIds.add(ao.id);
+    const sending = isDoingEnd(ao.end_at);
+    if (!sending && !hasDoingCharge(ao.id)) continue;
     const span = liveSpanAbs(ao);
     const lane = lanePrefsById.get(ao.id) ?? 0;
     const spine = spineXForAo(ao.id, lane, true);
@@ -2073,12 +2075,13 @@ function paint() {
       wrapEnd: frame?.wrapEnd ?? false,
       nowMs,
       metrics,
+      sending,
     });
-    if (frame?.wrapEnd && frame.pauseArmed) {
+    if (sending && frame?.wrapEnd && frame.pauseArmed) {
       paintDoingPause(ctx, spine, yView(span.endAbs));
     }
   }
-  pruneDoingCharge(doingIds);
+  pruneDoingCharge(keepIds);
 
   // Live chrome (draw ghost / manip indicator / precision) is painted in
   // absolute minutes so a gesture may cross midnight (T14).
@@ -2283,7 +2286,7 @@ function loop() {
   if (
     axisLoadInActive ||
     endArm != null ||
-    activities.value.some((a) => isDoingEnd(a.end_at))
+    activities.value.some((a) => isDoingEnd(a.end_at) || hasDoingCharge(a.id))
   ) {
     needsDraw = true;
   }

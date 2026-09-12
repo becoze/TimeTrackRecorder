@@ -35,6 +35,8 @@ export type DoingChargeSpec = {
   wrapEnd: boolean;
   nowMs: number;
   metrics: DoingMetrics;
+  /** Doing on: schedule new sends. Off: drain in-flight only. */
+  sending: boolean;
 };
 
 export type PlayHit = { x: number; y: number; r: number };
