@@ -21,3 +21,20 @@ export { paintStationRing } from "./paintStation";
 export { paintAoBlock, type AoPaintColors, type PaintAoBlockOpts } from "./paintBlock";
 export { paintJunctionBridge, paintJunctionNode } from "./paintJunction";
 export { paintHandles } from "./paintHandles";
+export { laneOriginX, laneSpineX, clampGhostSpineX } from "./laneGeometry";
+export { loadLanePrefs, saveLanePrefs, syncLanePrefsById } from "./lanePrefs";
+export { hitTestSpans } from "./hitTest";
+export { finishDrawSpan, manipModeFromZone } from "./finishSpan";
+export { applyManipPreview } from "./manipPreview";
+export type {
+  Clock,
+  DrawPreview,
+  GestureSpan,
+  HitResult,
+  HitSpan,
+  KitHitZone,
+  ManipState,
+  PersistReason,
+  PointerOrigin,
+  PrecisionState,
+} from "./types";

@@ -3,16 +3,14 @@ import { onMounted, onUnmounted, ref, watch } from "vue";
 import NowCluster from "./NowCluster.vue";
 import { useActivities } from "../../composables/useActivities";
 import { useCreateMethod } from "../../composables/useCreateMethod";
+import { useCanvasGestures } from "../../composables/useCanvasGestures";
 import { useNowCluster } from "../../composables/useNowCluster";
 import { useTimelineViewport } from "../../composables/useTimelineViewport";
 import {
   AXIS_WIDTH,
   BLOCK_INSET,
   DIAMOND_R,
-  DOT_DRAG_PX,
   DOT_RADIUS,
-  EDGE_SCROLL_PX,
-  EDGE_SCROLL_SPEED,
   LANE0_GUTTER,
   LANE_COL_W,
   LANE_GAP,
@@ -20,12 +18,21 @@ import {
   RING_STROKE_W,
   ROUND_CORNER_FRAC,
   SPINE_X,
+  clampGhostSpineX,
   drawRoundedRect,
+  hitTestSpans,
+  laneSpineX,
+  loadLanePrefs,
   paintAoBlock,
   paintHandles,
   paintJunctionBridge,
   paintJunctionNode,
+  saveLanePrefs,
   snapAbsMinutes,
+  syncLanePrefsById,
+  type HitResult,
+  type HitSpan,
+  type ManipState,
 } from "../../lib/timeline/canvasKit";
 import { paintNowLine } from "../../lib/timeline/nowCluster";
 import {
@@ -65,7 +72,6 @@ import {
   laneIndexFromContentX,
   nearestLane,
   spansOverlap,
-  spineXFromContentX,
 } from "../../lib/timeline/laneLayout";
 import {
   prefersReducedMotion,
@@ -97,17 +103,6 @@ import {
 import { registerCreateAbort } from "../../lib/desktop/homeBack";
 import type { ActivityObject } from "../../lib/models/types";
 import { TOTAL_DAYS } from "../../composables/useTimelineViewport";
-
-/**
- * Draw ghost in absolute minutes from the viewport origin date,
- * so a drag may cross midnight (T14).
- */
-interface DrawPreview {
-  startAbs: number;
-  endAbs: number;
-  /** Ghost spine X follows pointer (content coords). */
-  spineX: number;
-}
 
 /** Paint/hit/lane segment of one AO on one calendar day (manip-aware). */
 interface LiveSegment extends AoDaySegment {
@@ -141,75 +136,7 @@ interface YSettleState {
   originEndAbs: number;
 }
 
-/** Hit targets for V2.1 line+dot manip (T04). */
-type HitZone =
-  | "body"
-  | "dot"
-  | "endpoint-start"
-  | "endpoint-end"
-  | "expand-start"
-  | "expand-end"
-  | "play";
-
-interface HitResult {
-  id: number;
-  zone: HitZone;
-}
-
-interface PointerOrigin {
-  pointerId: number;
-  clientX: number;
-  clientY: number;
-  contentX: number;
-  contentY: number;
-  /** Absolute minutes from the viewport origin date at press. */
-  absMinutes: number;
-  hitId: number | null;
-  hitZone: HitZone | null;
-  drawing: boolean;
-  /** Precision hold in progress (ghost follows until release). */
-  precisionHold: boolean;
-  /** Direct manipulation in progress. */
-  manipulating: boolean;
-  /** Click-vs-drag on end / dot: wait for 6px before resize. */
-  pendingEndClick: boolean;
-}
-
-interface ManipState {
-  id: number;
-  mode: "move" | "resize-start" | "resize-end" | "dot";
-  keepDoing: boolean;
-  /** All minutes are absolute from the viewport origin date (cross-midnight safe). */
-  originStartAbs: number;
-  originEndAbs: number;
-  pointerOriginAbs: number;
-  previewStartAbs: number;
-  previewEndAbs: number;
-  /** Column at grab time (for swap when dragging sideways). */
-  originLane: number;
-  /** Live preferred column while dragging body/dot horizontally. */
-  previewLane: number;
-  /** Stepless spine X while dragging across columns (content coords). */
-  previewSpineX: number | null;
-  moved: boolean;
-  /** True once pointer moved enough horizontally to change columns. */
-  laneMoved: boolean;
-}
-
-type PrecisionPhase =
-  | "idle"
-  | "holding_start"
-  | "start_committed"
-  | "holding_end";
-
-interface PrecisionState {
-  phase: PrecisionPhase;
-  /** Absolute minutes — start and end may land on different days. */
-  startAbs: number | null;
-  ghostAbs: number | null;
-  /** Spine X where start was committed (content coords). */
-  startSpineX: number | null;
-}
+type HomeHit = HitResult | { id: number; zone: "play" };
 
 const {
   originDate,
@@ -265,21 +192,9 @@ let axisLoadInUntilMs = 0;
 /** Frozen `date|hour` → stagger index for the whole load-in (no remapping). */
 let axisLoadInRoster: Map<string, number> | null = null;
 let resizeObserver: ResizeObserver | null = null;
-let pointerOrigin: PointerOrigin | null = null;
-let preview: DrawPreview | null = null;
-let manip: ManipState | null = null;
 type EndArm = { kind: "play" | "pause"; id: number };
 let endArm: EndArm | null = null;
 const playHit = { x: 0, y: 0, r: 12, id: 0, live: false };
-let hoverHit: HitResult | null = null;
-let precision: PrecisionState = {
-  phase: "idle",
-  startAbs: null,
-  ghostAbs: null,
-  startSpineX: null,
-};
-/** Live pointer content X for draw / precision ghost spine. */
-let ghostPointerContentX: number | null = null;
 /** Per-AO spine X springs for lane push-away. */
 const laneSpineSprings = new Map<number, SpringValue>();
 /** Per junction-node key → scale spring (1 = normal, JOIN_SCALE_ACTIVE while joining). */
@@ -290,40 +205,136 @@ const lanePrefsByUuid = new Map<string, number>();
 /** id → preferred column for live packing (synced from uuid map + manip). */
 const lanePrefsById = new Map<number, number>();
 
-function loadLanePrefsFromStorage() {
-  try {
-    const raw = localStorage.getItem(LANE_PREF_STORAGE_KEY);
-    if (!raw) return;
-    const obj = JSON.parse(raw) as Record<string, number>;
-    lanePrefsByUuid.clear();
-    for (const [uuid, lane] of Object.entries(obj)) {
-      if (typeof lane === "number" && lane >= 0) {
-        lanePrefsByUuid.set(uuid, Math.floor(lane));
-      }
+const {
+  preview,
+  manip,
+  hoverHit,
+  precision,
+  ghostPointerContentX,
+  abortPrecision,
+  abortIncompleteCreate,
+  onPointerDown,
+  onPointerMove,
+  onPointerUp,
+  onPointerCancel,
+  onPointerLeave,
+  stopEdgeScroll,
+} = useCanvasGestures({
+  clock: {
+    absAtY: (y) => absMinutesAtContentY(y),
+    snap: snapAbsMinutes,
+    clamp: (abs) => clampAbs(abs),
+    maxAbs: () => maxAbsMinutes(),
+  },
+  createMethod,
+  precisionBusy,
+  getScrollEl: () => scrollEl.value,
+  hitTest: (x, y) => hitTestTarget(x, y),
+  getSpan: (id) => {
+    const ao = activities.value.find((a) => a.id === id);
+    if (!ao) return null;
+    const { startAbs, endAbs } = storedSpanAbs(ao);
+    const layout = assignLanes(
+      dayLaneSpanInputs(dayEntries(aoLocalStartDate(ao.start_at))),
+    ).find((l) => l.id === id);
+    const originLane = lanePrefsById.get(id) ?? layout?.lane ?? 0;
+    return {
+      startAbs,
+      endAbs,
+      originLane,
+      keepDoing: isDoingEnd(ao.end_at),
+    };
+  },
+  persist: async (startAbs, endAbs, reason) => {
+    if (reason !== "create") return;
+    const encoded = encodeAbsSpan(startAbs, endAbs);
+    const created = await create(encoded);
+    return { id: created.id };
+  },
+  onInvalidate: () => invalidate(),
+  onSelect: (id) => {
+    void select(id);
+  },
+  onEmptyDown: () => {
+    endArm = null;
+    playHit.live = false;
+    void dismiss();
+  },
+  onCreated: (id, fromSpineX) => {
+    const ao = activities.value.find((a) => a.id === id);
+    if (!ao) return;
+    beginSettleAfterCreate(id, aoLocalStartDate(ao.start_at), fromSpineX);
+  },
+  onCommitManip: (m) => commitManip(m),
+  onBeginManip: (id) => {
+    if (ySettle && ySettle.id !== id) {
+      const abandoned = ySettle;
+      ySettle = null;
+      void persistYSettle(abandoned);
     }
-  } catch {
-    /* ignore */
+  },
+  onManipPreview: () => ensureMotionLoop(),
+  onCancel: () => {
+    ySettle = null;
+  },
+  onSpecialHit: (id, zone) => {
+    if (zone !== "play") return false;
+    endArm = null;
+    playHit.live = false;
+    void update(id, { end_at: DOING_END });
+    return true;
+  },
+  onPendingEndClick: async (id) => {
+    const ao = activities.value.find((a) => a.id === id);
+    if (ao && isDoingEnd(ao.end_at)) {
+      if (endArm?.kind === "pause" && endArm.id === ao.id) {
+        await update(ao.id, { end_at: new Date().toISOString() });
+        endArm = null;
+      } else {
+        endArm = { kind: "pause", id: ao.id };
+      }
+      return true;
+    }
+    if (ao) {
+      if (endArm?.kind === "play" && endArm.id === ao.id) {
+        await update(ao.id, { end_at: DOING_END });
+        endArm = null;
+        playHit.live = false;
+      } else {
+        endArm = { kind: "play", id: ao.id };
+      }
+      return true;
+    }
+    return false;
+  },
+  blockEndDrag: (id) => {
+    const ao = activities.value.find((a) => a.id === id);
+    return !!(ao && isDoingEnd(ao.end_at));
+  },
+  setHoverCursor: (zone) => setHoverCursor(zone),
+  onEdgeScroll: () => {
+    const el = scrollEl.value;
+    if (!el) return;
+    setScrollTop(el.scrollTop);
+    syncFocusedDateFromScroll();
+  },
+});
+
+function loadLanePrefsFromStorage() {
+  lanePrefsByUuid.clear();
+  for (const [uuid, lane] of loadLanePrefs(LANE_PREF_STORAGE_KEY)) {
+    lanePrefsByUuid.set(uuid, lane);
   }
 }
 
 function saveLanePrefsToStorage() {
-  try {
-    const obj: Record<string, number> = {};
-    for (const [uuid, lane] of lanePrefsByUuid) {
-      obj[uuid] = lane;
-    }
-    localStorage.setItem(LANE_PREF_STORAGE_KEY, JSON.stringify(obj));
-  } catch {
-    /* ignore */
-  }
+  saveLanePrefs(LANE_PREF_STORAGE_KEY, lanePrefsByUuid);
 }
 
 function syncLanePrefsFromActivities() {
+  const next = syncLanePrefsById(lanePrefsByUuid, activities.value);
   lanePrefsById.clear();
-  for (const ao of activities.value) {
-    const pref = lanePrefsByUuid.get(ao.uuid);
-    if (pref != null) lanePrefsById.set(ao.id, pref);
-  }
+  for (const [id, lane] of next) lanePrefsById.set(id, lane);
 }
 
 function setLanePrefForAo(aoId: number, lane: number) {
@@ -382,24 +393,6 @@ function swapLanePrefsForOverlap(
 let ySettle: YSettleState | null = null;
 let motionRaf = 0;
 let lastMotionTs = 0;
-let edgeScrollRaf = 0;
-let lastPointerClientY = 0;
-let lastPointerClientX = 0;
-
-/** Left edge of a packed compact lane (content coords). */
-function laneOriginX(lane: number): number {
-  return AXIS_WIDTH + BLOCK_INSET + LANE0_GUTTER + lane * (LANE_COL_W + LANE_GAP);
-}
-
-function laneSpineX(lane: number): number {
-  return laneOriginX(lane) + SPINE_X;
-}
-
-function clampGhostSpineX(contentX: number, cssW: number): number {
-  const minX = AXIS_WIDTH + BLOCK_INSET + LANE0_GUTTER + SPINE_X;
-  const maxX = Math.max(minX, cssW - BLOCK_INSET - 8);
-  return Math.min(maxX, Math.max(minX, contentX));
-}
 
 function ensureLaneSpring(aoId: number, initialX: number): SpringValue {
   let s = laneSpineSprings.get(aoId);
@@ -504,13 +497,13 @@ async function persistYSettle(settled: YSettleState) {
  * per-day lanes can never fight over the same spring target.
  */
 function spineXForAo(aoId: number, lane: number, animated = true): number {
-  if (manip?.id === aoId && manip.previewSpineX != null) {
-    return manip.previewSpineX;
+  if (manip.value?.id === aoId && manip.value.previewSpineX != null) {
+    return manip.value.previewSpineX;
   }
   const target = laneSpineX(lane);
   if (!animated) return target;
   const spring = ensureLaneSpring(aoId, target);
-  if (prefersReducedMotion() || manip?.id === aoId) {
+  if (prefersReducedMotion() || manip.value?.id === aoId) {
     spring.jump(target);
     return target;
   }
@@ -519,14 +512,16 @@ function spineXForAo(aoId: number, lane: number, animated = true): number {
   return spring.value;
 }
 
-function softJoinContextForManip(): SoftJoinContext | null {
-  if (!manip || !manip.moved) return null;
+function softJoinContextForManip(
+  m: ManipState | null = manip.value,
+): SoftJoinContext | null {
+  if (!m || !m.moved) return null;
   let moving: SoftJoinMoving = "both";
-  if (manip.mode === "resize-start") moving = "start";
-  else if (manip.mode === "resize-end") moving = "end";
-  else if (manip.mode === "dot") moving = "both";
+  if (m.mode === "resize-start") moving = "start";
+  else if (m.mode === "resize-end") moving = "end";
+  else if (m.mode === "dot") moving = "both";
   else moving = "both";
-  return { aoId: manip.id, moving };
+  return { aoId: m.id, moving };
 }
 
 function joinNodeKey(node: JunctionNode): string {
@@ -691,46 +686,6 @@ function startAxisLoadIn(retried = false) {
   invalidate();
 }
 
-function syncPrecisionBusy() {
-  precisionBusy.value = precision.phase !== "idle";
-}
-
-function abortPrecision() {
-  precision = {
-    phase: "idle",
-    startAbs: null,
-    ghostAbs: null,
-    startSpineX: null,
-  };
-  ghostPointerContentX = null;
-  syncPrecisionBusy();
-  stopEdgeScroll();
-  scrollEl.value?.classList.remove("is-drawing");
-  invalidate();
-}
-
-/** T11: cancel unfinished precision / draw (nothing saved yet). */
-function abortIncompleteCreate(): boolean {
-  let handled = false;
-  if (precision.phase !== "idle") {
-    abortPrecision();
-    handled = true;
-  }
-  if (
-    pointerOrigin &&
-    (pointerOrigin.drawing || pointerOrigin.precisionHold)
-  ) {
-    pointerOrigin = null;
-    preview = null;
-    stopEdgeScroll();
-    scrollEl.value?.classList.remove("is-drawing");
-    setHoverCursor(null);
-    handled = true;
-    invalidate();
-  }
-  return handled;
-}
-
 function readCssVar(name: string, fallback: string): string {
   const v = getComputedStyle(document.documentElement)
     .getPropertyValue(name)
@@ -762,19 +717,7 @@ function formatAxisDayMonth(iso: string): string {
   });
 }
 
-/** Content-space coords from a client pointer event. */
-function contentPoint(clientX: number, clientY: number) {
-  const el = scrollEl.value;
-  if (!el) return null;
-  const rect = el.getBoundingClientRect();
-  return {
-    x: clientX - rect.left,
-    y: clientY - rect.top + el.scrollTop,
-    viewY: clientY - rect.top,
-  };
-}
-
-function hitTestTarget(contentX: number, contentY: number): HitResult | null {
+function hitTestTarget(contentX: number, contentY: number): HomeHit | null {
   if (contentX < AXIS_WIDTH) return null;
   if (playHit.live && endArm?.kind === "play") {
     const dx = contentX - playHit.x;
@@ -783,8 +726,7 @@ function hitTestTarget(contentX: number, contentY: number): HitResult | null {
       return { id: playHit.id, zone: "play" };
     }
   }
-  const el = scrollEl.value;
-  if (!el) return null;
+  if (!scrollEl.value) return null;
 
   const zoom = zoomPercent.value;
   const vh = Math.max(1, viewportHeight.value);
@@ -799,248 +741,37 @@ function hitTestTarget(contentX: number, contentY: number): HitResult | null {
   const dayTop = dayIndex * dayH;
   const dayStartAbs = dayIndex * MINUTES_PER_DAY;
 
-  // Meet / junction discs: top half → ending AO, bottom half → starting/dot AO.
-  const junctionHit = hitTestSharedInstant(
-    contentX,
-    contentY,
-    entries,
-    laneMap,
-    dayTop,
-    dayStartAbs,
-    zoom,
-    vh,
-  );
-  if (junctionHit) return junctionHit;
-
-  // Iterate reverse so later/overlapping lanes win topmost paint order
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const { ao, seg } = entries[i];
-    const layout = laneMap.get(ao.id);
-    if (!layout) continue;
-    const spineX = spineXForAo(ao.id, layout.lane, !seg.openTop);
-    // Real endpoints (may sit on the neighbouring day); body uses the segment.
-    const full = spanMinutesFromDayStart(entries[i], dayStartAbs);
-    const startM = full.start;
-    const endM = full.end;
-    const y0 = dayTop + yOffsetForMinutes(startM, zoom, vh);
-    const isDot = seg.isDot;
-    const topic = ao.topic || "untitled";
-    const labelX = spineX + DOT_RADIUS + 8;
-    // Approx label width for hit (no canvas ctx here); generous overflow.
-    const approxLabelW = Math.max(28, Math.min(220, topic.length * 7.2));
-
-    if (isDot) {
-      const cx = spineX;
-      const dx = contentX - cx;
-      const dy = contentY - y0;
-      const bodyR = DOT_RADIUS + 6;
-      if (dx * dx + dy * dy <= bodyR * bodyR) {
-        return { id: ao.id, zone: "dot" };
-      }
-      if (
-        contentX >= labelX &&
-        contentX <= labelX + approxLabelW &&
-        Math.abs(contentY - y0) <= 12
-      ) {
-        return { id: ao.id, zone: "dot" };
-      }
-      const showExpand =
-        hoverHit?.id === ao.id ||
-        selectedId.value === ao.id ||
-        manip?.id === ao.id;
-      if (showExpand) {
-        const topHy = y0 - DOT_RADIUS - 12;
-        const botHy = y0 + DOT_RADIUS + 12;
-        if (
-          contentX >= cx - 10 &&
-          contentX <= cx + 10 &&
-          contentY >= topHy - 5 &&
-          contentY <= topHy + 5
-        ) {
-          return { id: ao.id, zone: "expand-start" };
-        }
-        if (
-          contentX >= cx - 10 &&
-          contentX <= cx + 10 &&
-          contentY >= botHy - 5 &&
-          contentY <= botHy + 5
-        ) {
-          return { id: ao.id, zone: "expand-end" };
-        }
-      }
-    } else {
-      const y1 = dayTop + yOffsetForMinutes(endM, zoom, vh);
-      // Body extent is clipped to this day; endpoints stay where they really are.
-      const topY = dayTop + yOffsetForMinutes(seg.startMinutes, zoom, vh);
-      const botY = dayTop + yOffsetForMinutes(seg.endMinutes, zoom, vh);
-      const h = Math.max(6, botY - topY);
-      const cx = spineX;
-      const spineHitW = DOT_RADIUS + 10;
-      const labelRight = labelX + approxLabelW;
-      const inSpine =
-        contentX >= cx - spineHitW &&
-        contentX <= cx + spineHitW &&
-        contentY >= topY - DOT_RADIUS - 2 &&
-        contentY <= botY + DOT_RADIUS + 2;
-      const inLabel =
-        contentX >= labelX &&
-        contentX <= labelRight &&
-        contentY >= topY - 2 &&
-        contentY <= topY + Math.min(h + 2, 40);
-
-      if (!inSpine && !inLabel) continue;
-
-      const startHitR = DOT_RADIUS + 6;
-      const endHitR = isDoingEnd(ao.end_at) ? DIAMOND_R + 6 : DOT_RADIUS + 6;
-      const dStart =
-        (contentX - cx) * (contentX - cx) + (contentY - y0) * (contentY - y0);
-      if (dStart <= startHitR * startHitR) {
-        return { id: ao.id, zone: "endpoint-start" };
-      }
-      const dEnd =
-        (contentX - cx) * (contentX - cx) + (contentY - y1) * (contentY - y1);
-      if (dEnd <= endHitR * endHitR) {
-        return { id: ao.id, zone: "endpoint-end" };
-      }
-      if (inSpine || inLabel) {
-        return { id: ao.id, zone: "body" };
-      }
-    }
-  }
-  return null;
-}
-
-/**
- * At a shared instant (junction), pick AO by disc half / nearest spine node:
- * top → activity that ends there; bottom → activity that starts / is a dot there.
- */
-function hitTestSharedInstant(
-  contentX: number,
-  contentY: number,
-  entries: DayEntry[],
-  laneMap: Map<
-    string | number,
-    { id: string | number; lane: number; laneCount: number }
-  >,
-  dayTop: number,
-  dayStartAbs: number,
-  zoom: number,
-  vh: number,
-): HitResult | null {
-  type Touch = {
-    id: number;
-    minutes: number;
-    y: number;
-    cx: number;
-    role: "start" | "end" | "dot";
-  };
-  const touches: Touch[] = [];
-
+  const spans: HitSpan[] = [];
   for (const en of entries) {
-    const ao = en.ao;
-    const layout = laneMap.get(ao.id);
+    const layout = laneMap.get(en.ao.id);
     if (!layout) continue;
-    const cx = spineXForAo(ao.id, layout.lane, !en.seg.openTop);
-    const times = spanMinutesFromDayStart(en, dayStartAbs);
-    const isDot = en.seg.isDot;
-    const y0 = dayTop + yOffsetForMinutes(times.start, zoom, vh);
-    const y1 = dayTop + yOffsetForMinutes(times.end, zoom, vh);
-
-    if (isDot) {
-      touches.push({
-        id: ao.id,
-        minutes: times.start,
-        y: y0,
-        cx,
-        role: "dot",
-      });
-    } else {
-      touches.push({
-        id: ao.id,
-        minutes: times.start,
-        y: y0,
-        cx,
-        role: "start",
-      });
-      touches.push({
-        id: ao.id,
-        minutes: times.end,
-        y: y1,
-        cx,
-        role: "end",
-      });
-    }
+    const spineX = spineXForAo(en.ao.id, layout.lane, !en.seg.openTop);
+    const full = spanMinutesFromDayStart(en, dayStartAbs);
+    const y0 = dayTop + yOffsetForMinutes(full.start, zoom, vh);
+    const y1 = dayTop + yOffsetForMinutes(full.end, zoom, vh);
+    const topY = dayTop + yOffsetForMinutes(en.seg.startMinutes, zoom, vh);
+    const botY = dayTop + yOffsetForMinutes(en.seg.endMinutes, zoom, vh);
+    spans.push({
+      id: en.ao.id,
+      isDot: en.seg.isDot,
+      spineX,
+      y0,
+      y1,
+      bodyTop: topY,
+      bodyBot: botY,
+      topic: en.ao.topic || "untitled",
+      endHitR: isDoingEnd(en.ao.end_at) ? DIAMOND_R + 6 : DOT_RADIUS + 6,
+      startMinutes: full.start,
+      endMinutes: full.end,
+    });
   }
 
-  const near: Touch[] = [];
-  for (const t of touches) {
-    const ao = entries.find((en) => en.ao.id === t.id)?.ao;
-    const r =
-      t.role === "end" && ao && isDoingEnd(ao.end_at)
-        ? DIAMOND_R + 6
-        : DOT_RADIUS + 6;
-    const dx = contentX - t.cx;
-    const dy = contentY - t.y;
-    if (dx * dx + dy * dy <= r * r) near.push(t);
-  }
-  // Bridge midpoints: if pointer is on the horizontal bridge between spines.
-  if (near.length < 2) {
-    for (let i = 0; i < touches.length; i++) {
-      for (let j = i + 1; j < touches.length; j++) {
-        const a = touches[i];
-        const b = touches[j];
-        if (a.id === b.id) continue;
-        if (Math.abs(a.minutes - b.minutes) >= JUNCTION_EPS) continue;
-        if (Math.abs(a.cx - b.cx) < 2) continue;
-        const y = (a.y + b.y) / 2;
-        const x0 = Math.min(a.cx, b.cx);
-        const x1 = Math.max(a.cx, b.cx);
-        const hitR = DOT_RADIUS + 6;
-        if (
-          contentY >= y - hitR &&
-          contentY <= y + hitR &&
-          contentX >= x0 &&
-          contentX <= x1
-        ) {
-          near.push(a, b);
-        }
-      }
-    }
-  }
-  if (near.length < 2) return null;
-
-  // Prefer the nearest spine node when multiple.
-  near.sort((a, b) => {
-    const da = (contentX - a.cx) ** 2 + (contentY - a.y) ** 2;
-    const db = (contentX - b.cx) ** 2 + (contentY - b.y) ** 2;
-    return da - db;
+  return hitTestSpans(contentX, contentY, spans, {
+    showExpand: (id) =>
+      hoverHit.value?.id === id ||
+      selectedId.value === id ||
+      manip.value?.id === id,
   });
-
-  const minutes = near[0].minutes;
-  const group = near.filter((t) => Math.abs(t.minutes - minutes) < JUNCTION_EPS);
-  const uniqueIds = new Set(group.map((t) => t.id));
-  if (uniqueIds.size < 2) return null;
-
-  const cy = group.reduce((s, t) => s + t.y, 0) / group.length;
-  const preferEnd = contentY < cy;
-  const ending = group.find((t) => t.role === "end");
-  const starting = group.find((t) => t.role === "start" || t.role === "dot");
-
-  if (preferEnd && ending) {
-    return { id: ending.id, zone: "endpoint-end" };
-  }
-  if (!preferEnd && starting) {
-    return {
-      id: starting.id,
-      zone: starting.role === "dot" ? "dot" : "endpoint-start",
-    };
-  }
-  const pick = preferEnd
-    ? group.find((t) => t.role === "end") ?? group[0]
-    : group.find((t) => t.role === "start" || t.role === "dot") ?? group[0];
-  if (pick.role === "end") return { id: pick.id, zone: "endpoint-end" };
-  if (pick.role === "dot") return { id: pick.id, zone: "dot" };
-  return { id: pick.id, zone: "endpoint-start" };
 }
 
 /** Y offset inside a day for minutes that may fall outside [0, 1440] (T14). */
@@ -1108,9 +839,9 @@ function liveSpanAbs(ao: ActivityObject): {
 } {
   let startAbs: number;
   let endAbs: number;
-  if (manip && manip.id === ao.id) {
-    startAbs = manip.previewStartAbs;
-    endAbs = manip.previewEndAbs;
+  if (manip.value && manip.value.id === ao.id) {
+    startAbs = manip.value.previewStartAbs;
+    endAbs = manip.value.previewEndAbs;
   } else if (ySettle && ySettle.id === ao.id) {
     startAbs = ySettle.startSpring.value;
     endAbs = ySettle.endSpring.value;
@@ -1222,16 +953,20 @@ function dayLaneSpanInputs(entries: DayEntry[]) {
     startMinutes: en.seg.startMinutes,
     endMinutes: en.seg.endMinutes,
     preferredLane:
-      manip?.id === en.ao.id ? manip.previewLane : lanePrefsById.get(en.ao.id),
+      manip.value?.id === en.ao.id
+        ? manip.value.previewLane
+        : lanePrefsById.get(en.ao.id),
   }));
 }
 
-function setHoverCursor(zone: HitZone | null) {
+function setHoverCursor(zone: string | null) {
   const el = scrollEl.value;
   if (!el) return;
-  if (manip) {
+  if (manip.value) {
     el.style.cursor =
-      manip.mode === "move" || manip.mode === "dot" ? "grabbing" : "ns-resize";
+      manip.value.mode === "move" || manip.value.mode === "dot"
+        ? "grabbing"
+        : "ns-resize";
     return;
   }
   if (
@@ -1568,9 +1303,9 @@ function paint() {
         const y1 = dayTop + yOffsetForMinutes(seg.endMinutes, zoom, vh);
         const isDot = seg.isDot;
         const showHandles =
-          hoverHit?.id === ao.id ||
+          hoverHit.value?.id === ao.id ||
           selectedId.value === ao.id ||
-          manip?.id === ao.id;
+          manip.value?.id === ao.id;
         const omit = junctionOmitFlags(
           ao.id,
           full.start,
@@ -1723,11 +1458,11 @@ function paint() {
 
   // Live chrome (draw ghost / manip indicator / precision) is painted in
   // absolute minutes so a gesture may cross midnight (T14).
-  if (preview) {
-    const spineX = clampGhostSpineX(preview.spineX, cssW);
+  if (preview.value) {
+    const spineX = clampGhostSpineX(preview.value.spineX, cssW);
     const x = spineX - SPINE_X;
-    const a = Math.min(preview.startAbs, preview.endAbs);
-    const b = Math.max(preview.startAbs, preview.endAbs);
+    const a = Math.min(preview.value.startAbs, preview.value.endAbs);
+    const b = Math.max(preview.value.startAbs, preview.value.endAbs);
     const y0 = yView(a);
     const y1 = yView(b);
     const isDot = b - a < 0.01;
@@ -1768,8 +1503,8 @@ function paint() {
   }
 
   // Snapped time indicator while directly manipulating an AO.
-  if (manip && manip.moved) {
-    const m = manip;
+  if (manip.value && manip.value.moved) {
+    const m = manip.value;
     const snapStart = snapAbsMinutes(m.previewStartAbs);
     const snapEnd = snapAbsMinutes(m.previewEndAbs);
     // Column follows the chronological start day.
@@ -1811,21 +1546,21 @@ function paint() {
   }
 
   // Precision placement chrome (ghost / start marker / preview line)
-  if (precision.phase !== "idle") {
+  if (precision.value.phase !== "idle") {
     const ghostX = clampGhostSpineX(
-      ghostPointerContentX ??
-        precision.startSpineX ??
+      ghostPointerContentX.value ??
+        precision.value.startSpineX ??
         AXIS_WIDTH + BLOCK_INSET + LANE0_GUTTER + SPINE_X,
       cssW,
     );
-    const startX = clampGhostSpineX(precision.startSpineX ?? ghostX, cssW);
+    const startX = clampGhostSpineX(precision.value.startSpineX ?? ghostX, cssW);
 
     if (
-      precision.startAbs != null &&
-      (precision.phase === "start_committed" ||
-        precision.phase === "holding_end")
+      precision.value.startAbs != null &&
+      (precision.value.phase === "start_committed" ||
+        precision.value.phase === "holding_end")
     ) {
-      const sy = yView(precision.startAbs);
+      const sy = yView(precision.value.startAbs);
       ctx.beginPath();
       ctx.fillStyle = c.preview;
       ctx.arc(startX, sy, DOT_RADIUS + 1, 0, Math.PI * 2);
@@ -1839,21 +1574,21 @@ function paint() {
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
       ctx.fillText(
-        `Start ${clockLabel(precision.startAbs)}`,
+        `Start ${clockLabel(precision.value.startAbs)}`,
         startX + DOT_RADIUS + 10,
         sy,
       );
     }
 
     if (
-      precision.ghostAbs != null &&
-      (precision.phase === "holding_start" ||
-        precision.phase === "holding_end")
+      precision.value.ghostAbs != null &&
+      (precision.value.phase === "holding_start" ||
+        precision.value.phase === "holding_end")
     ) {
-      const gy = yView(precision.ghostAbs);
+      const gy = yView(precision.value.ghostAbs);
 
-      if (precision.phase === "holding_end" && precision.startAbs != null) {
-        const sy = yView(precision.startAbs);
+      if (precision.value.phase === "holding_end" && precision.value.startAbs != null) {
+        const sy = yView(precision.value.startAbs);
         ctx.beginPath();
         ctx.strokeStyle = c.preview;
         ctx.globalAlpha = 0.35;
@@ -1876,7 +1611,7 @@ function paint() {
       ctx.lineWidth = 2;
       ctx.stroke();
 
-      const gLabel = clockLabel(precision.ghostAbs);
+      const gLabel = clockLabel(precision.value.ghostAbs);
       ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
       const glw = ctx.measureText(gLabel).width;
       drawRoundedRect(ctx, ghostX + DOT_RADIUS + 8, gy - 10, glw + 10, 18, 3);
@@ -1897,11 +1632,11 @@ function paint() {
   ctx.stroke();
 
   // Precision placement status cue
-  if (precision.phase !== "idle") {
+  if (precision.value.phase !== "idle") {
     const cue =
-      precision.phase === "holding_start"
+      precision.value.phase === "holding_start"
         ? "Precision · placing start — release to commit · Esc cancel"
-        : precision.phase === "start_committed"
+        : precision.value.phase === "start_committed"
           ? "Precision · click-hold to place end · Esc cancel"
           : "Precision · placing end — release to save · Esc cancel";
     ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
@@ -1966,203 +1701,9 @@ function applyPendingScroll() {
   invalidate();
 }
 
-function stopEdgeScroll() {
-  if (edgeScrollRaf) {
-    cancelAnimationFrame(edgeScrollRaf);
-    edgeScrollRaf = 0;
-  }
-}
 
-function isGestureScrolling(): boolean {
-  return (
-    !!pointerOrigin?.drawing ||
-    !!pointerOrigin?.precisionHold ||
-    !!pointerOrigin?.manipulating ||
-    precision.phase === "holding_start" ||
-    precision.phase === "holding_end"
-  );
-}
-
-function tickEdgeScroll() {
-  edgeScrollRaf = 0;
-  if (!isGestureScrolling() || !scrollEl.value) return;
-  const el = scrollEl.value;
-  const rect = el.getBoundingClientRect();
-  const viewY = lastPointerClientY - rect.top;
-  let dy = 0;
-  if (viewY < EDGE_SCROLL_PX) {
-    dy = -EDGE_SCROLL_SPEED * (1 - viewY / EDGE_SCROLL_PX);
-  } else if (viewY > el.clientHeight - EDGE_SCROLL_PX) {
-    const t = (viewY - (el.clientHeight - EDGE_SCROLL_PX)) / EDGE_SCROLL_PX;
-    dy = EDGE_SCROLL_SPEED * Math.min(1, Math.max(0, t));
-  }
-  if (dy !== 0) {
-    el.scrollTop = Math.max(
-      0,
-      Math.min(el.scrollHeight - el.clientHeight, el.scrollTop + dy),
-    );
-    setScrollTop(el.scrollTop);
-    syncFocusedDateFromScroll();
-    if (pointerOrigin?.drawing) {
-      updateDrawPreviewFromClient(lastPointerClientX, lastPointerClientY);
-    } else if (pointerOrigin?.precisionHold) {
-      updatePrecisionGhostFromClient(lastPointerClientX, lastPointerClientY);
-    } else if (pointerOrigin?.manipulating) {
-      updateManipFromClient(lastPointerClientX, lastPointerClientY);
-    }
-    invalidate();
-  }
-  edgeScrollRaf = requestAnimationFrame(tickEdgeScroll);
-}
-
-function updateDrawPreviewFromClient(clientX: number, clientY: number) {
-  if (!pointerOrigin?.drawing) return;
-  const host = scrollEl.value;
-  const pt = contentPoint(clientX, clientY);
-  if (!pt || !host) return;
-  ghostPointerContentX = pt.x;
-  preview = {
-    startAbs: pointerOrigin.absMinutes,
-    endAbs: clampAbs(absMinutesAtContentY(pt.y)),
-    spineX: clampGhostSpineX(pt.x, host.clientWidth),
-  };
-}
-
-function updatePrecisionGhostFromClient(clientX: number, clientY: number) {
-  if (!pointerOrigin?.precisionHold) return;
-  const pt = contentPoint(clientX, clientY);
-  if (!pt) return;
-  ghostPointerContentX = pt.x;
-  precision.ghostAbs = snapAbsMinutes(clampAbs(absMinutesAtContentY(pt.y)));
-}
-
-function updateManipFromClient(clientX: number, clientY: number) {
-  if (!manip || !pointerOrigin?.manipulating) return;
-  const pt = contentPoint(clientX, clientY);
-  if (!pt) return;
-  // Stepless: continuous minutes while dragging; snap only on release / indicator.
-  const cur = clampAbs(absMinutesAtContentY(pt.y));
-  const delta = cur - manip.pointerOriginAbs;
-
-  if (
-    Math.abs(clientY - pointerOrigin.clientY) > DOT_DRAG_PX ||
-    Math.abs(clientX - pointerOrigin.clientX) > DOT_DRAG_PX
-  ) {
-    manip.moved = true;
-  }
-
-  // Cross-midnight / multi-day allowed; only the loaded timeline range binds moves.
-  if (manip.mode === "move") {
-    const duration = manip.originEndAbs - manip.originStartAbs;
-    let start = manip.originStartAbs + delta;
-    let end = start + duration;
-    const maxAbs = maxAbsMinutes();
-    if (end > maxAbs) {
-      end = maxAbs;
-      start = end - duration;
-    }
-    if (start < 0) {
-      start = 0;
-      end = duration;
-    }
-    manip.previewStartAbs = start;
-    manip.previewEndAbs = end;
-  } else if (manip.mode === "resize-start") {
-    const end = manip.originEndAbs;
-    let start = cur;
-    if (start > end) start = end;
-    manip.previewStartAbs = start;
-    manip.previewEndAbs = end;
-  } else if (manip.mode === "resize-end") {
-    const start = manip.originStartAbs;
-    let end = cur;
-    if (end < start) end = start;
-    manip.previewStartAbs = start;
-    manip.previewEndAbs = end;
-  } else if (manip.mode === "dot") {
-    manip.previewStartAbs = cur;
-    manip.previewEndAbs = cur;
-  }
-
-  // Horizontal column placement: stepless follow; snap prefs only on release.
-  if (manip.mode === "move" || manip.mode === "dot") {
-    const host = scrollEl.value;
-    const cssW = host?.clientWidth ?? 800;
-    manip.previewSpineX = spineXFromContentX(
-      pt.x,
-      AXIS_WIDTH,
-      BLOCK_INSET,
-      SPINE_X,
-      cssW,
-      LANE0_GUTTER,
-    );
-    if (Math.abs(clientX - pointerOrigin.clientX) > DOT_DRAG_PX) {
-      manip.laneMoved = true;
-    }
-    const hintLane = laneIndexFromContentX(
-      pt.x,
-      AXIS_WIDTH,
-      BLOCK_INSET,
-      LANE_COL_W,
-      LANE_GAP,
-      LANE0_GUTTER,
-    );
-    manip.previewLane = hintLane;
-  }
-
-  ensureMotionLoop();
-}
-
-function beginManip(aoId: number, zone: HitZone, pointerAbs: number) {
-  // Cancel any in-flight Y settle for another AO.
-  if (ySettle && ySettle.id !== aoId) {
-    const abandoned = ySettle;
-    ySettle = null;
-    void persistYSettle(abandoned);
-  }
-
-  const ao = activities.value.find((a) => a.id === aoId);
-  if (!ao) return;
-  const { startAbs, endAbs } = storedSpanAbs(ao);
-  const isDot = Math.abs(endAbs - startAbs) < 0.01;
-
-  let mode: ManipState["mode"] = "move";
-  if (zone === "endpoint-start" || zone === "expand-start") {
-    mode = "resize-start";
-  } else if (zone === "endpoint-end" || zone === "expand-end") {
-    mode = "resize-end";
-  } else if (zone === "dot") {
-    mode = "dot";
-  } else if (isDot) {
-    mode = "dot";
-  } else {
-    mode = "move";
-  }
-
-  const layout = assignLanes(
-    dayLaneSpanInputs(dayEntries(aoLocalStartDate(ao.start_at))),
-  ).find((l) => l.id === aoId);
-  const originLane = lanePrefsById.get(aoId) ?? layout?.lane ?? 0;
-
-  manip = {
-    id: aoId,
-    mode,
-    keepDoing: isDoingEnd(ao.end_at),
-    originStartAbs: startAbs,
-    originEndAbs: endAbs,
-    pointerOriginAbs: pointerAbs,
-    previewStartAbs: startAbs,
-    previewEndAbs: endAbs,
-    originLane,
-    previewLane: originLane,
-    previewSpineX: null,
-    moved: false,
-    laneMoved: false,
-  };
-}
-
-async function commitManip() {
-  if (!manip) return;
+async function commitManip(m: ManipState) {
+  if (!m) return;
   const {
     id,
     previewStartAbs,
@@ -2174,7 +1715,7 @@ async function commitManip() {
     laneMoved,
     moved,
     mode,
-  } = manip;
+  } = m;
 
   if (
     !moved &&
@@ -2182,7 +1723,7 @@ async function commitManip() {
     previewStartAbs === originStartAbs &&
     previewEndAbs === originEndAbs
   ) {
-    manip = null;
+    manip.value = null;
     return;
   }
 
@@ -2234,7 +1775,7 @@ async function commitManip() {
   // Soft-join snap: pull moving endpoint onto partner within hit-box.
   let rawStartAbs = previewStartAbs;
   let rawEndAbs = previewEndAbs;
-  const soft = softJoinContextForManip();
+  const soft = softJoinContextForManip(m);
   if (soft) {
     // Join on the day of the moving endpoint; spans stay full (unclipped)
     // relative to that midnight so no fake endpoint appears at 00:00 / 24:00.
@@ -2270,7 +1811,7 @@ async function commitManip() {
     }
   }
 
-  manip = null;
+  manip.value = null;
 
   // No start/end swap: encodeChronologicalSpan keeps A′ overnight encoding.
   const startAbs = Math.min(
@@ -2313,367 +1854,6 @@ async function commitManip() {
   ensureMotionLoop();
 }
 
-function onPointerDown(e: PointerEvent) {
-  if (e.button !== 0) return;
-  const el = scrollEl.value;
-  if (!el) return;
-  const pt = contentPoint(e.clientX, e.clientY);
-
-  // Click on axis / outside content while placing → abort
-  if (!pt || pt.x < AXIS_WIDTH) {
-    if (precision.phase !== "idle") abortPrecision();
-    return;
-  }
-
-  const absMinutes = clampAbs(absMinutesAtContentY(pt.y));
-  const hit = hitTestTarget(pt.x, pt.y);
-  const isPrecision = createMethod.value === "precision";
-
-  // Existing block: select + direct manip (never create)
-  if (hit != null) {
-    if (precision.phase !== "idle") abortPrecision();
-    void select(hit.id);
-    if (hit.zone === "play") {
-      endArm = null;
-      playHit.live = false;
-      void update(hit.id, { end_at: DOING_END });
-      invalidate();
-      return;
-    }
-    const pendingEnd =
-      hit.zone === "endpoint-end" || hit.zone === "dot";
-    if (!pendingEnd) {
-      beginManip(hit.id, hit.zone, absMinutes);
-    }
-    pointerOrigin = {
-      pointerId: e.pointerId,
-      clientX: e.clientX,
-      clientY: e.clientY,
-      contentX: pt.x,
-      contentY: pt.y,
-      absMinutes,
-      hitId: hit.id,
-      hitZone: hit.zone,
-      drawing: false,
-      precisionHold: false,
-      manipulating: !pendingEnd,
-      pendingEndClick: pendingEnd,
-    };
-    lastPointerClientY = e.clientY;
-    el.setPointerCapture(e.pointerId);
-    el.classList.add("is-drawing");
-    setHoverCursor(hit.zone);
-    edgeScrollRaf = requestAnimationFrame(tickEdgeScroll);
-    invalidate();
-    return;
-  }
-
-  // Empty timeline
-  endArm = null;
-  playHit.live = false;
-  void dismiss();
-  hoverHit = null;
-
-  if (isPrecision) {
-    if (precision.phase === "idle" || precision.phase === "start_committed") {
-      const nextPhase: PrecisionPhase =
-        precision.phase === "idle" ? "holding_start" : "holding_end";
-      if (nextPhase === "holding_start") {
-        precision = {
-          phase: "holding_start",
-          startAbs: null,
-          ghostAbs: snapAbsMinutes(absMinutes),
-          startSpineX: null,
-        };
-      } else {
-        precision.phase = "holding_end";
-        precision.ghostAbs = snapAbsMinutes(absMinutes);
-      }
-      syncPrecisionBusy();
-      ghostPointerContentX = pt.x;
-      pointerOrigin = {
-        pointerId: e.pointerId,
-        clientX: e.clientX,
-        clientY: e.clientY,
-        contentX: pt.x,
-        contentY: pt.y,
-        absMinutes,
-        hitId: null,
-        hitZone: null,
-        drawing: false,
-        precisionHold: true,
-        manipulating: false,
-        pendingEndClick: false,
-      };
-      lastPointerClientY = e.clientY;
-      lastPointerClientX = e.clientX;
-      el.setPointerCapture(e.pointerId);
-      el.classList.add("is-drawing");
-      edgeScrollRaf = requestAnimationFrame(tickEdgeScroll);
-      invalidate();
-    }
-    return;
-  }
-
-  // Draw mode
-  if (precision.phase !== "idle") abortPrecision();
-
-  pointerOrigin = {
-    pointerId: e.pointerId,
-    clientX: e.clientX,
-    clientY: e.clientY,
-    contentX: pt.x,
-    contentY: pt.y,
-    absMinutes,
-    hitId: null,
-    hitZone: null,
-    drawing: true,
-    precisionHold: false,
-    manipulating: false,
-    pendingEndClick: false,
-  };
-  lastPointerClientY = e.clientY;
-  lastPointerClientX = e.clientX;
-  ghostPointerContentX = pt.x;
-  el.setPointerCapture(e.pointerId);
-  preview = {
-    startAbs: absMinutes,
-    endAbs: absMinutes,
-    spineX: clampGhostSpineX(pt.x, el.clientWidth),
-  };
-  el.classList.add("is-drawing");
-  edgeScrollRaf = requestAnimationFrame(tickEdgeScroll);
-  invalidate();
-}
-
-function onPointerMove(e: PointerEvent) {
-  if (pointerOrigin && e.pointerId === pointerOrigin.pointerId) {
-    lastPointerClientY = e.clientY;
-    lastPointerClientX = e.clientX;
-    if (pointerOrigin.drawing) {
-      updateDrawPreviewFromClient(e.clientX, e.clientY);
-      invalidate();
-      return;
-    }
-    if (pointerOrigin.precisionHold) {
-      updatePrecisionGhostFromClient(e.clientX, e.clientY);
-      invalidate();
-      return;
-    }
-    if (pointerOrigin.manipulating) {
-      updateManipFromClient(e.clientX, e.clientY);
-      setHoverCursor(pointerOrigin.hitZone);
-      invalidate();
-      return;
-    }
-    if (pointerOrigin.pendingEndClick) {
-      const dx = e.clientX - pointerOrigin.clientX;
-      const dy = e.clientY - pointerOrigin.clientY;
-      if (Math.hypot(dx, dy) > DOT_DRAG_PX) {
-        const ao = activities.value.find((a) => a.id === pointerOrigin!.hitId);
-        const doing = ao && isDoingEnd(ao.end_at);
-        const endZone = pointerOrigin.hitZone === "endpoint-end";
-        if (doing && endZone) {
-          return;
-        }
-        if (pointerOrigin.hitId != null && pointerOrigin.hitZone) {
-          beginManip(
-            pointerOrigin.hitId,
-            pointerOrigin.hitZone,
-            pointerOrigin.absMinutes,
-          );
-          pointerOrigin.manipulating = true;
-          pointerOrigin.pendingEndClick = false;
-          updateManipFromClient(e.clientX, e.clientY);
-          invalidate();
-        }
-      }
-      return;
-    }
-  }
-
-  // Hover affordance when idle
-  if (!pointerOrigin && precision.phase === "idle") {
-    const pt = contentPoint(e.clientX, e.clientY);
-    if (!pt || pt.x < AXIS_WIDTH) {
-      if (hoverHit) {
-        hoverHit = null;
-        setHoverCursor(null);
-        invalidate();
-      }
-      return;
-    }
-    const hit = hitTestTarget(pt.x, pt.y);
-    const changed =
-      hit?.id !== hoverHit?.id || hit?.zone !== hoverHit?.zone;
-    if (changed) {
-      hoverHit = hit;
-      setHoverCursor(hit?.zone ?? null);
-      invalidate();
-    }
-  }
-}
-
-async function finishDraw(origin: PointerOrigin, clientX: number, clientY: number) {
-  const dx = clientX - origin.clientX;
-  const dy = clientY - origin.clientY;
-  const dist = Math.hypot(dx, dy);
-  const pt = contentPoint(clientX, clientY);
-  const host = scrollEl.value;
-  const endRaw = pt
-    ? clampAbs(absMinutesAtContentY(pt.y))
-    : origin.absMinutes;
-  const fromSpineX = clampGhostSpineX(
-    pt?.x ?? origin.contentX,
-    host?.clientWidth ?? 800,
-  );
-
-  const startAbs = snapAbsMinutes(origin.absMinutes);
-  const endAbs = dist <= DOT_DRAG_PX ? startAbs : snapAbsMinutes(endRaw);
-
-  try {
-    // UTC encode; create path still clamps to <24h (T03).
-    const encoded = encodeAbsSpan(startAbs, endAbs);
-    const created = await create(encoded);
-    beginSettleAfterCreate(
-      created.id,
-      aoLocalStartDate(encoded.start_at),
-      fromSpineX,
-    );
-  } catch (err) {
-    console.error("Draw create failed", err);
-  }
-  ghostPointerContentX = null;
-  invalidate();
-}
-
-async function finishPrecisionHold(
-  origin: PointerOrigin,
-  clientX: number,
-  clientY: number,
-) {
-  const pt = contentPoint(clientX, clientY);
-  const host = scrollEl.value;
-  const raw = pt
-    ? clampAbs(absMinutesAtContentY(pt.y))
-    : (precision.ghostAbs ?? origin.absMinutes);
-  const snapped = snapAbsMinutes(raw);
-  const spineX = clampGhostSpineX(
-    pt?.x ?? origin.contentX,
-    host?.clientWidth ?? 800,
-  );
-
-  if (precision.phase === "holding_start") {
-    precision = {
-      phase: "start_committed",
-      startAbs: snapped,
-      ghostAbs: null,
-      startSpineX: spineX,
-    };
-    syncPrecisionBusy();
-    invalidate();
-    return;
-  }
-
-  if (precision.phase === "holding_end" && precision.startAbs != null) {
-    // End may land on the next day (overnight) — encode, never swap.
-    const encoded = encodeAbsSpan(precision.startAbs, snapped);
-    const fromSpineX = spineX;
-    abortPrecision();
-    try {
-      const created = await create(encoded);
-      beginSettleAfterCreate(
-        created.id,
-        aoLocalStartDate(encoded.start_at),
-        fromSpineX,
-      );
-    } catch (err) {
-      console.error("Precision create failed", err);
-    }
-    invalidate();
-  }
-}
-
-async function onPointerUp(e: PointerEvent) {
-  if (!pointerOrigin || e.pointerId !== pointerOrigin.pointerId) return;
-  const origin = pointerOrigin;
-  pointerOrigin = null;
-  preview = null;
-  stopEdgeScroll();
-  scrollEl.value?.classList.remove("is-drawing");
-
-  if (origin.drawing) {
-    await finishDraw(origin, e.clientX, e.clientY);
-    setHoverCursor(null);
-    return;
-  }
-
-  if (origin.precisionHold) {
-    await finishPrecisionHold(origin, e.clientX, e.clientY);
-    setHoverCursor(null);
-    return;
-  }
-
-  if (origin.manipulating) {
-    await commitManip();
-    const pt = contentPoint(e.clientX, e.clientY);
-    hoverHit = pt ? hitTestTarget(pt.x, pt.y) : null;
-    setHoverCursor(hoverHit?.zone ?? null);
-    invalidate();
-    return;
-  }
-
-  if (origin.pendingEndClick && origin.hitId != null) {
-    const dx = e.clientX - origin.clientX;
-    const dy = e.clientY - origin.clientY;
-    if (Math.hypot(dx, dy) <= DOT_DRAG_PX) {
-      const ao = activities.value.find((a) => a.id === origin.hitId);
-      if (ao && isDoingEnd(ao.end_at)) {
-        if (endArm?.kind === "pause" && endArm.id === ao.id) {
-          await update(ao.id, { end_at: new Date().toISOString() });
-          endArm = null;
-        } else {
-          endArm = { kind: "pause", id: ao.id };
-        }
-      } else if (ao) {
-        if (endArm?.kind === "play" && endArm.id === ao.id) {
-          await update(ao.id, { end_at: DOING_END });
-          endArm = null;
-          playHit.live = false;
-        } else {
-          endArm = { kind: "play", id: ao.id };
-        }
-      }
-    }
-    invalidate();
-    return;
-  }
-}
-
-function onPointerCancel(e: PointerEvent) {
-  if (!pointerOrigin || e.pointerId !== pointerOrigin.pointerId) return;
-  const wasPrecision = pointerOrigin.precisionHold;
-  const wasManip = pointerOrigin.manipulating;
-  pointerOrigin = null;
-  preview = null;
-  if (wasManip) manip = null;
-  // Drop in-flight Y settle without persisting (gesture cancelled).
-  ySettle = null;
-  stopEdgeScroll();
-  scrollEl.value?.classList.remove("is-drawing");
-  if (wasPrecision) abortPrecision();
-  setHoverCursor(null);
-  invalidate();
-}
-
-function onPointerLeave() {
-  if (pointerOrigin) return;
-  if (!hoverHit) return;
-  hoverHit = null;
-  setHoverCursor(null);
-  invalidate();
-}
-
 function onKeydown(e: KeyboardEvent) {
   if (e.key !== "Escape") return;
   if (endArm) {
@@ -2684,7 +1864,7 @@ function onKeydown(e: KeyboardEvent) {
     invalidate();
     return;
   }
-  if (precision.phase === "idle") return;
+  if (precision.value.phase === "idle") return;
   e.preventDefault();
   e.stopPropagation();
   abortPrecision();
@@ -2721,7 +1901,7 @@ watch(activities, () => {
 }, { deep: true });
 watch(selectedId, () => invalidate());
 watch(createMethod, () => {
-  if (precision.phase !== "idle") abortPrecision();
+  if (precision.value.phase !== "idle") abortPrecision();
   invalidate();
 });
 
