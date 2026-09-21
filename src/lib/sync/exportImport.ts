@@ -21,6 +21,15 @@ import {
   wipeTemplates,
 } from "../db/templates";
 import {
+  getGroupByUuid,
+  insertGroupFromExport,
+  listAllGroups,
+  listLiveMembers,
+  replaceGroupByUuid,
+  wipeGroups,
+  type UpsertGroupInput,
+} from "../db/groups";
+import {
   defaultExportFilename,
   isNewerTimestamp,
   parseExportBundle,
@@ -31,6 +40,7 @@ import type {
   ExportBundle,
   ExportCategory,
   ExportTemplate,
+  ExportGroup,
   ImportMode,
   ImportStats,
 } from "./types";
@@ -46,15 +56,51 @@ function emptyStats(): ImportStats {
     templatesInserted: 0,
     templatesUpdated: 0,
     templatesSkipped: 0,
+    groupsInserted: 0,
+    groupsUpdated: 0,
+    groupsSkipped: 0,
+  };
+}
+
+async function exportGroupRow(
+  group: Awaited<ReturnType<typeof listAllGroups>>[number],
+  categories: Awaited<ReturnType<typeof listAllCategories>>,
+): Promise<ExportGroup> {
+  const members = await listLiveMembers(group.id);
+  return {
+    uuid: group.uuid,
+    name: group.name,
+    members: members.map((m) => {
+      const category_uuids = m.category_ids
+        .map((id) => categories.find((c) => c.id === id)?.uuid)
+        .filter((u): u is string => u != null);
+      return {
+        uuid: m.uuid,
+        colour: m.colour,
+        topic: m.topic,
+        note: m.note,
+        category_uuids,
+        offset_min: m.offset_min,
+        duration_min: m.duration_min,
+      };
+    }),
+    updated_at: group.updated_at,
+    deleted_at: group.deleted_at,
   };
 }
 
 export async function buildExportBundle(): Promise<ExportBundle> {
-  const [activities, categories, templates] = await Promise.all([
+  const [activities, categories, templates, groups] = await Promise.all([
     listAllActivities(),
     listAllCategories(),
     listAllTemplates(),
+    listAllGroups(),
   ]);
+
+  const group_templates: ExportGroup[] = [];
+  for (const group of groups) {
+    group_templates.push(await exportGroupRow(group, categories));
+  }
 
   return {
     format_version: 2,
@@ -98,6 +144,7 @@ export async function buildExportBundle(): Promise<ExportBundle> {
         deleted_at: t.deleted_at,
       };
     }),
+    group_templates,
   };
 }
 
@@ -216,6 +263,57 @@ async function mergeTemplate(
   stats.templatesSkipped += 1;
 }
 
+async function groupPayload(row: ExportGroup): Promise<UpsertGroupInput> {
+  const members: UpsertGroupInput["members"] = [];
+  for (const m of row.members) {
+    const categoryIds: number[] = [];
+    for (const u of m.category_uuids) {
+      const cat = await getCategoryByUuid(u);
+      if (!cat) {
+        throw new Error(
+          `Invalid bundle: group ${row.uuid} member ${m.uuid} category_uuids does not match any category`,
+        );
+      }
+      if (!cat.deleted_at) categoryIds.push(cat.id);
+    }
+    members.push({
+      uuid: m.uuid,
+      topic: m.topic,
+      colour: m.colour,
+      note: m.note,
+      category_ids: categoryIds,
+      offset_min: m.offset_min,
+      duration_min: m.duration_min,
+    });
+  }
+  return {
+    uuid: row.uuid,
+    name: row.name,
+    updated_at: row.updated_at,
+    deleted_at: row.deleted_at,
+    members,
+  };
+}
+
+async function mergeGroup(
+  row: ExportGroup,
+  stats: ImportStats,
+): Promise<void> {
+  const payload = await groupPayload(row);
+  const local = await getGroupByUuid(row.uuid);
+  if (!local) {
+    await insertGroupFromExport(payload);
+    stats.groupsInserted += 1;
+    return;
+  }
+  if (isNewerTimestamp(row.updated_at, local.updated_at)) {
+    await replaceGroupByUuid(payload);
+    stats.groupsUpdated += 1;
+    return;
+  }
+  stats.groupsSkipped += 1;
+}
+
 /** Apply bundle: merge (LWW by updated_at) or replace (wipe entities, keep settings). */
 export async function applyImportBundle(
   bundle: ExportBundle,
@@ -227,6 +325,7 @@ export async function applyImportBundle(
     // FK-safe order: activities + templates before categories.
     await wipeActivities();
     await wipeTemplates();
+    await wipeGroups();
     await wipeCategories();
 
     for (const row of bundle.categories) {
@@ -246,6 +345,11 @@ export async function applyImportBundle(
       await insertTemplate({ ...payload, sort_order: i + 1 });
       stats.templatesInserted += 1;
     }
+    for (let i = 0; i < bundle.group_templates.length; i++) {
+      const payload = await groupPayload(bundle.group_templates[i]);
+      await insertGroupFromExport({ ...payload, sort_order: i + 1 });
+      stats.groupsInserted += 1;
+    }
     for (const row of bundle.activities) {
       await insertActivityFromExport(row);
       stats.activitiesInserted += 1;
@@ -260,6 +364,9 @@ export async function applyImportBundle(
   await applyCategoryParentLinks(bundle.categories);
   for (const row of bundle.templates) {
     await mergeTemplate(row, stats);
+  }
+  for (const row of bundle.group_templates) {
+    await mergeGroup(row, stats);
   }
   for (const row of bundle.activities) {
     await mergeActivity(row, stats);

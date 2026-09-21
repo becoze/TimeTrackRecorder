@@ -154,6 +154,57 @@ async function ensureTemplateCategories(db: Database): Promise<void> {
   `);
 }
 
+/** T07 group templates. Additive; no wipe of existing tables. */
+async function ensureGroupTemplates(db: Database): Promise<void> {
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS group_templates (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      uuid TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL DEFAULT 'untitled',
+      sort_order INTEGER,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT
+    )
+  `);
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS group_template_members (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      uuid TEXT NOT NULL UNIQUE,
+      group_id INTEGER NOT NULL,
+      topic TEXT NOT NULL DEFAULT 'untitled',
+      colour TEXT NOT NULL,
+      note TEXT,
+      offset_min REAL NOT NULL DEFAULT 0,
+      duration_min REAL NOT NULL DEFAULT 0,
+      sort_order INTEGER,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT,
+      FOREIGN KEY (group_id) REFERENCES group_templates(id)
+    )
+  `);
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS group_template_member_categories (
+      member_id INTEGER NOT NULL,
+      category_id INTEGER NOT NULL,
+      sort_order INTEGER NOT NULL,
+      PRIMARY KEY (member_id, category_id),
+      FOREIGN KEY (member_id) REFERENCES group_template_members(id),
+      FOREIGN KEY (category_id) REFERENCES categories(id)
+    )
+  `);
+  await db.execute(
+    `CREATE INDEX IF NOT EXISTS idx_group_templates_uuid ON group_templates(uuid)`,
+  );
+  await db.execute(
+    `CREATE INDEX IF NOT EXISTS idx_group_template_members_group
+      ON group_template_members(group_id)`,
+  );
+  await db.execute(
+    `CREATE INDEX IF NOT EXISTS idx_group_template_member_categories_category
+      ON group_template_member_categories(category_id)`,
+  );
+}
+
 async function templatesNeedT05Cutover(db: Database): Promise<boolean> {
   const tables = await db.select<TableRow[]>(
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'templates'",
@@ -206,6 +257,7 @@ export async function runMigrations(db: Database): Promise<void> {
     await cutoverTemplatesT05(db);
   }
   await ensureTemplateCategories(db);
+  await ensureGroupTemplates(db);
 
   await db.execute(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -225,6 +277,7 @@ export async function runMigrations(db: Database): Promise<void> {
     { version: 2, description: "activity_objects_start_at_end_at_utc" },
     { version: 3, description: "templates_t05_drop_name" },
     { version: 4, description: "template_categories_join" },
+    { version: 5, description: "group_templates_t07" },
   ];
 
   for (const migration of bookkeeping) {

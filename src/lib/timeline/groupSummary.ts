@@ -1,0 +1,75 @@
+import type { GroupTemplateMember } from "../models/types";
+import { formatRelStamp } from "./relAxis";
+import { MINUTES_PER_DAY } from "./timeMath";
+import { GROUP_MAX_ABS_MIN, GROUP_SPAN_DAYS } from "./groupSpan";
+
+/** Line lengths only; Dots (`duration_min = 0`) add nothing. Gaps don't count. */
+export function trackedMinutes(members: GroupTemplateMember[]): number {
+  let sum = 0;
+  for (const m of members) sum += Math.max(0, m.duration_min);
+  return sum;
+}
+
+/** Implicit span end: last live member `offset + duration` (5-min exact as stored). */
+export function latestMinutes(members: GroupTemplateMember[]): number {
+  let max = 0;
+  for (const m of members) {
+    max = Math.max(max, m.offset_min + m.duration_min);
+  }
+  return max;
+}
+
+export function startDayNumber(offsetMin: number): number {
+  const idx = Math.floor(Math.max(0, offsetMin) / MINUTES_PER_DAY);
+  return Math.min(GROUP_SPAN_DAYS, Math.max(1, idx + 1));
+}
+
+function inDayStamp(absMin: number): string {
+  const rem =
+    ((Math.round(absMin) % MINUTES_PER_DAY) + MINUTES_PER_DAY) %
+    MINUTES_PER_DAY;
+  return formatRelStamp(rem);
+}
+
+function dayNumberAt(absMin: number): number {
+  const abs = Math.max(0, Math.round(absMin));
+  if (abs >= GROUP_MAX_ABS_MIN) return GROUP_SPAN_DAYS;
+  return Math.floor(abs / MINUTES_PER_DAY) + 1;
+}
+
+/** Same-day: `6h – 12h`. Cross-day: `Day 1 6h – Day 2 6h`. Dot: in-day stamp. */
+export function formatMemberRange(m: GroupTemplateMember): string {
+  const start = Math.max(0, m.offset_min);
+  if (m.duration_min < 0.01) return inDayStamp(start);
+  const end = Math.max(start, start + m.duration_min);
+  const sd = startDayNumber(start);
+  const ed = dayNumberAt(end);
+  const startStamp = inDayStamp(start);
+  const endStamp =
+    end >= GROUP_MAX_ABS_MIN ? formatRelStamp(MINUTES_PER_DAY) : inDayStamp(end);
+  if (sd === ed) return `${startStamp} – ${endStamp}`;
+  return `Day ${sd} ${startStamp} – Day ${ed} ${endStamp}`;
+}
+
+export interface GroupActivityBlock {
+  day: number;
+  members: GroupTemplateMember[];
+}
+
+/** Members by start day; empty days omitted. Order = offset. */
+export function activityBlocks(
+  members: GroupTemplateMember[],
+): GroupActivityBlock[] {
+  const sorted = [...members].sort((a, b) => {
+    if (a.offset_min !== b.offset_min) return a.offset_min - b.offset_min;
+    return a.id - b.id;
+  });
+  const blocks: GroupActivityBlock[] = [];
+  for (const m of sorted) {
+    const day = startDayNumber(m.offset_min);
+    const last = blocks[blocks.length - 1];
+    if (last && last.day === day) last.members.push(m);
+    else blocks.push({ day, members: [m] });
+  }
+  return blocks;
+}

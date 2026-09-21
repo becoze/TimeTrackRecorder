@@ -33,12 +33,32 @@ export interface ExportTemplate {
   deleted_at: string | null;
 }
 
+export interface ExportGroupMember {
+  uuid: string;
+  colour: string;
+  topic: string;
+  note: string | null;
+  category_uuids: string[];
+  offset_min: number;
+  duration_min: number;
+}
+
+export interface ExportGroup {
+  uuid: string;
+  name: string;
+  members: ExportGroupMember[];
+  updated_at: string;
+  deleted_at: string | null;
+}
+
 export interface ExportBundle {
   format_version: number;
   exported_at: string;
   activities: ExportActivity[];
   categories: ExportCategory[];
   templates: ExportTemplate[];
+  /** Optional on disk; parser fills `[]` when missing. */
+  group_templates: ExportGroup[];
 }
 
 export type ImportMode = "merge" | "replace";
@@ -53,4 +73,7 @@ export interface ImportStats {
   templatesInserted: number;
   templatesUpdated: number;
   templatesSkipped: number;
+  groupsInserted: number;
+  groupsUpdated: number;
+  groupsSkipped: number;
 }

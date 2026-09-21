@@ -14,6 +14,7 @@ export interface ExportResult {
   activityCount: number;
   categoryCount: number;
   templateCount: number;
+  groupCount: number;
 }
 
 export interface ImportResult {
@@ -38,6 +39,7 @@ export async function exportToFile(): Promise<ExportResult | null> {
     activityCount: bundle.activities.length,
     categoryCount: bundle.categories.length,
     templateCount: bundle.templates.length,
+    groupCount: bundle.group_templates.length,
   };
 }
 

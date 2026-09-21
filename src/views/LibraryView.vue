@@ -16,6 +16,9 @@ import { RouterLink, RouterView } from "vue-router";
       <RouterLink to="/library/templates" active-class="active">
         Templates
       </RouterLink>
+      <RouterLink to="/library/groups" active-class="active">
+        Groups
+      </RouterLink>
     </nav>
     <RouterView />
   </section>

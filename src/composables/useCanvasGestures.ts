@@ -49,6 +49,8 @@ export type GestureHost = {
   onInvalidate: () => void;
   onSelect: (id: number) => void;
   onEmptyDown: () => void;
+  /** Sandbox spacer above 0h: no draw / precision. */
+  rejectCreateAt?: (contentY: number) => boolean;
   onCreated: (id: number, fromSpineX: number) => void;
   onCommitManip: (manip: ManipState) => Promise<void>;
   /** Return true if Home handled (Doing play). */
@@ -367,6 +369,11 @@ export function useCanvasGestures(host: GestureHost) {
 
     host.onEmptyDown();
     hoverHit.value = null;
+
+    if (host.rejectCreateAt?.(pt.y)) {
+      host.onInvalidate();
+      return;
+    }
 
     if (isPrecision) {
       if (

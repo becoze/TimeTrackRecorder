@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, watch } from "vue";
 import { useRoute } from "vue-router";
 import { getDbPath } from "../lib/db/client";
 import { useTimelineViewport } from "../composables/useTimelineViewport";
+import { useGroupSandboxCamera } from "../composables/useGroupSandboxCamera";
 import { useReduceMotion } from "../composables/useReduceMotion";
 import {
   pageTransition,
@@ -13,7 +14,9 @@ const route = useRoute();
 const dbPath = computed(() => getDbPath() ?? "not connected");
 /** Home hosts Timeline|Review split; zoom + date nav apply there. */
 const isHome = computed(() => route.name === "home");
+const isSandbox = computed(() => route.name === "library-group-sandbox");
 const dateNavEnabled = computed(() => isHome.value);
+const fillMain = computed(() => isHome.value || isSandbox.value);
 
 const pageCssVars = pageTransitionCssVars();
 
@@ -50,33 +53,51 @@ watch(
 
 const {
   focusedDate,
-  zoomPercent,
-  dayPickActive,
-  nudgeZoom,
-  setZoom,
+  zoomPercent: homeZoom,
+  dayPickActive: homeDayPick,
+  nudgeZoom: homeNudgeZoom,
+  setZoom: homeSetZoom,
   jumpToNow,
 } = useTimelineViewport();
 
+const {
+  zoomPercent: sandboxZoom,
+  dayPickActive: sandboxDayPick,
+  nudgeZoom: sandboxNudgeZoom,
+  setZoom: sandboxSetZoom,
+} = useGroupSandboxCamera();
+
 const zoomControlsEnabled = computed(
-  () => isHome.value && !dayPickActive.value,
+  () =>
+    (isHome.value && !homeDayPick.value) ||
+    (isSandbox.value && !sandboxDayPick.value),
 );
 const showZoomPercent = computed(
-  () => isHome.value && !dayPickActive.value,
+  () =>
+    (isHome.value && !homeDayPick.value) ||
+    (isSandbox.value && !sandboxDayPick.value),
 );
+const displayedZoom = computed(() =>
+  isSandbox.value ? sandboxZoom.value : homeZoom.value,
+);
+const dateLabel = computed(() => (isSandbox.value ? "—" : focusedDate.value));
 
 function onZoomOut() {
   if (!zoomControlsEnabled.value) return;
-  nudgeZoom(-1);
+  if (isSandbox.value) sandboxNudgeZoom(-1);
+  else homeNudgeZoom(-1);
 }
 
 function onZoomIn() {
   if (!zoomControlsEnabled.value) return;
-  nudgeZoom(1);
+  if (isSandbox.value) sandboxNudgeZoom(1);
+  else homeNudgeZoom(1);
 }
 
 function onZoomReset() {
   if (!zoomControlsEnabled.value) return;
-  setZoom(100);
+  if (isSandbox.value) sandboxSetZoom(100);
+  else homeSetZoom(100);
 }
 </script>
 
@@ -104,7 +125,7 @@ function onZoomReset() {
           :class="{ muted: !dateNavEnabled }"
           :title="dateNavEnabled ? 'Focused date (use day rail Cal for month grid)' : undefined"
         >
-          {{ focusedDate }}
+          {{ dateLabel }}
         </span>
         <button
           type="button"
@@ -135,7 +156,7 @@ function onZoomReset() {
           :disabled="!zoomControlsEnabled"
           @click="onZoomReset"
         >
-          {{ Math.round(zoomPercent) }}%
+          {{ Math.round(displayedZoom) }}%
         </button>
         <span
           v-else
@@ -156,7 +177,7 @@ function onZoomReset() {
 
     <main
       class="main"
-      :class="{ 'main--home': isHome }"
+      :class="{ 'main--home': fillMain }"
       :style="pageCssVars"
     >
       <RouterView v-slot="{ Component, route: viewRoute }">

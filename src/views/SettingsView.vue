@@ -8,6 +8,9 @@ import {
 import { useReduceMotion } from "../composables/useReduceMotion";
 import { useRightClickExit } from "../composables/useRightClickExit";
 import { useActivities } from "../composables/useActivities";
+import { useCategories } from "../composables/useCategories";
+import { useTemplates } from "../composables/useTemplates";
+import { useGroupTemplates } from "../composables/useGroupTemplates";
 import { exportToFile, importFromFile } from "../lib/sync/fileDialogs";
 import type { ImportMode } from "../lib/sync/types";
 
@@ -24,6 +27,9 @@ const {
   setRightClickExit,
 } = useRightClickExit();
 const { refresh, select } = useActivities();
+const { refresh: refreshCategories } = useCategories();
+const { refresh: refreshTemplates } = useTemplates();
+const { refresh: refreshGroups } = useGroupTemplates();
 
 const busy = ref(false);
 const status = ref<string | null>(null);
@@ -57,7 +63,12 @@ function setStatus(message: string, kind: "ok" | "err") {
 
 async function reloadAfterImport() {
   await select(null);
-  await refresh();
+  await Promise.all([
+    refresh(),
+    refreshCategories(),
+    refreshTemplates(),
+    refreshGroups(),
+  ]);
 }
 
 async function onExport() {
@@ -71,7 +82,7 @@ async function onExport() {
       return;
     }
     setStatus(
-      `Exported ${result.activityCount} activities to ${result.path}`,
+      `Exported ${result.activityCount} activities, ${result.groupCount} groups to ${result.path}`,
       "ok",
     );
   } catch (e) {
@@ -95,7 +106,7 @@ async function runImport(mode: ImportMode) {
     const { stats } = result;
     const label = mode === "replace" ? "Replace" : "Merge";
     setStatus(
-      `${label} import done — activities +${stats.activitiesInserted}/~${stats.activitiesUpdated}/skip ${stats.activitiesSkipped}`,
+      `${label} import done — activities +${stats.activitiesInserted}/~${stats.activitiesUpdated}/skip ${stats.activitiesSkipped}; groups +${stats.groupsInserted}/~${stats.groupsUpdated}/skip ${stats.groupsSkipped}`,
       "ok",
     );
   } catch (e) {
@@ -243,14 +254,15 @@ function confirmReplaceImport() {
       <ul class="hints">
         <li>
           If you edited on both devices since last export, the newer change per
-          entry wins.
+          entry wins. Groups take the newer whole snapshot.
         </li>
         <li>
           Export before importing if you want a backup of this device.
         </li>
         <li>
           <strong>Replace</strong> wipes local activities / categories /
-          templates, then loads the file. Settings (e.g. create method) are kept.
+          templates / groups, then loads the file. Settings (e.g. create method)
+          are kept.
         </li>
       </ul>
 

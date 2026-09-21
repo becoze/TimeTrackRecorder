@@ -50,3 +50,30 @@ export interface AppSetting {
   key: string;
   value: string;
 }
+
+/** T07 group template (Library). Name only on the group row. */
+export interface GroupTemplate {
+  id: number;
+  uuid: string;
+  name: string;
+  sort_order: number | null;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+/** Snapshot member. `duration_min === 0` is a Dot. Lanes are packed, not stored. */
+export interface GroupTemplateMember {
+  id: number;
+  uuid: string;
+  group_id: number;
+  topic: string;
+  colour: string;
+  note: string | null;
+  offset_min: number;
+  duration_min: number;
+  sort_order: number | null;
+  updated_at: string;
+  deleted_at: string | null;
+  /** Pick order. Hydrated from group_template_member_categories. */
+  category_ids: number[];
+}

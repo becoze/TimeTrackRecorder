@@ -4,6 +4,7 @@ import NowCluster from "./NowCluster.vue";
 import { useActivities } from "../../composables/useActivities";
 import { useCreateMethod } from "../../composables/useCreateMethod";
 import { useCanvasGestures } from "../../composables/useCanvasGestures";
+import { useCanvasMotion, type YSettleState } from "../../composables/useCanvasMotion";
 import { useNowCluster } from "../../composables/useNowCluster";
 import { useTimelineViewport } from "../../composables/useTimelineViewport";
 import {
@@ -12,12 +13,12 @@ import {
   DIAMOND_R,
   DOT_RADIUS,
   LANE0_GUTTER,
-  LANE_COL_W,
-  LANE_GAP,
   LINE_STROKE_W,
   RING_STROKE_W,
   ROUND_CORNER_FRAC,
   SPINE_X,
+  applyOverlapLaneSwap,
+  applySoftJoinSnap,
   clampGhostSpineX,
   drawRoundedRect,
   hitTestSpans,
@@ -27,8 +28,10 @@ import {
   paintHandles,
   paintJunctionBridge,
   paintJunctionNode,
+  resolveLaneSnap,
   saveLanePrefs,
   snapAbsMinutes,
+  softJoinContextFromManip,
   syncLanePrefsById,
   type HitResult,
   type HitSpan,
@@ -36,15 +39,11 @@ import {
 } from "../../lib/timeline/canvasKit";
 import { paintNowLine } from "../../lib/timeline/nowCluster";
 import {
-  findJoinSnapTarget,
-  JOIN_SCALE_ACTIVE,
   JUNCTION_EPS,
   JOIN_TOLERANCE_MINUTES,
   junctionOmitFlags,
   layoutJunctions,
   type JunctionNode,
-  type SoftJoinContext,
-  type SoftJoinMoving,
 } from "../../lib/timeline/junctionLayout";
 import { maxLabelWidth, type LabelObstacle } from "../../lib/timeline/labelLayout";
 import {
@@ -66,20 +65,8 @@ import {
   pruneDoingCharge,
   type DoingMetrics,
 } from "../../lib/timeline/doingPaint";
-import {
-  assignLanes,
-  candidateLanesForSnap,
-  laneIndexFromContentX,
-  nearestLane,
-  spansOverlap,
-} from "../../lib/timeline/laneLayout";
-import {
-  prefersReducedMotion,
-  SPRING_DIRECT,
-  SPRING_JOIN,
-  SPRING_LANE,
-  SpringValue,
-} from "../../lib/timeline/spring";
+import { assignLanes } from "../../lib/timeline/laneLayout";
+import { prefersReducedMotion } from "../../lib/timeline/spring";
 import {
   railLoadIn,
   railSlotLoadIn,
@@ -122,18 +109,6 @@ interface DayEntry {
   /** Live span in absolute minutes (chronological). */
   startAbs: number;
   endAbs: number;
-}
-
-/** Post-release Y settle: paint continuous → snapped before/while DB commit. */
-interface YSettleState {
-  id: number;
-  /** Springs carry absolute minutes (may cross midnight). */
-  startSpring: SpringValue;
-  endSpring: SpringValue;
-  commitStartAbs: number;
-  commitEndAbs: number;
-  originStartAbs: number;
-  originEndAbs: number;
 }
 
 type HomeHit = HitResult | { id: number; zone: "play" };
@@ -195,10 +170,6 @@ let resizeObserver: ResizeObserver | null = null;
 type EndArm = { kind: "play" | "pause"; id: number };
 let endArm: EndArm | null = null;
 const playHit = { x: 0, y: 0, r: 12, id: 0, live: false };
-/** Per-AO spine X springs for lane push-away. */
-const laneSpineSprings = new Map<number, SpringValue>();
-/** Per junction-node key → scale spring (1 = normal, JOIN_SCALE_ACTIVE while joining). */
-const joinScaleSprings = new Map<string, SpringValue>();
 /** uuid → preferred column (survives reload; not forced by start-time queue). */
 const LANE_PREF_STORAGE_KEY = "ttr.v21.lanePrefs";
 const lanePrefsByUuid = new Map<string, number>();
@@ -267,15 +238,11 @@ const {
   },
   onCommitManip: (m) => commitManip(m),
   onBeginManip: (id) => {
-    if (ySettle && ySettle.id !== id) {
-      const abandoned = ySettle;
-      ySettle = null;
-      void persistYSettle(abandoned);
-    }
+    motion.abandonYSettleIfOther(id);
   },
-  onManipPreview: () => ensureMotionLoop(),
+  onManipPreview: () => motion.ensureMotionLoop(),
   onCancel: () => {
-    ySettle = null;
+    motion.clearYSettle();
   },
   onSpecialHit: (id, zone) => {
     if (zone !== "play") return false;
@@ -320,6 +287,13 @@ const {
   },
 });
 
+const motion = useCanvasMotion({
+  onInvalidate: () => invalidate(),
+  persistYSettle: (settled) => persistYSettle(settled),
+  getManipId: () => manip.value?.id ?? null,
+  getManipPreviewSpineX: () => manip.value?.previewSpineX ?? null,
+});
+
 function loadLanePrefsFromStorage() {
   lanePrefsByUuid.clear();
   for (const [uuid, lane] of loadLanePrefs(LANE_PREF_STORAGE_KEY)) {
@@ -356,15 +330,6 @@ function swapLanePrefsForOverlap(
   previousLane: number,
   entries: DayEntry[],
 ) {
-  const dragged = entries.find((en) => en.ao.id === draggedId);
-  if (!dragged) {
-    setLanePrefForAo(draggedId, newLane);
-    return;
-  }
-  const dStart = dragged.seg.startMinutes;
-  const dEnd = dragged.seg.endMinutes;
-
-  // Snapshot current packing before applying the new preference.
   const snapshot = assignLanes(
     dayLaneSpanInputs(entries).map((input) =>
       input.id === draggedId
@@ -372,92 +337,21 @@ function swapLanePrefsForOverlap(
         : input,
     ),
   );
-  const laneOf = new Map(snapshot.map((l) => [l.id, l.lane]));
-
-  for (const en of entries) {
-    if (en.ao.id === draggedId) continue;
-    if (
-      !spansOverlap(dStart, dEnd, en.seg.startMinutes, en.seg.endMinutes)
-    ) {
-      continue;
-    }
-    const theirPref = lanePrefsById.get(en.ao.id);
-    const theirLane = laneOf.get(en.ao.id);
-    if (theirPref === newLane || theirLane === newLane) {
-      setLanePrefForAo(en.ao.id, previousLane);
-    }
-  }
-  setLanePrefForAo(draggedId, newLane);
-}
-
-let ySettle: YSettleState | null = null;
-let motionRaf = 0;
-let lastMotionTs = 0;
-
-function ensureLaneSpring(aoId: number, initialX: number): SpringValue {
-  let s = laneSpineSprings.get(aoId);
-  if (!s) {
-    s = new SpringValue(initialX, SPRING_LANE);
-    laneSpineSprings.set(aoId, s);
-  }
-  return s;
-}
-
-function stopMotionLoop() {
-  if (motionRaf) {
-    cancelAnimationFrame(motionRaf);
-    motionRaf = 0;
-  }
-  lastMotionTs = 0;
-}
-
-function anyMotionActive(): boolean {
-  if (ySettle) return true;
-  for (const s of laneSpineSprings.values()) {
-    if (!s.atRest) return true;
-  }
-  for (const s of joinScaleSprings.values()) {
-    if (!s.atRest) return true;
-  }
-  return false;
-}
-
-function tickMotion(now: number) {
-  const dt = lastMotionTs ? (now - lastMotionTs) / 1000 : 1 / 60;
-  lastMotionTs = now;
-  let moving = false;
-
-  if (ySettle) {
-    const a = ySettle.startSpring.step(dt);
-    const b = ySettle.endSpring.step(dt);
-    if (a || b) moving = true;
-    else {
-      const settled = ySettle;
-      ySettle = null;
-      void persistYSettle(settled);
-    }
-  }
-
-  for (const s of laneSpineSprings.values()) {
-    if (s.step(dt)) moving = true;
-  }
-  for (const s of joinScaleSprings.values()) {
-    if (s.step(dt)) moving = true;
-  }
-
-  invalidate();
-  if (moving || anyMotionActive()) {
-    motionRaf = requestAnimationFrame(tickMotion);
-  } else {
-    motionRaf = 0;
-    lastMotionTs = 0;
-  }
-}
-
-function ensureMotionLoop() {
-  if (motionRaf) return;
-  lastMotionTs = 0;
-  motionRaf = requestAnimationFrame(tickMotion);
+  const packedLaneOf = new Map<number, number>();
+  for (const l of snapshot) packedLaneOf.set(Number(l.id), l.lane);
+  applyOverlapLaneSwap({
+    draggedId,
+    newLane,
+    previousLane,
+    spans: entries.map((en) => ({
+      id: en.ao.id,
+      start: en.seg.startMinutes,
+      end: en.seg.endMinutes,
+    })),
+    prefOf: (id) => lanePrefsById.get(id),
+    packedLaneOf,
+    setPref: setLanePrefForAo,
+  });
 }
 
 /** Persist an absolute span as UTC start_at/end_at (create clamp <24h). */
@@ -497,92 +391,17 @@ async function persistYSettle(settled: YSettleState) {
  * per-day lanes can never fight over the same spring target.
  */
 function spineXForAo(aoId: number, lane: number, animated = true): number {
-  if (manip.value?.id === aoId && manip.value.previewSpineX != null) {
-    return manip.value.previewSpineX;
-  }
-  const target = laneSpineX(lane);
-  if (!animated) return target;
-  const spring = ensureLaneSpring(aoId, target);
-  if (prefersReducedMotion() || manip.value?.id === aoId) {
-    spring.jump(target);
-    return target;
-  }
-  spring.setTarget(target);
-  if (!spring.atRest) ensureMotionLoop();
-  return spring.value;
+  return motion.spineXForId(aoId, lane, animated);
 }
 
 function softJoinContextForManip(
   m: ManipState | null = manip.value,
-): SoftJoinContext | null {
-  if (!m || !m.moved) return null;
-  let moving: SoftJoinMoving = "both";
-  if (m.mode === "resize-start") moving = "start";
-  else if (m.mode === "resize-end") moving = "end";
-  else if (m.mode === "dot") moving = "both";
-  else moving = "both";
-  return { aoId: m.id, moving };
-}
-
-function joinNodeKey(node: JunctionNode): string {
-  // Stable across soft-join minute drift so scale can settle 2→1 after release.
-  return `${node.lane}:${[...node.localIds].sort((a, b) => a - b).join("-")}`;
-}
-
-const joinScaleWasActive = new Map<string, boolean>();
-
-/** Scale for joining indicator: 2 while soft-joining, springs back to 1 after. */
-function joinScaleForNode(node: JunctionNode): number {
-  const key = joinNodeKey(node);
-  let spring = joinScaleSprings.get(key);
-  if (!spring) {
-    spring = new SpringValue(1, SPRING_JOIN);
-    joinScaleSprings.set(key, spring);
-  }
-  const target = node.joiningActive ? JOIN_SCALE_ACTIVE : 1;
-  const wasActive = joinScaleWasActive.get(key) === true;
-  joinScaleWasActive.set(key, node.joiningActive);
-
-  if (prefersReducedMotion()) {
-    spring.jump(target);
-    return target;
-  }
-
-  // Re-enter join: replay enlarge bounce every time (not only the first).
-  if (node.joiningActive && !wasActive) {
-    spring.jump(1);
-    spring.setTarget(JOIN_SCALE_ACTIVE);
-    ensureMotionLoop();
-    return spring.value;
-  }
-
-  spring.setTarget(target);
-  if (!spring.atRest) ensureMotionLoop();
-  return spring.value;
-}
-
-/**
- * After create / far-right place: damped spring from ghost (or drop) spine X
- * to the packed leftmost-free column — even when that column is lane 0.
- */
-function beginSettleToLane(
-  aoId: number,
-  fromSpineX: number,
-  toLane: number,
 ) {
-  const toSpineX = laneSpineX(toLane);
-  if (Math.abs(toSpineX - fromSpineX) < 2) {
-    ensureLaneSpring(aoId, toSpineX).jump(toSpineX);
-    return;
-  }
-  if (prefersReducedMotion()) {
-    ensureLaneSpring(aoId, toSpineX).jump(toSpineX);
-    return;
-  }
-  const spring = ensureLaneSpring(aoId, fromSpineX);
-  spring.jump(fromSpineX);
-  spring.setTarget(toSpineX);
-  ensureMotionLoop();
+  return softJoinContextFromManip(m);
+}
+
+function joinScaleForNode(node: JunctionNode): number {
+  return motion.joinScaleForNode(node);
 }
 
 function beginSettleAfterCreate(
@@ -593,7 +412,7 @@ function beginSettleAfterCreate(
   const lanes = assignLanes(dayLaneSpanInputs(dayEntries(date)));
   const layout = lanes.find((l) => l.id === createdId);
   if (!layout) return;
-  beginSettleToLane(createdId, fromSpineX, layout.lane);
+  motion.beginSettleToLane(createdId, fromSpineX, layout.lane);
 }
 
 function invalidate() {
@@ -842,9 +661,10 @@ function liveSpanAbs(ao: ActivityObject): {
   if (manip.value && manip.value.id === ao.id) {
     startAbs = manip.value.previewStartAbs;
     endAbs = manip.value.previewEndAbs;
-  } else if (ySettle && ySettle.id === ao.id) {
-    startAbs = ySettle.startSpring.value;
-    endAbs = ySettle.endSpring.value;
+  } else if (motion.getYSettle()?.id === ao.id) {
+    const settled = motion.getYSettle()!;
+    startAbs = settled.startSpring.value;
+    endAbs = settled.endSpring.value;
   } else {
     const stored = storedSpanAbs(ao);
     startAbs = stored.startAbs;
@@ -1734,7 +1554,6 @@ async function commitManip(m: ManipState) {
     Math.min(previewStartAbs, previewEndAbs),
   ).date;
 
-  // Column snap: stepless drag → nearest fitting column (leftmost if no left overlap).
   if (
     laneMoved &&
     previewSpineX != null &&
@@ -1750,15 +1569,8 @@ async function commitManip(m: ManipState) {
       end: en.seg.endMinutes,
       lane: othersPack.find((l) => l.id === en.ao.id)?.lane ?? 0,
     }));
-    const hint = laneIndexFromContentX(
+    const snapLane = resolveLaneSnap(
       previewSpineX,
-      AXIS_WIDTH,
-      BLOCK_INSET,
-      LANE_COL_W,
-      LANE_GAP,
-      LANE0_GUTTER,
-    );
-    const candidates = candidateLanesForSnap(
       {
         id,
         start: dragged?.seg.startMinutes ?? 0,
@@ -1766,65 +1578,35 @@ async function commitManip(m: ManipState) {
       },
       others,
     );
-    const snapLane = nearestLane(candidates, hint);
     swapLanePrefsForOverlap(id, snapLane, originLane, entries);
-    // Damped slide from drop X → leftmost-free / snapped column.
-    beginSettleToLane(id, previewSpineX, snapLane);
+    motion.beginSettleToLane(id, previewSpineX, snapLane);
   }
 
-  // Soft-join snap: pull moving endpoint onto partner within hit-box.
-  let rawStartAbs = previewStartAbs;
-  let rawEndAbs = previewEndAbs;
-  const soft = softJoinContextForManip(m);
-  if (soft) {
-    // Join on the day of the moving endpoint; spans stay full (unclipped)
-    // relative to that midnight so no fake endpoint appears at 00:00 / 24:00.
-    const joinDate = fromAbsoluteMinutes(
-      org,
-      mode === "resize-end" ? previewEndAbs : previewStartAbs,
-    ).date;
-    const joinDayStartAbs = absoluteMinutes(org, joinDate, 0);
-    const entries = dayEntries(joinDate);
-    const lanes = assignLanes(dayLaneSpanInputs(entries));
-    const spans = entries.map((en) => {
-      const full = spanMinutesFromDayStart(en, joinDayStartAbs);
-      return {
-        id: en.ao.id,
-        start: full.start,
-        end: full.end,
-        colour: en.ao.colour || "#888",
-        lane: lanes.find((l) => l.id === en.ao.id)?.lane ?? 0,
-      };
-    });
-    const snap = findJoinSnapTarget(spans, soft);
-    if (snap) {
-      const snapAbs = joinDayStartAbs + snap.snapTo;
-      if (snap.applyTo === "start") {
-        rawStartAbs = snapAbs;
-        if (mode === "dot") rawEndAbs = snapAbs;
-        else if (rawStartAbs > rawEndAbs) rawEndAbs = rawStartAbs;
-      } else {
-        rawEndAbs = snapAbs;
-        if (mode === "dot") rawStartAbs = snapAbs;
-        else if (rawEndAbs < rawStartAbs) rawStartAbs = rawEndAbs;
-      }
-    }
-  }
+  const joinDate = fromAbsoluteMinutes(
+    org,
+    mode === "resize-end" ? previewEndAbs : previewStartAbs,
+  ).date;
+  const joinDayStartAbs = absoluteMinutes(org, joinDate, 0);
+  const joinEntries = dayEntries(joinDate);
+  const joinLanes = assignLanes(dayLaneSpanInputs(joinEntries));
+  const joinSpans = joinEntries.map((en) => {
+    const full = spanMinutesFromDayStart(en, joinDayStartAbs);
+    return {
+      id: en.ao.id,
+      start: full.start,
+      end: full.end,
+      colour: en.ao.colour || "#888",
+      lane: joinLanes.find((l) => l.id === en.ao.id)?.lane ?? 0,
+    };
+  });
+  const { startAbs, endAbs } = applySoftJoinSnap(
+    m,
+    joinDayStartAbs,
+    joinSpans,
+  );
 
   manip.value = null;
-
-  // No start/end swap: encodeChronologicalSpan keeps A′ overnight encoding.
-  const startAbs = Math.min(
-    snapAbsMinutes(rawStartAbs),
-    snapAbsMinutes(rawEndAbs),
-  );
-  const endAbs = Math.max(
-    snapAbsMinutes(rawStartAbs),
-    snapAbsMinutes(rawEndAbs),
-  );
-
-  // Keep join scale springs settling 2→1 after release (joiningActive clears).
-  ensureMotionLoop();
+  motion.ensureMotionLoop();
 
   const alreadySnapped =
     Math.abs(previewStartAbs - startAbs) < 0.05 &&
@@ -1840,18 +1622,15 @@ async function commitManip(m: ManipState) {
     return;
   }
 
-  ySettle = {
+  motion.beginYSettle({
     id,
-    startSpring: new SpringValue(previewStartAbs, SPRING_DIRECT),
-    endSpring: new SpringValue(previewEndAbs, SPRING_DIRECT),
+    previewStartAbs,
+    previewEndAbs,
     commitStartAbs: startAbs,
     commitEndAbs: endAbs,
     originStartAbs,
     originEndAbs,
-  };
-  ySettle.startSpring.setTarget(startAbs);
-  ySettle.endSpring.setTarget(endAbs);
-  ensureMotionLoop();
+  });
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -1947,11 +1726,7 @@ onUnmounted(() => {
   registerCreateAbort(null);
   cancelAnimationFrame(rafId);
   stopEdgeScroll();
-  stopMotionLoop();
-  ySettle = null;
-  laneSpineSprings.clear();
-  joinScaleSprings.clear();
-  joinScaleWasActive.clear();
+  motion.clearSprings();
   stopNowTicks();
   const el = scrollEl.value;
   if (el) {

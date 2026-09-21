@@ -2,9 +2,12 @@ import type {
   ExportActivity,
   ExportBundle,
   ExportCategory,
+  ExportGroup,
+  ExportGroupMember,
   ExportTemplate,
 } from "./types";
 import { assertAoEndAt, assertAoStartAt } from "../timeline/doing";
+import { GROUP_MAX_ABS_MIN } from "../timeline/groupSpan";
 
 const SUPPORTED_VERSION = 2;
 
@@ -147,6 +150,142 @@ function parseTemplate(raw: unknown, index: number): ExportTemplate {
   };
 }
 
+const GROUP_KEYS = [
+  "uuid",
+  "name",
+  "members",
+  "updated_at",
+  "deleted_at",
+] as const;
+
+const GROUP_MEMBER_KEYS = [
+  "uuid",
+  "colour",
+  "topic",
+  "note",
+  "category_uuids",
+  "offset_min",
+  "duration_min",
+] as const;
+
+function asFiniteNumber(v: unknown, field: string): number {
+  if (typeof v !== "number" || !Number.isFinite(v)) {
+    throw new Error(`Invalid bundle: ${field} must be a number`);
+  }
+  return v;
+}
+
+function parseGroupMember(
+  raw: unknown,
+  groupIndex: number,
+  memberIndex: number,
+): ExportGroupMember {
+  const field = `group_templates[${groupIndex}].members[${memberIndex}]`;
+  if (!isRecord(raw)) {
+    throw new Error(`Invalid bundle: ${field} must be an object`);
+  }
+  for (const key of Object.keys(raw)) {
+    if (!(GROUP_MEMBER_KEYS as readonly string[]).includes(key)) {
+      throw new Error(`Invalid bundle: ${field} has unknown field ${key}`);
+    }
+  }
+  for (const key of GROUP_MEMBER_KEYS) {
+    if (!(key in raw)) {
+      throw new Error(`Invalid bundle: ${field}.${key} is required`);
+    }
+  }
+  const topic = asString(raw.topic, `${field}.topic`);
+  if (!topic.trim()) {
+    throw new Error(`Invalid bundle: ${field}.topic must be a non-empty string`);
+  }
+  const colour = asString(raw.colour, `${field}.colour`);
+  if (!colour.trim()) {
+    throw new Error(
+      `Invalid bundle: ${field}.colour must be a non-empty string`,
+    );
+  }
+  const offset_min = asFiniteNumber(raw.offset_min, `${field}.offset_min`);
+  const duration_min = asFiniteNumber(raw.duration_min, `${field}.duration_min`);
+  if (offset_min < 0 || duration_min < 0) {
+    throw new Error(
+      `Invalid bundle: ${field} offset_min and duration_min must be >= 0`,
+    );
+  }
+  if (offset_min + duration_min > GROUP_MAX_ABS_MIN) {
+    throw new Error(
+      `Invalid bundle: ${field} offset + duration is outside 0…168h`,
+    );
+  }
+  return {
+    uuid: asString(raw.uuid, `${field}.uuid`),
+    colour,
+    topic,
+    note: asStringOrNull(raw.note, `${field}.note`),
+    category_uuids: asStringArray(raw.category_uuids, `${field}.category_uuids`),
+    offset_min,
+    duration_min,
+  };
+}
+
+function parseGroup(raw: unknown, index: number): ExportGroup {
+  if (!isRecord(raw)) {
+    throw new Error(`Invalid bundle: group_templates[${index}] must be an object`);
+  }
+  for (const key of Object.keys(raw)) {
+    if (!(GROUP_KEYS as readonly string[]).includes(key)) {
+      throw new Error(
+        `Invalid bundle: group_templates[${index}] has unknown field ${key}`,
+      );
+    }
+  }
+  for (const key of GROUP_KEYS) {
+    if (!(key in raw)) {
+      throw new Error(
+        `Invalid bundle: group_templates[${index}].${key} is required`,
+      );
+    }
+  }
+  const name = asString(raw.name, `group_templates[${index}].name`);
+  if (!name.trim()) {
+    throw new Error(
+      `Invalid bundle: group_templates[${index}].name must be a non-empty string`,
+    );
+  }
+  if (!Array.isArray(raw.members)) {
+    throw new Error(
+      `Invalid bundle: group_templates[${index}].members must be an array`,
+    );
+  }
+  return {
+    uuid: asString(raw.uuid, `group_templates[${index}].uuid`),
+    name,
+    members: raw.members.map((m, i) => parseGroupMember(m, index, i)),
+    updated_at: asString(raw.updated_at, `group_templates[${index}].updated_at`),
+    deleted_at: asStringOrNull(
+      raw.deleted_at,
+      `group_templates[${index}].deleted_at`,
+    ),
+  };
+}
+
+function assertGroupCategories(
+  groups: ExportGroup[],
+  categories: ExportCategory[],
+): void {
+  const uuids = new Set(categories.map((c) => c.uuid));
+  groups.forEach((group, gi) => {
+    group.members.forEach((m, mi) => {
+      m.category_uuids.forEach((u, j) => {
+        if (!uuids.has(u)) {
+          throw new Error(
+            `Invalid bundle: group_templates[${gi}].members[${mi}].category_uuids[${j}] does not match any category`,
+          );
+        }
+      });
+    });
+  });
+}
+
 function assertTemplateCategories(
   templates: ExportTemplate[],
   categories: ExportCategory[],
@@ -189,10 +328,21 @@ export function parseExportBundle(jsonText: string): ExportBundle {
   if (!Array.isArray(parsed.templates)) {
     throw new Error("Invalid bundle: templates must be an array");
   }
+  if (
+    parsed.group_templates !== undefined &&
+    !Array.isArray(parsed.group_templates)
+  ) {
+    throw new Error("Invalid bundle: group_templates must be an array");
+  }
 
   const categories = parsed.categories.map(parseCategory);
   const templates = parsed.templates.map(parseTemplate);
+  const group_templates =
+    parsed.group_templates === undefined
+      ? []
+      : parsed.group_templates.map(parseGroup);
   assertTemplateCategories(templates, categories);
+  assertGroupCategories(group_templates, categories);
 
   return {
     format_version: SUPPORTED_VERSION,
@@ -200,6 +350,7 @@ export function parseExportBundle(jsonText: string): ExportBundle {
     activities: parsed.activities.map(parseActivity),
     categories,
     templates,
+    group_templates,
   };
 }
 

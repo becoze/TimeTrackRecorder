@@ -26,6 +26,12 @@ export { loadLanePrefs, saveLanePrefs, syncLanePrefsById } from "./lanePrefs";
 export { hitTestSpans } from "./hitTest";
 export { finishDrawSpan, manipModeFromZone } from "./finishSpan";
 export { applyManipPreview } from "./manipPreview";
+export {
+  applySoftJoinSnap,
+  softJoinContextFromManip,
+} from "./resolveManipCommit";
+export { applyOverlapLaneSwap, resolveLaneSnap } from "./laneSnap";
+export type { PackedSpan } from "./laneSnap";
 export type {
   Clock,
   DrawPreview,
