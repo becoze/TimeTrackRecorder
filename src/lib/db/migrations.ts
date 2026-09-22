@@ -205,6 +205,37 @@ async function ensureGroupTemplates(db: Database): Promise<void> {
   );
 }
 
+/** T08: locked Home copies of a group template. Additive. No wipe. */
+async function ensurePlanInstances(db: Database): Promise<void> {
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS plan_instances (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      uuid TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      origin_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT
+    )
+  `);
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS plan_instance_members (
+      instance_id INTEGER NOT NULL,
+      activity_id INTEGER NOT NULL,
+      sort_order INTEGER NOT NULL,
+      PRIMARY KEY (instance_id, activity_id),
+      FOREIGN KEY (instance_id) REFERENCES plan_instances(id),
+      FOREIGN KEY (activity_id) REFERENCES activity_objects(id)
+    )
+  `);
+  await db.execute(
+    `CREATE INDEX IF NOT EXISTS idx_plan_instances_uuid ON plan_instances(uuid)`,
+  );
+  await db.execute(
+    `CREATE INDEX IF NOT EXISTS idx_plan_instance_members_activity
+      ON plan_instance_members(activity_id)`,
+  );
+}
+
 async function templatesNeedT05Cutover(db: Database): Promise<boolean> {
   const tables = await db.select<TableRow[]>(
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'templates'",
@@ -258,6 +289,7 @@ export async function runMigrations(db: Database): Promise<void> {
   }
   await ensureTemplateCategories(db);
   await ensureGroupTemplates(db);
+  await ensurePlanInstances(db);
 
   await db.execute(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -278,6 +310,7 @@ export async function runMigrations(db: Database): Promise<void> {
     { version: 3, description: "templates_t05_drop_name" },
     { version: 4, description: "template_categories_join" },
     { version: 5, description: "group_templates_t07" },
+    { version: 6, description: "plan_instances_t08" },
   ];
 
   for (const migration of bookkeeping) {

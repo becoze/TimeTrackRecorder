@@ -6,6 +6,7 @@ import GroupDayRail from "../components/Timeline/GroupDayRail.vue";
 import GroupMemberPane from "../components/Editor/GroupMemberPane.vue";
 import GroupSummary from "../components/Editor/GroupSummary.vue";
 import GroupImportOverlay from "../components/Editor/GroupImportOverlay.vue";
+import PomodoroBuilderOverlay from "../components/Editor/PomodoroBuilderOverlay.vue";
 import { useGroupCreateMethod } from "../composables/useGroupCreateMethod";
 import { useGroupSandboxCamera } from "../composables/useGroupSandboxCamera";
 import { useTemplates } from "../composables/useTemplates";
@@ -30,6 +31,10 @@ import {
   createMemberFromBank,
 } from "../lib/db/groups";
 import {
+  buildPomodoroRows,
+  type PomodoroDraft,
+} from "../lib/timeline/planMath";
+import {
   GROUP_IMPORT_DURATION_MIN,
   importStampOffset,
 } from "../lib/timeline/groupImport";
@@ -47,6 +52,8 @@ const { dayPickActive, exitDayPick, jumpToAbs } = useGroupSandboxCamera();
 const { templates, load: loadTemplates } = useTemplates();
 const canvasRef = ref<{ abortIncompleteCreate: () => boolean } | null>(null);
 const importOpen = ref(false);
+const builderOpen = ref(false);
+const builderFail = ref<string | null>(null);
 const importEnabled = computed(() => templates.value.length > 0);
 const { effectiveReduce } = useReduceMotion();
 const infoTransitionName = computed(() =>
@@ -108,6 +115,14 @@ async function loadGroup() {
   group.value = row;
   nameDraft.value = row.name;
   await reloadMembers();
+  if (route.query.pomodoro === "1") {
+    builderOpen.value = true;
+    await router.replace({
+      name: "library-group-sandbox",
+      params: { id: String(row.id) },
+      query: {},
+    });
+  }
 }
 
 async function flushName() {
@@ -144,7 +159,13 @@ async function goBack() {
   await router.push({ name: "library-groups" });
 }
 
-onBeforeRouteLeave(async () => {
+onBeforeRouteLeave(async (to, from) => {
+  if (
+    to.name === from.name &&
+    String(to.params.id) === String(from.params.id)
+  ) {
+    return;
+  }
   await flushName();
   await pruneIfEmpty();
 });
@@ -200,6 +221,49 @@ function toggleImport() {
   if (!importEnabled.value) return;
   importOpen.value = !importOpen.value;
 }
+
+async function onPomodoroCreate(draft: PomodoroDraft) {
+  if (!group.value) return;
+  builderFail.value = null;
+  const rows = buildPomodoroRows(draft, appendAt.value);
+  try {
+    let firstId: number | null = null;
+    let firstOffset = 0;
+    for (const row of rows) {
+      const created = await createMemberFromBank(
+        group.value.id,
+        {
+          topic: row.topic,
+          colour: row.colour,
+          note: null,
+          category_ids: [],
+        },
+        { offset_min: row.offset_min, duration_min: row.duration_min },
+      );
+      if (firstId == null) {
+        firstId = created.id;
+        firstOffset = created.offset_min;
+      }
+    }
+    builderOpen.value = false;
+    await reloadMembers();
+    if (firstId != null) {
+      selectedId.value = firstId;
+      jumpToAbs(firstOffset);
+    }
+  } catch (e) {
+    builderFail.value = e instanceof Error ? e.message : String(e);
+    console.error("Pomodoro create failed", e);
+  }
+}
+
+const appendAt = computed(() => {
+  let end = 0;
+  for (const m of members.value) {
+    end = Math.max(end, m.offset_min + m.duration_min);
+  }
+  return end;
+});
 
 async function onImportPick(templateId: number) {
   importOpen.value = false;
@@ -317,6 +381,11 @@ onUnmounted(() => {
         </button>
       </div>
       <div class="import-wrap">
+        <button type="button" class="import-btn" @click="builderOpen = true">
+          Pomodoro Builder
+        </button>
+      </div>
+      <div class="import-wrap">
         <button
           type="button"
           class="import-btn"
@@ -387,6 +456,13 @@ onUnmounted(() => {
         </Transition>
       </div>
     </div>
+    <PomodoroBuilderOverlay
+      v-if="builderOpen"
+      :append-at="appendAt"
+      :fail="builderFail"
+      @close="builderOpen = false"
+      @create="onPomodoroCreate"
+    />
   </section>
   <p v-else-if="loadError" class="err">{{ loadError }}</p>
 </template>

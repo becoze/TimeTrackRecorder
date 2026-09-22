@@ -3,6 +3,12 @@ import { computed, onMounted, ref, watch } from "vue";
 import { useActivities } from "../composables/useActivities";
 import { useReduceMotion } from "../composables/useReduceMotion";
 import { useTimelineViewport } from "../composables/useTimelineViewport";
+import { listLiveGroups, listLiveMembers } from "../lib/db/groups";
+import { insertGroupOnHome } from "../lib/timeline/insertPlan";
+import { groupSpanMinutes } from "../lib/timeline/planMath";
+import { formatRelStamp } from "../lib/timeline/relAxis";
+import { utcIsoToLocalParts } from "../lib/timeline/aoInterval";
+import InsertPlanOverlay from "../components/Editor/InsertPlanOverlay.vue";
 import {
   buildDaySummary,
   formatDuration,
@@ -16,7 +22,7 @@ const REVIEW_ENTER_MS = 240;
 const REVIEW_LEAVE_MS = 160;
 
 const { activities, loading, refresh, select } = useActivities();
-const { focusedDate } = useTimelineViewport();
+const { focusedDate, jumpToDate } = useTimelineViewport();
 const { effectiveReduce } = useReduceMotion();
 
 onMounted(() => {
@@ -49,6 +55,47 @@ function summaryFor(date: string): DaySummary {
 function onActivityActivate(id: number) {
   void select(id);
 }
+
+const groups = ref<{ id: number; name: string; span: string }[]>([]);
+const insertOpen = ref(false);
+const inserting = ref(false);
+
+async function loadGroups() {
+  const rows = await listLiveGroups();
+  const next: { id: number; name: string; span: string }[] = [];
+  for (const g of rows) {
+    const members = await listLiveMembers(g.id);
+    if (members.length === 0) continue;
+    next.push({
+      id: g.id,
+      name: g.name,
+      span: formatRelStamp(groupSpanMinutes(members)),
+    });
+  }
+  groups.value = next;
+}
+
+async function onInsert(id: number) {
+  if (inserting.value) return;
+  inserting.value = true;
+  insertOpen.value = false;
+  try {
+    const activityId = await insertGroupOnHome(id);
+    await refresh();
+    const ao = activities.value.find((a) => a.id === activityId);
+    if (ao) {
+      const parts = utcIsoToLocalParts(ao.start_at);
+      jumpToDate(parts.date, parts.minutes);
+      await select(activityId);
+    }
+  } finally {
+    inserting.value = false;
+  }
+}
+
+onMounted(() => {
+  void loadGroups();
+});
 </script>
 
 <template>
@@ -56,7 +103,25 @@ function onActivityActivate(id: number) {
     <Transition :name="transitionName">
       <div :key="focusedDate" class="review-day">
         <header class="review-header">
-          <h1>Review</h1>
+          <div class="review-title">
+            <h1>Review</h1>
+            <div class="insert-wrap" data-insert-plan>
+              <button
+                type="button"
+                class="insert-btn"
+                :disabled="groups.length === 0 || inserting"
+                @click="insertOpen = !insertOpen"
+              >
+                Insert group / plan
+              </button>
+              <InsertPlanOverlay
+                v-if="insertOpen"
+                :rows="groups"
+                @pick="onInsert"
+                @close="insertOpen = false"
+              />
+            </div>
+          </div>
           <p class="subtitle">
             {{ formatWeekdayShort(focusedDate) }} · {{ focusedDate }}
           </p>
@@ -184,6 +249,34 @@ function onActivityActivate(id: number) {
 
 .review-header {
   margin-bottom: var(--space-4);
+}
+
+.review-title {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.insert-wrap {
+  position: relative;
+  flex: none;
+}
+
+.insert-btn {
+  font: inherit;
+  font-size: 13px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.insert-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .review h1 {

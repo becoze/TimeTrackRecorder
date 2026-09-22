@@ -113,3 +113,26 @@ CREATE INDEX IF NOT EXISTS idx_group_template_members_group
   ON group_template_members(group_id);
 CREATE INDEX IF NOT EXISTS idx_group_template_member_categories_category
   ON group_template_member_categories(category_id);
+
+-- T08 plan instance (Home copy of a group). origin_at is group t=0.
+CREATE TABLE IF NOT EXISTS plan_instances (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uuid TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  origin_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  deleted_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS plan_instance_members (
+  instance_id INTEGER NOT NULL,
+  activity_id INTEGER NOT NULL,
+  sort_order INTEGER NOT NULL,
+  PRIMARY KEY (instance_id, activity_id),
+  FOREIGN KEY (instance_id) REFERENCES plan_instances(id),
+  FOREIGN KEY (activity_id) REFERENCES activity_objects(id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_plan_instances_uuid ON plan_instances(uuid);
+CREATE INDEX IF NOT EXISTS idx_plan_instance_members_activity
+  ON plan_instance_members(activity_id);

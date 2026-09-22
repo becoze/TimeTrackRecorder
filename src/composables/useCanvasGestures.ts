@@ -57,8 +57,10 @@ export type GestureHost = {
   onSpecialHit?: (id: number, zone: string) => boolean;
   /** Click-without-drag on end/dot. Return true if Home handled. */
   onPendingEndClick?: (id: number, zone: KitHitZone) => Promise<boolean>;
-  /** Doing open end: do not start resize-end. */
+  /** Doing open end, or a locked plan member: do not start resize-end. */
   blockEndDrag?: (id: number) => boolean;
+  /** Locked plan member: do not start resize-start. */
+  blockStartDrag?: (id: number) => boolean;
   setHoverCursor: (zone: string | null) => void;
   /** After the session mutates scrollTop (edge auto-scroll). */
   onEdgeScroll?: () => void;
@@ -473,7 +475,10 @@ export function useCanvasGestures(host: GestureHost) {
         const dy = e.clientY - o.clientY;
         if (Math.hypot(dx, dy) > DOT_DRAG_PX) {
           if (o.hitId != null && o.hitZone) {
-            if (o.hitZone === "endpoint-end" && host.blockEndDrag?.(o.hitId)) {
+            if (
+              (o.hitZone === "endpoint-end" && host.blockEndDrag?.(o.hitId)) ||
+              (o.hitZone === "endpoint-start" && host.blockStartDrag?.(o.hitId))
+            ) {
               return;
             }
             beginManip(o.hitId, o.hitZone, o.absMinutes);

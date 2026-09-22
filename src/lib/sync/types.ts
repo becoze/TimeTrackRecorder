@@ -51,6 +51,17 @@ export interface ExportGroup {
   deleted_at: string | null;
 }
 
+export interface ExportPlanInstance {
+  uuid: string;
+  name: string;
+  /** Group t = 0, UTC ISO. */
+  origin_at: string;
+  /** Activity uuids in member-list order. */
+  member_uuids: string[];
+  updated_at: string;
+  deleted_at: string | null;
+}
+
 export interface ExportBundle {
   format_version: number;
   exported_at: string;
@@ -59,6 +70,8 @@ export interface ExportBundle {
   templates: ExportTemplate[];
   /** Optional on disk; parser fills `[]` when missing. */
   group_templates: ExportGroup[];
+  /** Optional on disk; parser fills `[]` when missing. */
+  plan_instances: ExportPlanInstance[];
 }
 
 export type ImportMode = "merge" | "replace";
@@ -76,4 +89,7 @@ export interface ImportStats {
   groupsInserted: number;
   groupsUpdated: number;
   groupsSkipped: number;
+  plansInserted: number;
+  plansUpdated: number;
+  plansSkipped: number;
 }

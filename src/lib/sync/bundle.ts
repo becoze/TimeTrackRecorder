@@ -4,9 +4,10 @@ import type {
   ExportCategory,
   ExportGroup,
   ExportGroupMember,
+  ExportPlanInstance,
   ExportTemplate,
 } from "./types";
-import { assertAoEndAt, assertAoStartAt } from "../timeline/doing";
+import { assertAoEndAt, assertAoStartAt, isUtcIsoInstant } from "../timeline/doing";
 import { GROUP_MAX_ABS_MIN } from "../timeline/groupSpan";
 
 const SUPPORTED_VERSION = 2;
@@ -302,6 +303,65 @@ function assertTemplateCategories(
   });
 }
 
+const PLAN_KEYS = [
+  "uuid",
+  "name",
+  "origin_at",
+  "member_uuids",
+  "updated_at",
+  "deleted_at",
+] as const;
+
+function parsePlanInstance(raw: unknown, index: number): ExportPlanInstance {
+  const field = `plan_instances[${index}]`;
+  if (!isRecord(raw)) {
+    throw new Error(`Invalid bundle: ${field} must be an object`);
+  }
+  for (const key of Object.keys(raw)) {
+    if (!(PLAN_KEYS as readonly string[]).includes(key)) {
+      throw new Error(`Invalid bundle: ${field} has unknown field ${key}`);
+    }
+  }
+  for (const key of PLAN_KEYS) {
+    if (!(key in raw)) {
+      throw new Error(`Invalid bundle: ${field}.${key} is required`);
+    }
+  }
+  const name = asString(raw.name, `${field}.name`);
+  if (!name.trim()) {
+    throw new Error(`Invalid bundle: ${field}.name must be a non-empty string`);
+  }
+  const origin_at = asString(raw.origin_at, `${field}.origin_at`);
+  if (!isUtcIsoInstant(origin_at)) {
+    throw new Error(`Invalid bundle: ${field}.origin_at must be a UTC instant`);
+  }
+  const member_uuids = asStringArray(raw.member_uuids, `${field}.member_uuids`);
+  return {
+    uuid: asString(raw.uuid, `${field}.uuid`),
+    name,
+    origin_at,
+    member_uuids,
+    updated_at: asString(raw.updated_at, `${field}.updated_at`),
+    deleted_at: asStringOrNull(raw.deleted_at, `${field}.deleted_at`),
+  };
+}
+
+function assertPlanMembers(
+  plans: ExportPlanInstance[],
+  activities: { uuid: string }[],
+): void {
+  const uuids = new Set(activities.map((a) => a.uuid));
+  plans.forEach((row, index) => {
+    row.member_uuids.forEach((u, j) => {
+      if (!uuids.has(u)) {
+        throw new Error(
+          `Invalid bundle: plan_instances[${index}].member_uuids[${j}] does not match any activity`,
+        );
+      }
+    });
+  });
+}
+
 /** Parse and validate a format_version 2 export bundle. */
 export function parseExportBundle(jsonText: string): ExportBundle {
   let parsed: unknown;
@@ -335,6 +395,13 @@ export function parseExportBundle(jsonText: string): ExportBundle {
     throw new Error("Invalid bundle: group_templates must be an array");
   }
 
+  if (
+    parsed.plan_instances !== undefined &&
+    !Array.isArray(parsed.plan_instances)
+  ) {
+    throw new Error("Invalid bundle: plan_instances must be an array");
+  }
+
   const categories = parsed.categories.map(parseCategory);
   const templates = parsed.templates.map(parseTemplate);
   const group_templates =
@@ -343,14 +410,21 @@ export function parseExportBundle(jsonText: string): ExportBundle {
       : parsed.group_templates.map(parseGroup);
   assertTemplateCategories(templates, categories);
   assertGroupCategories(group_templates, categories);
+  const activities = parsed.activities.map(parseActivity);
+  const plan_instances =
+    parsed.plan_instances === undefined
+      ? []
+      : parsed.plan_instances.map(parsePlanInstance);
+  assertPlanMembers(plan_instances, activities);
 
   return {
     format_version: SUPPORTED_VERSION,
     exported_at: asString(parsed.exported_at, "exported_at"),
-    activities: parsed.activities.map(parseActivity),
+    activities,
     categories,
     templates,
     group_templates,
+    plan_instances,
   };
 }
 

@@ -7,6 +7,7 @@ export interface CreateActivityInput {
   end_at: string;
   colour?: string;
   topic?: string;
+  note?: string | null;
 }
 
 const SELECT_COLS = `id, uuid, topic, category_id, colour, start_at, end_at,
@@ -102,13 +103,14 @@ export async function createActivity(
   const colour = input.colour ?? nextColour(await getLastColour());
   const start = input.start_at;
   const end = input.end_at;
+  const note = input.note ?? null;
 
   const result = await db.execute(
     `INSERT INTO activity_objects
       (uuid, topic, category_id, colour, start_at, end_at, note,
        parent_id, created_at, updated_at, deleted_at)
-     VALUES ($1, $2, NULL, $3, $4, $5, NULL, NULL, $6, $7, NULL)`,
-    [uuid, topic, colour, start, end, now, now],
+     VALUES ($1, $2, NULL, $3, $4, $5, $6, NULL, $7, $8, NULL)`,
+    [uuid, topic, colour, start, end, note, now, now],
   );
 
   const id = result.lastInsertId;

@@ -66,6 +66,10 @@ import {
   type DoingMetrics,
 } from "../../lib/timeline/doingPaint";
 import { assignLanes } from "../../lib/timeline/laneLayout";
+import {
+  listLivePlanLinks,
+  shiftPlanInstance,
+} from "../../lib/db/planInstances";
 import { prefersReducedMotion } from "../../lib/timeline/spring";
 import {
   railLoadIn,
@@ -84,6 +88,7 @@ import {
   minutesOfDay,
   parseLocalDate,
   showHalfHourTicks,
+  SNAP_MINUTES,
   todayLocal,
   yWithinDay,
 } from "../../lib/timeline/timeMath";
@@ -173,8 +178,15 @@ const playHit = { x: 0, y: 0, r: 12, id: 0, live: false };
 /** uuid → preferred column (survives reload; not forced by start-time queue). */
 const LANE_PREF_STORAGE_KEY = "ttr.v21.lanePrefs";
 const lanePrefsByUuid = new Map<string, number>();
-/** id → preferred column for live packing (synced from uuid map + manip). */
 const lanePrefsById = new Map<number, number>();
+const planByActivity = new Map<number, number>();
+
+async function refreshPlanLinks() {
+  const rows = await listLivePlanLinks();
+  planByActivity.clear();
+  for (const row of rows) planByActivity.set(row.activity_id, row.instance_id);
+}
+/** id → preferred column for live packing (synced from uuid map + manip). */
 
 const {
   preview,
@@ -275,9 +287,11 @@ const {
     return false;
   },
   blockEndDrag: (id) => {
+    if (planByActivity.has(id)) return true;
     const ao = activities.value.find((a) => a.id === id);
     return !!(ao && isDoingEnd(ao.end_at));
   },
+  blockStartDrag: (id) => planByActivity.has(id),
   setHoverCursor: (zone) => setHoverCursor(zone),
   onEdgeScroll: () => {
     const el = scrollEl.value;
@@ -651,7 +665,36 @@ function storedSpanAbs(ao: ActivityObject): {
   };
 }
 
-/** Live span (manip preview / settle spring aware) in absolute minutes. */
+function lineContainsNow(ao: ActivityObject): boolean {
+  if (ao.deleted_at || isDoingEnd(ao.end_at)) return false;
+  const start = Date.parse(ao.start_at);
+  const end = Date.parse(ao.end_at);
+  const now = Date.now();
+  return end > start && start <= now && now < end;
+}
+
+/** Wash the future stroke toward the page so it reads about 40% dimmer. */
+function dimPlanStroke(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y0: number,
+  y1: number,
+) {
+  const top = Math.min(y0, y1);
+  const bot = Math.max(y0, y1);
+  if (bot - top < 0.5) return;
+  ctx.save();
+  ctx.globalAlpha = 0.4;
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = LINE_STROKE_W + 1;
+  ctx.lineCap = "butt";
+  ctx.beginPath();
+  ctx.moveTo(x, top);
+  ctx.lineTo(x, bot);
+  ctx.stroke();
+  ctx.restore();
+}
+
 function liveSpanAbs(ao: ActivityObject): {
   startAbs: number;
   endAbs: number;
@@ -1188,6 +1231,23 @@ function paint() {
           c,
         });
 
+        if (!isDot && !isDoingEnd(ao.end_at)) {
+          const nowAbs = absoluteMinutes(
+            originDate.value,
+            todayLocal(),
+            minutesOfDay(),
+          );
+          const span = liveSpanAbs(ao);
+          const yNow = yView(nowAbs);
+          const yStart = Math.min(drawY0, drawY1);
+          const yEnd = Math.max(drawY0, drawY1);
+          if (span.startAbs >= nowAbs) {
+            dimPlanStroke(ctx, spine, yStart, yEnd);
+          } else if (span.startAbs < nowAbs && span.endAbs > nowAbs) {
+            dimPlanStroke(ctx, spine, yNow, yEnd);
+          }
+        }
+
         if (isDoingEnd(ao.end_at)) {
           const prev = doingFrame.get(ao.id) ?? {
             wrapStart: false,
@@ -1251,27 +1311,74 @@ function paint() {
   for (const ao of activities.value) {
     keepIds.add(ao.id);
     const sending = isDoingEnd(ao.end_at);
-    if (!sending && !hasDoingCharge(ao.id)) continue;
     const span = liveSpanAbs(ao);
     const lane = lanePrefsById.get(ao.id) ?? 0;
     const spine = spineXForAo(ao.id, lane, true);
     const colour = ao.colour || c.accent;
-    const frame = doingFrame.get(ao.id);
-    paintDoingCharge({
-      ctx,
-      aoId: ao.id,
-      colour,
-      cx: spine,
-      y0: yView(span.startAbs),
-      y1: yView(span.endAbs),
-      wrapStart: frame?.wrapStart ?? false,
-      wrapEnd: frame?.wrapEnd ?? false,
-      nowMs,
-      metrics,
-      sending,
-    });
-    if (sending && frame?.wrapEnd && frame.pauseArmed) {
-      paintDoingPause(ctx, spine, yView(span.endAbs));
+    if (sending || hasDoingCharge(ao.id)) {
+      const frame = doingFrame.get(ao.id);
+      paintDoingCharge({
+        ctx,
+        aoId: ao.id,
+        colour,
+        cx: spine,
+        y0: yView(span.startAbs),
+        y1: yView(span.endAbs),
+        wrapStart: frame?.wrapStart ?? false,
+        wrapEnd: frame?.wrapEnd ?? false,
+        nowMs,
+        metrics,
+        sending,
+      });
+      if (sending && frame?.wrapEnd && frame.pauseArmed) {
+        paintDoingPause(ctx, spine, yView(span.endAbs));
+      }
+    }
+    if (!sending) {
+      const startMs = Date.parse(ao.start_at);
+      const endMs = Date.parse(ao.end_at);
+      const nowMs = Date.now();
+      if (
+        Number.isFinite(startMs) &&
+        Number.isFinite(endMs) &&
+        endMs > startMs &&
+        startMs < nowMs &&
+        nowMs < endMs
+      ) {
+        const nowAbs = absoluteMinutes(
+          originDate.value,
+          todayLocal(),
+          minutesOfDay(),
+        );
+        const stored = storedSpanAbs(ao);
+        paintDoingCharge({
+          ctx,
+          aoId: ao.id,
+          colour,
+          cx: spine,
+          y0: yView(stored.startAbs),
+          y1: yView(nowAbs),
+          wrapStart: true,
+          wrapEnd: false,
+          nowMs: performance.now(),
+          metrics,
+          sending: true,
+        });
+        paintDoingChrome({
+          ctx,
+          colour,
+          cx: spine,
+          y0: yView(nowAbs),
+          y1: yView(nowAbs),
+          paintStart: false,
+          paintEnd: true,
+          pauseArmed: false,
+          selected: selectedId.value === ao.id,
+          selectedAccent: c.accent,
+          alphaMul: 1,
+          metrics,
+        });
+      }
     }
   }
   pruneDoingCharge(keepIds);
@@ -1479,7 +1586,9 @@ function loop() {
   if (
     axisLoadInActive ||
     endArm != null ||
-    activities.value.some((a) => isDoingEnd(a.end_at) || hasDoingCharge(a.id))
+    activities.value.some(
+      (a) => isDoingEnd(a.end_at) || hasDoingCharge(a.id) || lineContainsNow(a),
+    )
   ) {
     needsDraw = true;
   }
@@ -1582,6 +1691,24 @@ async function commitManip(m: ManipState) {
     motion.beginSettleToLane(id, previewSpineX, snapLane);
   }
 
+  if (planByActivity.has(id)) {
+    manip.value = null;
+    if (mode === "move" || mode === "dot") {
+      const raw = previewStartAbs - originStartAbs;
+      const deltaMin = Math.round(raw / SNAP_MINUTES) * SNAP_MINUTES;
+      const instanceId = planByActivity.get(id);
+      if (deltaMin !== 0 && instanceId != null) {
+        try {
+          await shiftPlanInstance(instanceId, deltaMin * 60_000);
+          await refresh();
+        } catch (err) {
+          console.error("Plan shift failed", err);
+        }
+      }
+    }
+    return;
+  }
+
   const joinDate = fromAbsoluteMinutes(
     org,
     mode === "resize-end" ? previewEndAbs : previewStartAbs,
@@ -1675,7 +1802,9 @@ watch(viewportHeight, () => {
 });
 watch(originDate, () => invalidate());
 watch(activities, () => {
+  loadLanePrefsFromStorage();
   syncLanePrefsFromActivities();
+  void refreshPlanLinks();
   invalidate();
 }, { deep: true });
 watch(selectedId, () => invalidate());
@@ -1689,6 +1818,7 @@ onMounted(async () => {
   if (!el) return;
 
   loadLanePrefsFromStorage();
+  void refreshPlanLinks();
   syncLanePrefsFromActivities();
 
   setViewportHeight(el.clientHeight);

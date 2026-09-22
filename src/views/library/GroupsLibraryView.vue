@@ -11,6 +11,15 @@ onMounted(() => {
   void load();
 });
 
+async function addPomodoro() {
+  const row = await create();
+  await router.push({
+    name: "library-group-sandbox",
+    params: { id: String(row.id) },
+    query: { pomodoro: "1" },
+  });
+}
+
 async function addGroup() {
   const row = await create();
   await router.push({ name: "library-group-sandbox", params: { id: String(row.id) } });
@@ -63,6 +72,9 @@ function confirmDelete() {
         </div>
       </div>
       <footer class="tree-foot">
+        <button type="button" class="btn" @click="addPomodoro">
+          + Pomodoro
+        </button>
         <button type="button" class="btn primary" @click="addGroup">
           + Add
         </button>
@@ -145,6 +157,8 @@ function confirmDelete() {
 }
 .tree-foot {
   flex: 0 0 auto;
+  display: flex;
+  gap: 8px;
   padding: 8px 10px 10px;
   border-top: 1px solid var(--color-border);
 }

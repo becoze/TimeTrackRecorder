@@ -17,15 +17,25 @@ import {
   localDateMinutesToUtcIso,
   utcIsoToLocalParts,
 } from "../../lib/timeline/aoInterval";
-import { parseTimeToMinutes } from "../../lib/timeline/timeMath";
+import { parseTimeToMinutes, snapMinutes } from "../../lib/timeline/timeMath";
 import { DOING_END, isDoingEnd } from "../../lib/timeline/doing";
+import {
+  deleteWholePlanInstance,
+  getLiveInstanceForActivity,
+  listInstanceActivities,
+  shiftPlanInstance,
+  ungroupAndDeleteMember,
+  ungroupPlanInstance,
+  type PlanInstance,
+} from "../../lib/db/planInstances";
+import type { ActivityObject } from "../../lib/models/types";
 import AoNoteEditor from "./AoNoteEditor.vue";
 import CategoryTag from "../Library/CategoryTag.vue";
 import { useCategories } from "../../composables/useCategories";
 import { useTemplates } from "../../composables/useTemplates";
 
 const router = useRouter();
-const { selected, dismiss, update, remove } = useActivities();
+const { selected, dismiss, update, remove, refresh, select } = useActivities();
 const { load: loadCategories, flat: categoryFlat, tree: categoryTree } =
   useCategories();
 const { load: loadTemplates, templates } = useTemplates();
@@ -46,6 +56,11 @@ const tagPickOpen = ref(false);
 const pickExpanded = ref<Record<number, boolean>>({});
 const saveError = ref<string | null>(null);
 const confirmDelete = ref(false);
+const confirmUngroup = ref(false);
+const plan = ref<PlanInstance | null>(null);
+const planMembers = ref<ActivityObject[]>([]);
+const groupStartDate = ref("");
+const groupStartTime = ref("");
 const confirmSwap = ref(false);
 const pendingSwap = ref<{
   startDate: string;
@@ -137,7 +152,9 @@ watch(
     if (id == null) return;
     clearTimers();
     confirmDelete.value = false;
+    confirmUngroup.value = false;
     void hydrateFromSelected();
+    void loadPlan();
   },
   { immediate: true },
 );
@@ -172,8 +189,73 @@ async function persist(patch: {
   }
 }
 
+async function loadPlan() {
+  const ao = selected.value;
+  const id = ao?.id;
+  plan.value = null;
+  planMembers.value = [];
+  if (!ao || id == null) return;
+  const inst = await getLiveInstanceForActivity(id);
+  if (selected.value?.id !== id) return;
+  plan.value = inst;
+  if (!inst) return;
+  const members = await listInstanceActivities(inst.id);
+  if (selected.value?.id !== id) return;
+  planMembers.value = members;
+  const parts = utcIsoToLocalParts(inst.origin_at);
+  groupStartDate.value = parts.date;
+  groupStartTime.value = formatMinutes(parts.minutes);
+}
+
+function formatMinutes(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+const groupEndLabel = computed(() => {
+  let best = 0;
+  let label = "";
+  for (const ao of planMembers.value) {
+    const t = Date.parse(ao.end_at);
+    if (!Number.isFinite(t) || t < best) continue;
+    best = t;
+    const parts = utcIsoToLocalParts(ao.end_at);
+    label = `${parts.date} ${formatMinutes(parts.minutes)}`;
+  }
+  return label;
+});
+
+async function onGroupStartCommit() {
+  if (!plan.value) return;
+  const mins = snapMinutes(parseTimeToMinutes(groupStartTime.value));
+  groupStartTime.value = formatMinutes(mins === 1440 ? 0 : mins);
+  const next = localDateMinutesToUtcIso(groupStartDate.value, mins === 1440 ? 0 : mins);
+  const delta = Date.parse(next) - Date.parse(plan.value.origin_at);
+  if (!Number.isFinite(delta) || delta === 0) return;
+  await shiftPlanInstance(plan.value.id, delta);
+  await refresh();
+  await loadPlan();
+  await hydrateFromSelected();
+}
+
+async function confirmUngroupAction() {
+  if (!plan.value) return;
+  confirmUngroup.value = false;
+  await ungroupPlanInstance(plan.value.id);
+  plan.value = null;
+  planMembers.value = [];
+  await refresh();
+}
+
+function jumpMember(ao: ActivityObject) {
+  const parts = utcIsoToLocalParts(ao.start_at);
+  animateJumpToDate(parts.date, parts.minutes);
+  void select(ao.id);
+}
+
 function onTopicInput() {
-  if (syncing || !selected.value) return;
+  if (syncing || !selected.value || plan.value) return;
   if (topicTimer) clearTimeout(topicTimer);
   topicTimer = setTimeout(() => {
     const value = topic.value.trim() || "untitled";
@@ -191,6 +273,7 @@ function onNoteMarkdown(md: string) {
 }
 
 function onColourPick(hex: string) {
+  if (plan.value) return;
   if (!selected.value) return;
   colour.value = hex;
   void persist({ colour: hex });
@@ -208,11 +291,12 @@ function persistTagIds(next: number[]) {
 }
 
 function removeTag(id: number) {
-  if (!selected.value) return;
+  if (!selected.value || plan.value) return;
   persistTagIds(categoryIds.value.filter((x) => x !== id));
 }
 
 function toggleTag(id: number) {
+  if (plan.value) return;
   if (!selected.value) return;
   if (categoryIds.value.includes(id)) {
     persistTagIds(categoryIds.value.filter((x) => x !== id));
@@ -246,6 +330,7 @@ function closeTagPick() {
 }
 
 function toggleTagPick() {
+  if (plan.value) return;
   tagPickOpen.value = !tagPickOpen.value;
 }
 
@@ -267,6 +352,7 @@ function onDocTagPickDown(e: PointerEvent) {
 }
 
 async function onTemplateApply() {
+  if (plan.value) return;
   const uuid = templatePick.value;
   templatePick.value = "";
   if (!uuid || !selected.value) return;
@@ -311,6 +397,7 @@ function stopDoingNow() {
 }
 
 function onDoingSwitch() {
+  if (plan.value) return;
   if (!selected.value) return;
   if (isDoingEnd(selected.value.end_at)) {
     stopDoingNow();
@@ -320,6 +407,7 @@ function onDoingSwitch() {
 }
 
 function onEventSwitch() {
+  if (plan.value) return;
   const ao = selected.value;
   if (!ao) return;
   if (isDotUtc(ao.start_at, ao.end_at) && !isDoingEnd(ao.end_at)) return;
@@ -342,6 +430,7 @@ function persistEndpoints(
 }
 
 function onScheduleCommit() {
+  if (plan.value) return;
   if (syncing || !selected.value || confirmSwap.value) return;
   if (isDoingEnd(selected.value.end_at)) {
     const sDate = normalizeDate(startDate.value);
@@ -432,7 +521,7 @@ async function onClose() {
     const flushed = noteEditorRef.value?.flush?.() ?? note.value;
     note.value = flushed;
     const t = topic.value.trim() || "untitled";
-    if (t !== ao.topic) await persist({ topic: t });
+    if (!plan.value && t !== ao.topic) await persist({ topic: t });
     if (flushed !== (ao.note ?? "")) await persist({ note: flushed });
   }
   await dismiss();
@@ -453,12 +542,28 @@ function cancelDelete() {
   confirmDelete.value = false;
 }
 
-async function confirmDeleteAction() {
+async function confirmDeleteAction(mode: "one" | "all" | "plain" = "plain") {
   const ao = selected.value;
   if (!ao) return;
   clearTimers();
   confirmDelete.value = false;
   try {
+    if (plan.value && mode === "all") {
+      await deleteWholePlanInstance(plan.value.id);
+      plan.value = null;
+      planMembers.value = [];
+      await refresh();
+      await dismiss();
+      return;
+    }
+    if (plan.value) {
+      await ungroupAndDeleteMember(ao.id);
+      plan.value = null;
+      planMembers.value = [];
+      await refresh();
+      await dismiss();
+      return;
+    }
     await remove(ao.id);
   } catch (e) {
     saveError.value = e instanceof Error ? e.message : String(e);
@@ -560,12 +665,42 @@ onUnmounted(() => {
     </header>
 
     <div class="editor-body">
+      <section v-if="plan" class="plan-block">
+        <p class="label">Class</p>
+        <p class="plan-name">{{ plan.name }}</p>
+        <label class="field">
+          <span class="label">Group start</span>
+          <span class="schedule-grid">
+            <input v-model="groupStartDate" type="date" class="input" @change="onGroupStartCommit" />
+            <input
+              v-model="groupStartTime"
+              type="time"
+              class="input"
+              step="300"
+              @change="onGroupStartCommit"
+            />
+          </span>
+        </label>
+        <p class="label">Group end</p>
+        <p class="plan-name">{{ groupEndLabel }}</p>
+        <button type="button" class="btn-secondary" @click="confirmUngroup = true">
+          Ungroup
+        </button>
+        <ul class="plan-members">
+          <li v-for="member in planMembers" :key="member.id">
+            <button type="button" class="plan-member" @click="jumpMember(member)">
+              {{ member.topic }}
+            </button>
+          </li>
+        </ul>
+      </section>
+
       <label class="field">
         <span class="label">Template</span>
         <select
           v-model="templatePick"
           class="input"
-          :disabled="templates.length === 0"
+          :disabled="templates.length === 0 || plan != null"
           @change="onTemplateApply"
         >
           <option value="">None</option>
@@ -585,6 +720,7 @@ onUnmounted(() => {
           v-model="topic"
           type="text"
           class="input"
+          :disabled="plan != null"
           autocomplete="off"
           spellcheck="true"
           @input="onTopicInput"
@@ -605,6 +741,7 @@ onUnmounted(() => {
             :aria-label="`Colour ${hex}`"
             :aria-selected="colour?.toLowerCase() === hex.toLowerCase()"
             role="option"
+            :disabled="plan != null"
             @click="onColourPick(hex)"
           />
         </div>
@@ -617,7 +754,7 @@ onUnmounted(() => {
             <CategoryTag
               :name="cat.name"
               :colour="cat.colour"
-              clearable
+              :clearable="plan == null"
               @clear="removeTag(cat.id)"
             />
           </span>
@@ -625,6 +762,7 @@ onUnmounted(() => {
             type="button"
             class="cat-add"
             data-tag-pick-toggle
+            :disabled="plan != null"
             :aria-expanded="tagPickOpen"
             @click="toggleTagPick"
           >
@@ -671,6 +809,7 @@ onUnmounted(() => {
               class="input"
               @change="onScheduleCommit"
               @blur="onScheduleCommit"
+              :disabled="plan != null"
             />
           </label>
           <label class="field">
@@ -682,6 +821,7 @@ onUnmounted(() => {
               step="300"
               @change="onScheduleCommit"
               @blur="onScheduleCommit"
+              :disabled="plan != null"
             />
           </label>
           <label class="field">
@@ -693,6 +833,7 @@ onUnmounted(() => {
               class="input"
               @change="onScheduleCommit"
               @blur="onScheduleCommit"
+              :disabled="plan != null"
             />
             <input
               v-else
@@ -713,6 +854,7 @@ onUnmounted(() => {
               step="300"
               @change="onScheduleCommit"
               @blur="onScheduleCommit"
+              :disabled="plan != null"
             />
             <input
               v-else
@@ -727,6 +869,7 @@ onUnmounted(() => {
             <button
               type="button"
               class="kind-switch"
+              :disabled="plan != null"
               :class="{ on: isDoing }"
               @click="onDoingSwitch"
             >
@@ -735,6 +878,7 @@ onUnmounted(() => {
             <button
               type="button"
               class="kind-switch"
+              :disabled="plan != null"
               :class="{ on: isEvent }"
               @click="onEventSwitch"
             >
@@ -811,14 +955,58 @@ onUnmounted(() => {
       aria-labelledby="delete-title"
     >
       <div class="confirm-card">
-        <h3 id="delete-title">Delete this activity?</h3>
-        <p>This removes it from the timeline. You can cancel if this was a mistake.</p>
+        <h3 id="delete-title">{{ plan ? "This activity is in a plan" : "Delete this activity?" }}</h3>
+        <p v-if="plan">
+          Ungroup and delete only this one, or delete the whole plan.
+        </p>
+        <p v-else>This removes it from the timeline. You can cancel if this was a mistake.</p>
         <div class="confirm-actions">
           <button type="button" class="btn-secondary" @click="cancelDelete">
             Cancel
           </button>
-          <button type="button" class="btn-danger" @click="confirmDeleteAction">
+          <button
+            v-if="plan"
+            type="button"
+            class="btn-danger"
+            @click="confirmDeleteAction('one')"
+          >
+            Ungroup and delete this one
+          </button>
+          <button
+            v-if="plan"
+            type="button"
+            class="btn-danger"
+            @click="confirmDeleteAction('all')"
+          >
+            Delete the whole plan
+          </button>
+          <button
+            v-if="!plan"
+            type="button"
+            class="btn-danger"
+            @click="confirmDeleteAction('plain')"
+          >
             Delete
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div
+      v-if="confirmUngroup"
+      class="confirm-overlay"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div class="confirm-card">
+        <h3>Ungroup this plan?</h3>
+        <p>Group rules end. Every activity stays where it is.</p>
+        <div class="confirm-actions">
+          <button type="button" class="btn-secondary" @click="confirmUngroup = false">
+            Cancel
+          </button>
+          <button type="button" class="btn-primary" @click="confirmUngroupAction">
+            Ungroup
           </button>
         </div>
       </div>
@@ -828,6 +1016,7 @@ onUnmounted(() => {
 
 <style scoped>
 .property-editor {
+  /* existing anchor for plan block */
   position: relative;
   width: 100%;
   height: 100%;
@@ -1244,5 +1433,37 @@ onUnmounted(() => {
 
 .confirm-actions .btn-danger {
   width: auto;
+}
+
+.plan-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+
+.plan-name {
+  margin: 0;
+  font-size: 13px;
+}
+
+.plan-members {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.plan-member {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 6px 8px;
+  color: inherit;
+  cursor: pointer;
 }
 </style>

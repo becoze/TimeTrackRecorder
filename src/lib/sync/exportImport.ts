@@ -30,6 +30,14 @@ import {
   type UpsertGroupInput,
 } from "../db/groups";
 import {
+  getPlanInstanceByUuid,
+  insertPlanInstanceFromExport,
+  listAllPlanInstances,
+  memberActivityIds,
+  replacePlanInstanceByUuid,
+  wipePlanInstances,
+} from "../db/planInstances";
+import {
   defaultExportFilename,
   isNewerTimestamp,
   parseExportBundle,
@@ -41,6 +49,7 @@ import type {
   ExportCategory,
   ExportTemplate,
   ExportGroup,
+  ExportPlanInstance,
   ImportMode,
   ImportStats,
 } from "./types";
@@ -59,6 +68,9 @@ function emptyStats(): ImportStats {
     groupsInserted: 0,
     groupsUpdated: 0,
     groupsSkipped: 0,
+    plansInserted: 0,
+    plansUpdated: 0,
+    plansSkipped: 0,
   };
 }
 
@@ -145,7 +157,25 @@ export async function buildExportBundle(): Promise<ExportBundle> {
       };
     }),
     group_templates,
+    plan_instances: await exportPlanInstances(),
   };
+}
+
+async function exportPlanInstances(): Promise<ExportPlanInstance[]> {
+  const instances = await listAllPlanInstances();
+  const out: ExportPlanInstance[] = [];
+  for (const row of instances) {
+    const members = await memberActivityIds(row.id);
+    out.push({
+      uuid: row.uuid,
+      name: row.name,
+      origin_at: row.origin_at,
+      member_uuids: members.map((m) => m.uuid),
+      updated_at: row.updated_at,
+      deleted_at: row.deleted_at,
+    });
+  }
+  return out;
 }
 
 async function applyCategoryParentLinks(
@@ -314,6 +344,62 @@ async function mergeGroup(
   stats.groupsSkipped += 1;
 }
 
+async function resolvePlanActivityIds(
+  memberUuids: string[],
+): Promise<number[]> {
+  const ids: number[] = [];
+  for (const uuid of memberUuids) {
+    const ao = await getActivityByUuid(uuid);
+    if (!ao) {
+      throw new Error(`Plan member missing after import: ${uuid}`);
+    }
+    ids.push(ao.id);
+  }
+  return ids;
+}
+
+async function insertPlanFromBundle(row: ExportPlanInstance): Promise<void> {
+  const activityIds = row.deleted_at
+    ? []
+    : await resolvePlanActivityIds(row.member_uuids);
+  await insertPlanInstanceFromExport({
+    uuid: row.uuid,
+    name: row.name,
+    origin_at: row.origin_at,
+    updated_at: row.updated_at,
+    deleted_at: row.deleted_at,
+    activityIds,
+  });
+}
+
+async function mergePlan(
+  row: ExportPlanInstance,
+  stats: ImportStats,
+): Promise<void> {
+  const local = await getPlanInstanceByUuid(row.uuid);
+  if (!local) {
+    await insertPlanFromBundle(row);
+    stats.plansInserted += 1;
+    return;
+  }
+  if (isNewerTimestamp(row.updated_at, local.updated_at)) {
+    const activityIds = row.deleted_at
+      ? []
+      : await resolvePlanActivityIds(row.member_uuids);
+    await replacePlanInstanceByUuid({
+      uuid: row.uuid,
+      name: row.name,
+      origin_at: row.origin_at,
+      updated_at: row.updated_at,
+      deleted_at: row.deleted_at,
+      activityIds,
+    });
+    stats.plansUpdated += 1;
+    return;
+  }
+  stats.plansSkipped += 1;
+}
+
 /** Apply bundle: merge (LWW by updated_at) or replace (wipe entities, keep settings). */
 export async function applyImportBundle(
   bundle: ExportBundle,
@@ -322,6 +408,7 @@ export async function applyImportBundle(
   const stats = emptyStats();
 
   if (mode === "replace") {
+    await wipePlanInstances();
     // FK-safe order: activities + templates before categories.
     await wipeActivities();
     await wipeTemplates();
@@ -354,6 +441,10 @@ export async function applyImportBundle(
       await insertActivityFromExport(row);
       stats.activitiesInserted += 1;
     }
+    for (const row of bundle.plan_instances) {
+      await insertPlanFromBundle(row);
+      stats.plansInserted += 1;
+    }
     return stats;
   }
 
@@ -370,6 +461,9 @@ export async function applyImportBundle(
   }
   for (const row of bundle.activities) {
     await mergeActivity(row, stats);
+  }
+  for (const row of bundle.plan_instances) {
+    await mergePlan(row, stats);
   }
   return stats;
 }

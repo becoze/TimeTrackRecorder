@@ -106,7 +106,7 @@ async function runImport(mode: ImportMode) {
     const { stats } = result;
     const label = mode === "replace" ? "Replace" : "Merge";
     setStatus(
-      `${label} import done — activities +${stats.activitiesInserted}/~${stats.activitiesUpdated}/skip ${stats.activitiesSkipped}; groups +${stats.groupsInserted}/~${stats.groupsUpdated}/skip ${stats.groupsSkipped}`,
+      `${label} import done — activities +${stats.activitiesInserted}/~${stats.activitiesUpdated}/skip ${stats.activitiesSkipped}; groups +${stats.groupsInserted}/~${stats.groupsUpdated}/skip ${stats.groupsSkipped}; plans +${stats.plansInserted}/~${stats.plansUpdated}/skip ${stats.plansSkipped}`,
       "ok",
     );
   } catch (e) {
