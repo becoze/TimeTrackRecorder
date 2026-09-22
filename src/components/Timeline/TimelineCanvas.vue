@@ -28,6 +28,7 @@ import {
   paintHandles,
   paintJunctionBridge,
   paintJunctionNode,
+  paintStationRing,
   resolveLaneSnap,
   saveLanePrefs,
   snapAbsMinutes,
@@ -1244,7 +1245,60 @@ function paint() {
           if (span.startAbs >= nowAbs) {
             dimPlanStroke(ctx, spine, yStart, yEnd);
           } else if (span.startAbs < nowAbs && span.endAbs > nowAbs) {
-            dimPlanStroke(ctx, spine, yNow, yEnd);
+            const futureTop = Math.max(yStart, yNow);
+            const futureBot = yEnd;
+            const discAtEnd = !omit.omitEnd && !seg.openBottom;
+            if (futureBot - futureTop > 0.5) {
+              if (discAtEnd && drawY1 >= drawY0) {
+                const rim = DOT_RADIUS + RING_STROKE_W / 2;
+                ctx.save();
+                ctx.beginPath();
+                ctx.rect(spine - 20, futureTop - 2, 40, futureBot - futureTop + rim + 4);
+                ctx.arc(spine, drawY1, rim, 0, Math.PI * 2);
+                ctx.clip("evenodd");
+                dimPlanStroke(ctx, spine, futureTop, drawY1);
+                ctx.restore();
+              } else {
+                dimPlanStroke(ctx, spine, futureTop, futureBot);
+              }
+            }
+            if (discAtEnd) {
+              paintStationRing(ctx, spine, drawY1, ao.colour || c.accent, 1);
+              if (selectedId.value === ao.id) {
+                ctx.beginPath();
+                ctx.strokeStyle = c.accent;
+                ctx.lineWidth = 2;
+                ctx.arc(spine, drawY1, DOT_RADIUS + 3.5, 0, Math.PI * 2);
+                ctx.stroke();
+              }
+            }
+            const yElapsedEnd = Math.min(drawY1, yNow);
+            if (yElapsedEnd - drawY0 > 0.5) {
+              const paintStart = !omit.omitStart && !seg.openTop;
+              const paintEnd = Math.abs(yElapsedEnd - yNow) < 0.6;
+              paintDoingChrome({
+                ctx,
+                colour: ao.colour || c.accent,
+                cx: spine,
+                y0: drawY0,
+                y1: yElapsedEnd,
+                paintStart,
+                paintEnd,
+                pauseArmed: false,
+                selected: selectedId.value === ao.id,
+                selectedAccent: c.accent,
+                alphaMul: 1,
+                metrics: doingMetrics(),
+              });
+              const prev = doingFrame.get(ao.id) ?? {
+                wrapStart: false,
+                wrapEnd: false,
+                pauseArmed: false,
+              };
+              if (paintStart) prev.wrapStart = true;
+              if (paintEnd) prev.wrapEnd = true;
+              doingFrame.set(ao.id, prev);
+            }
           }
         }
 
@@ -1308,76 +1362,37 @@ function paint() {
   const keepIds = new Set<number>();
   const metrics = doingMetrics();
   const nowMs = performance.now();
+  const nowAbsCharge = absoluteMinutes(
+    originDate.value,
+    todayLocal(),
+    minutesOfDay(),
+  );
   for (const ao of activities.value) {
     keepIds.add(ao.id);
     const sending = isDoingEnd(ao.end_at);
+    const planted = !sending && lineContainsNow(ao);
     const span = liveSpanAbs(ao);
     const lane = lanePrefsById.get(ao.id) ?? 0;
     const spine = spineXForAo(ao.id, lane, true);
     const colour = ao.colour || c.accent;
-    if (sending || hasDoingCharge(ao.id)) {
-      const frame = doingFrame.get(ao.id);
+    const frame = doingFrame.get(ao.id);
+    if (sending || planted || hasDoingCharge(ao.id)) {
+      const endAbs = planted ? nowAbsCharge : span.endAbs;
       paintDoingCharge({
         ctx,
         aoId: ao.id,
         colour,
         cx: spine,
         y0: yView(span.startAbs),
-        y1: yView(span.endAbs),
+        y1: yView(endAbs),
         wrapStart: frame?.wrapStart ?? false,
         wrapEnd: frame?.wrapEnd ?? false,
         nowMs,
         metrics,
-        sending,
+        sending: sending || planted,
       });
       if (sending && frame?.wrapEnd && frame.pauseArmed) {
         paintDoingPause(ctx, spine, yView(span.endAbs));
-      }
-    }
-    if (!sending) {
-      const startMs = Date.parse(ao.start_at);
-      const endMs = Date.parse(ao.end_at);
-      const nowMs = Date.now();
-      if (
-        Number.isFinite(startMs) &&
-        Number.isFinite(endMs) &&
-        endMs > startMs &&
-        startMs < nowMs &&
-        nowMs < endMs
-      ) {
-        const nowAbs = absoluteMinutes(
-          originDate.value,
-          todayLocal(),
-          minutesOfDay(),
-        );
-        const stored = storedSpanAbs(ao);
-        paintDoingCharge({
-          ctx,
-          aoId: ao.id,
-          colour,
-          cx: spine,
-          y0: yView(stored.startAbs),
-          y1: yView(nowAbs),
-          wrapStart: true,
-          wrapEnd: false,
-          nowMs: performance.now(),
-          metrics,
-          sending: true,
-        });
-        paintDoingChrome({
-          ctx,
-          colour,
-          cx: spine,
-          y0: yView(nowAbs),
-          y1: yView(nowAbs),
-          paintStart: false,
-          paintEnd: true,
-          pauseArmed: false,
-          selected: selectedId.value === ao.id,
-          selectedAccent: c.accent,
-          alphaMul: 1,
-          metrics,
-        });
       }
     }
   }
