@@ -538,7 +538,6 @@ function colors() {
     now: readCssVar("--timeline-now", "#c53030"),
     ghost: readCssVar("--timeline-ghost", "#c5cad3"),
     axisBg: readCssVar("--timeline-axis-bg", "#f0f2f5"),
-    todayBand: readCssVar("--timeline-today-band", "#e8f1fb"),
     preview: readCssVar("--timeline-preview", "#2b6cb0"),
   };
 }
@@ -982,7 +981,7 @@ function paint() {
     const date = addDays(originDate.value, dayIndex);
     const isToday = date === today;
 
-    ctx.fillStyle = isToday ? c.todayBand : c.surface;
+    ctx.fillStyle = c.surface;
     ctx.fillRect(AXIS_WIDTH, dayTop, contentW, dayH);
 
     ctx.save();

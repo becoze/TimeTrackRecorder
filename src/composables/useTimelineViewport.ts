@@ -13,6 +13,7 @@ import {
   ZOOM_STEP,
 } from "../lib/timeline/timeMath";
 import {
+  createCameraScroll,
   prefersReducedMotion,
   runSpringFrameLoop,
   SPRING_CAMERA,
@@ -93,8 +94,6 @@ function createViewport(): TimelineViewport {
   const priorZoomPercent = ref(DEFAULT_ZOOM);
   let zoomSpring: SpringValue | null = null;
   let stopZoomLoop: (() => void) | null = null;
-  let scrollSpring: SpringValue | null = null;
-  let stopScrollLoop: (() => void) | null = null;
   let browseSpring: SpringValue | null = null;
   let stopBrowseLoop: (() => void) | null = null;
   let exitAfterIso: string | null = null;
@@ -110,6 +109,11 @@ function createViewport(): TimelineViewport {
     pendingScrollTop = Math.min(max, Math.max(0, top));
     scrollRequestId.value += 1;
   }
+
+  const cameraScroll = createCameraScroll(
+    (top) => requestScrollTo(top),
+    () => scrollTop.value,
+  );
 
   function setScrollTop(top: number) {
     const max = Math.max(0, contentHeight.value - viewportHeight.value);
@@ -294,11 +298,7 @@ function createViewport(): TimelineViewport {
   }
 
   function stopScrollAnim() {
-    if (stopScrollLoop) {
-      stopScrollLoop();
-      stopScrollLoop = null;
-    }
-    scrollSpring = null;
+    cameraScroll.stop();
   }
 
   function scrollTargetFor(isoDate: string, minutes: number): number {
@@ -328,32 +328,7 @@ function createViewport(): TimelineViewport {
     focusedDate.value = isoDate;
     const target = scrollTargetFor(isoDate, minutes);
 
-    if (prefersReducedMotion()) {
-      stopScrollAnim();
-      requestScrollTo(target);
-      return;
-    }
-
-    if (!scrollSpring) {
-      scrollSpring = new SpringValue(scrollTop.value, SPRING_CAMERA);
-    } else if (!stopScrollLoop) {
-      scrollSpring.value = scrollTop.value;
-      scrollSpring.velocity = 0;
-    }
-    scrollSpring.setTarget(target);
-
-    if (stopScrollLoop) {
-      stopScrollLoop();
-      stopScrollLoop = null;
-    }
-
-    stopScrollLoop = runSpringFrameLoop([scrollSpring], () => {
-      if (!scrollSpring) return;
-      requestScrollTo(scrollSpring.value);
-      if (scrollSpring.atRest) {
-        stopScrollLoop = null;
-      }
-    });
+    cameraScroll.animateTo(target);
   }
 
   function shiftFocusedDate(deltaDays: number) {

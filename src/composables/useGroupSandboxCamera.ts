@@ -7,11 +7,11 @@ import {
 import {
   clampZoom,
   dayHeightPx,
-  DEFAULT_ZOOM,
   MINUTES_PER_DAY,
   ZOOM_STEP,
 } from "../lib/timeline/timeMath";
 import {
+  createCameraScroll,
   prefersReducedMotion,
   runSpringFrameLoop,
   SPRING_CAMERA,
@@ -26,6 +26,8 @@ export {
   GROUP_SPAN_DAYS,
 } from "../lib/timeline/groupSpan";
 
+const SANDBOX_DEFAULT_ZOOM = 300;
+const SANDBOX_MAX_ZOOM = 300;
 const MIN_DAY_INDEX = 0;
 const MAX_DAY_INDEX = GROUP_SPAN_DAYS - 1;
 const AXIS_REVEAL_ZOOM_EPS = 0.75;
@@ -52,6 +54,8 @@ export interface GroupSandboxCamera {
   jumpToDay: (day: number, minutesInDay?: number) => void;
   /** Abort day-pick if needed, then centre the viewport on `abs` minutes. */
   jumpToAbs: (abs: number) => void;
+  /** Same SPRING_CAMERA scroll as Home “Show on timeline”. */
+  animateJumpToAbs: (abs: number) => void;
   syncFocusedDayFromScroll: () => void;
   setScrollTop: (top: number) => void;
   setViewportHeight: (h: number) => void;
@@ -78,7 +82,7 @@ function dayFromIndex(p: number): number {
 }
 
 function createCamera(): GroupSandboxCamera {
-  const zoomPercent = ref(DEFAULT_ZOOM);
+  const zoomPercent = ref(SANDBOX_DEFAULT_ZOOM);
   const scrollTop = ref(0);
   const viewportHeight = ref(600);
   const scrollRequestId = ref(0);
@@ -86,7 +90,7 @@ function createCamera(): GroupSandboxCamera {
   const axisChromeVisible = ref(true);
   const dayBrowseProgress = ref(0);
   const focusedDay = ref(1);
-  const priorZoomPercent = ref(DEFAULT_ZOOM);
+  const priorZoomPercent = ref(SANDBOX_DEFAULT_ZOOM);
   let pendingScrollTop: number | null = null;
 
   let zoomSpring: SpringValue | null = null;
@@ -158,15 +162,44 @@ function createCamera(): GroupSandboxCamera {
     requestScrollTo(scrollTopForDayProgress(clamped));
   }
 
+  const cameraScroll = createCameraScroll(
+    (top) => requestScrollTo(top),
+    () => scrollTop.value,
+  );
+
   function jumpToAbs(abs: number) {
+    const top = scrollTopForAbs(abs);
+    focusAbs(abs);
+    requestScrollTo(top);
+  }
+
+  function animateJumpToAbs(abs: number) {
+    const top = scrollTopForAbs(abs);
+    focusAbs(abs);
+    cameraScroll.animateTo(top);
+  }
+
+  function scrollTopForAbs(abs: number): number {
+    const clamped = Math.min(
+      GROUP_SPAN_DAYS * MINUTES_PER_DAY,
+      Math.max(0, abs),
+    );
+    return yAtAbs(clamped) - viewportHeight.value / 2;
+  }
+
+  function focusAbs(abs: number) {
     if (dayPickActive.value) abortDayPickInstant();
-    const clamped = Math.min(GROUP_SPAN_DAYS * MINUTES_PER_DAY, Math.max(0, abs));
+    const clamped = Math.min(
+      GROUP_SPAN_DAYS * MINUTES_PER_DAY,
+      Math.max(0, abs),
+    );
     const day = Math.min(
       GROUP_SPAN_DAYS,
       Math.max(1, Math.floor(clamped / MINUTES_PER_DAY) + 1),
     );
-    const mins = clamped - (day - 1) * MINUTES_PER_DAY;
-    jumpToDay(day, mins);
+    focusedDay.value = day;
+    dayBrowseProgress.value = day - 1;
+    if (browseSpring) browseSpring.jump(day - 1);
   }
 
   function jumpToDay(day: number, minutesInDay = GROUP_DAY_NOON) {
@@ -250,13 +283,13 @@ function createCamera(): GroupSandboxCamera {
     dayPickActive.value = false;
     exitingDayPick = false;
     exitAfterDay = null;
-    zoomPercent.value = clampZoom(priorZoomPercent.value);
+    zoomPercent.value = clampZoom(priorZoomPercent.value, SANDBOX_MAX_ZOOM);
     axisChromeVisible.value = true;
   }
 
   function setZoom(percent: number, anchorYInViewport?: number) {
     if (dayPickActive.value) abortDayPickInstant();
-    const next = clampZoom(percent);
+    const next = clampZoom(percent, SANDBOX_MAX_ZOOM);
     if (next === zoomPercent.value) return;
     const vh = viewportHeight.value;
     const anchor = anchorYInViewport ?? vh / 2;
@@ -360,7 +393,7 @@ function createCamera(): GroupSandboxCamera {
   function enterDayPick(targetZoomPercent: number) {
     const target = Math.max(0.5, targetZoomPercent);
     if (!dayPickActive.value) {
-      priorZoomPercent.value = clampZoom(zoomPercent.value);
+      priorZoomPercent.value = clampZoom(zoomPercent.value, SANDBOX_MAX_ZOOM);
       dayPickActive.value = true;
       exitingDayPick = false;
       exitAfterDay = null;
@@ -381,7 +414,7 @@ function createCamera(): GroupSandboxCamera {
     dayPickActive.value = false;
     const day = exitAfterDay ?? focusedDay.value;
     exitAfterDay = null;
-    zoomPercent.value = clampZoom(priorZoomPercent.value);
+    zoomPercent.value = clampZoom(priorZoomPercent.value, SANDBOX_MAX_ZOOM);
     axisChromeVisible.value = true;
     jumpToDay(day, GROUP_DAY_NOON);
     syncDayBrowseFromFocus();
@@ -421,8 +454,8 @@ function createCamera(): GroupSandboxCamera {
     dayPickActive.value = false;
     exitingDayPick = false;
     exitAfterDay = null;
-    zoomPercent.value = DEFAULT_ZOOM;
-    priorZoomPercent.value = DEFAULT_ZOOM;
+    zoomPercent.value = SANDBOX_DEFAULT_ZOOM;
+    priorZoomPercent.value = SANDBOX_DEFAULT_ZOOM;
     axisChromeVisible.value = true;
     focusedDay.value = 1;
     dayBrowseProgress.value = 0;
@@ -449,6 +482,7 @@ function createCamera(): GroupSandboxCamera {
     setZoomUnclamped,
     jumpToDay,
     jumpToAbs,
+    animateJumpToAbs,
     syncFocusedDayFromScroll,
     setScrollTop,
     setViewportHeight,

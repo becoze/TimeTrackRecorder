@@ -154,3 +154,46 @@ export function runSpringFrameLoop(
     raf = 0;
   };
 }
+
+/** SPRING_CAMERA scroll used by Show on timeline and the group summary list. */
+export function createCameraScroll(
+  apply: (top: number) => void,
+  current: () => number,
+) {
+  let spring: SpringValue | null = null;
+  let stopLoop: (() => void) | null = null;
+
+  function stop() {
+    if (stopLoop) {
+      stopLoop();
+      stopLoop = null;
+    }
+    spring = null;
+  }
+
+  function animateTo(target: number) {
+    if (prefersReducedMotion()) {
+      stop();
+      apply(target);
+      return;
+    }
+    if (!spring) {
+      spring = new SpringValue(current(), SPRING_CAMERA);
+    } else if (!stopLoop) {
+      spring.value = current();
+      spring.velocity = 0;
+    }
+    spring.setTarget(target);
+    if (stopLoop) {
+      stopLoop();
+      stopLoop = null;
+    }
+    const active = spring;
+    stopLoop = runSpringFrameLoop([active], () => {
+      apply(active.value);
+      if (active.atRest) stopLoop = null;
+    });
+  }
+
+  return { animateTo, stop };
+}

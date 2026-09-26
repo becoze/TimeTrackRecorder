@@ -88,12 +88,12 @@ export function pomodoroFits(rows: PomodoroRow[]): boolean {
   return end <= GROUP_MAX_ABS_MIN;
 }
 
-/** Remaining `HH:MM:SS` for the leftmost Line that contains now, or null. */
-export function countdownHms(
+/** Remaining countdown for the leftmost Line that contains now, or null. */
+export function countdownFace(
   activities: ActivityObject[],
   laneOf: (id: number) => number | undefined,
   now: Date = new Date(),
-): string | null {
+): { hms: string; topic: string } | null {
   const nowMs = now.getTime();
   const active = activities.filter((ao) => {
     if (ao.deleted_at || isDoingEnd(ao.end_at)) return false;
@@ -132,5 +132,17 @@ export function countdownHms(
   const m = Math.floor((total % 3600) / 60);
   const s = total % 60;
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(h)}:${pad(m)}:${pad(s)}`;
+  return {
+    hms: `${pad(h)}:${pad(m)}:${pad(s)}`,
+    topic: best.topic.trim() || "untitled",
+  };
+}
+
+/** Remaining `HH:MM:SS` for the leftmost Line that contains now, or null. */
+export function countdownHms(
+  activities: ActivityObject[],
+  laneOf: (id: number) => number | undefined,
+  now: Date = new Date(),
+): string | null {
+  return countdownFace(activities, laneOf, now)?.hms ?? null;
 }

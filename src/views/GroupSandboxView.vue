@@ -48,11 +48,12 @@ const router = useRouter();
 const { createMethod, load: loadCreateMethod, setCreateMethod } =
   useGroupCreateMethod();
 const { rightClickExit, load: loadRightClickExit } = useRightClickExit();
-const { dayPickActive, exitDayPick, jumpToAbs } = useGroupSandboxCamera();
+const { dayPickActive, exitDayPick, jumpToAbs, animateJumpToAbs } =
+  useGroupSandboxCamera();
 const { templates, load: loadTemplates } = useTemplates();
 const canvasRef = ref<{ abortIncompleteCreate: () => boolean } | null>(null);
 const importOpen = ref(false);
-const builderOpen = ref(false);
+const builderOpen = ref(route.query.pomodoro === "1");
 const builderFail = ref<string | null>(null);
 const importEnabled = computed(() => templates.value.length > 0);
 const { effectiveReduce } = useReduceMotion();
@@ -115,14 +116,7 @@ async function loadGroup() {
   group.value = row;
   nameDraft.value = row.name;
   await reloadMembers();
-  if (route.query.pomodoro === "1") {
-    builderOpen.value = true;
-    await router.replace({
-      name: "library-group-sandbox",
-      params: { id: String(row.id) },
-      query: {},
-    });
-  }
+  if (route.query.pomodoro === "1") builderOpen.value = true;
 }
 
 async function flushName() {
@@ -217,6 +211,22 @@ function onPick(method: CreateMethod) {
   void setCreateMethod(method);
 }
 
+function closeBuilder() {
+  builderOpen.value = false;
+  if (route.query.pomodoro !== "1") return;
+  void router.replace({
+    name: "library-group-sandbox",
+    params: { id: String(route.params.id) },
+    query: {},
+  });
+}
+
+function onSummarySelect(id: number) {
+  selectedId.value = id;
+  const member = members.value.find((m) => m.id === id);
+  if (member) animateJumpToAbs(member.offset_min);
+}
+
 function toggleImport() {
   if (!importEnabled.value) return;
   importOpen.value = !importOpen.value;
@@ -245,7 +255,7 @@ async function onPomodoroCreate(draft: PomodoroDraft) {
         firstOffset = created.offset_min;
       }
     }
-    builderOpen.value = false;
+    closeBuilder();
     await reloadMembers();
     if (firstId != null) {
       selectedId.value = firstId;
@@ -380,10 +390,23 @@ onUnmounted(() => {
           Precision
         </button>
       </div>
-      <div class="import-wrap">
-        <button type="button" class="import-btn" @click="builderOpen = true">
+      <div class="import-wrap" data-pomodoro-builder>
+        <button
+          type="button"
+          class="import-btn"
+          data-pomodoro-builder
+          :aria-expanded="builderOpen"
+          @click="builderOpen = !builderOpen"
+        >
           Pomodoro Builder
         </button>
+        <PomodoroBuilderOverlay
+          v-if="builderOpen"
+          :append-at="appendAt"
+          :fail="builderFail"
+          @close="closeBuilder"
+          @create="onPomodoroCreate"
+        />
       </div>
       <div class="import-wrap">
         <button
@@ -451,18 +474,11 @@ onUnmounted(() => {
             key="summary"
             class="info-fill"
             :members="members"
-            @select="selectedId = $event"
+            @select="onSummarySelect"
           />
         </Transition>
       </div>
     </div>
-    <PomodoroBuilderOverlay
-      v-if="builderOpen"
-      :append-at="appendAt"
-      :fail="builderFail"
-      @close="builderOpen = false"
-      @create="onPomodoroCreate"
-    />
   </section>
   <p v-else-if="loadError" class="err">{{ loadError }}</p>
 </template>

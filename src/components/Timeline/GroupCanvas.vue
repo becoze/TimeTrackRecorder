@@ -293,6 +293,7 @@ const {
     contentY < spacerPx.value - 0.5 ||
     contentY > yAtAbs(GROUP_MAX_ABS_MIN) + 0.5,
   onCreated: (id, fromSpineX) => {
+    emit("select", id);
     const layout = assignLanes(laneInputs()).find((l) => l.id === id);
     if (!layout) return;
     motion.beginSettleToLane(id, fromSpineX, layout.lane);

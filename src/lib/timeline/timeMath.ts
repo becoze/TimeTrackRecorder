@@ -14,9 +14,9 @@ export const DAY_VIEWPORTS_AT_100 = 3;
 export const MINUTES_PER_DAY = 24 * 60;
 export const HOURS_PER_DAY = 24;
 
-export function clampZoom(percent: number): number {
+export function clampZoom(percent: number, max = MAX_ZOOM): number {
   const stepped = Math.round(percent / ZOOM_STEP) * ZOOM_STEP;
-  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, stepped));
+  return Math.min(max, Math.max(MIN_ZOOM, stepped));
 }
 
 /** Full-day pixel height at the given zoom + viewport. */

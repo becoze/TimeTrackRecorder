@@ -1,33 +1,17 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
-import { useActivities } from "../../composables/useActivities";
-import { loadLanePrefs } from "../../lib/timeline/canvasKit/lanePrefs";
-import { countdownHms } from "../../lib/timeline/planMath";
 
 defineProps<{
   viewportY: number;
   visible: boolean;
 }>();
 
-const { activities } = useActivities();
 const now = ref(new Date());
 const colonOn = ref(true);
 let tickTimer: ReturnType<typeof setInterval> | null = null;
 
-const countdown = computed(() => {
-  void now.value;
-  const lanes = loadLanePrefs("ttr.v21.lanePrefs");
-  return countdownHms(activities.value, (id) => {
-    const ao = activities.value.find((a) => a.id === id);
-    return ao ? lanes.get(ao.uuid) : undefined;
-  }, now.value);
-});
-
 const hours = computed(() => String(now.value.getHours()).padStart(2, "0"));
 const minutes = computed(() => String(now.value.getMinutes()).padStart(2, "0"));
-const countdownParts = computed(() =>
-  countdown.value ? countdown.value.split(":") : null,
-);
 const dateCaption = computed(() =>
   now.value.toLocaleDateString("en-GB", { day: "numeric", month: "short" }),
 );
@@ -56,20 +40,11 @@ onUnmounted(() => {
     aria-hidden="true"
   >
     <div class="now-clock__time">
-      <template v-if="countdownParts">
-        <span class="now-clock__digits">{{ countdownParts[0] }}</span
-        ><span class="now-clock__colon" :class="{ on: colonOn }" aria-hidden="true"></span
-        ><span class="now-clock__digits">{{ countdownParts[1] }}</span
-        ><span class="now-clock__colon" :class="{ on: colonOn }" aria-hidden="true"></span
-        ><span class="now-clock__digits">{{ countdownParts[2] }}</span>
-      </template>
-      <template v-else>
-        <span class="now-clock__digits">{{ hours }}</span
-        ><span class="now-clock__colon" :class="{ on: colonOn }" aria-hidden="true"></span
-        ><span class="now-clock__digits">{{ minutes }}</span>
-      </template>
+      <span class="now-clock__digits">{{ hours }}</span
+      ><span class="now-clock__colon" :class="{ on: colonOn }" aria-hidden="true"></span
+      ><span class="now-clock__digits">{{ minutes }}</span>
     </div>
-    <div class="now-clock__date">{{ countdownParts ? "left" : dateCaption }}</div>
+    <div class="now-clock__date">{{ dateCaption }}</div>
   </div>
 </template>
 
@@ -110,14 +85,12 @@ onUnmounted(() => {
 }
 
 /*
- * Geometric colon (human-fixed 2026-08-04): keep span in the HH/MM flex
- * gap, but leave position static so absolute dots use `.now-clock`
- * (position:absolute) as containing block — top:50% = Now-line mid.
- * Font `:` sits low; relative+1em em-box sat off the Now line.
+ * Colon dots live in this span, not on the clock box, so a second
+ * colon cannot draw over the first.
  */
 .now-clock__colon {
   --colon-gap: 0.2em;
-  position: static;
+  position: relative;
   display: block;
   flex: 0 0 auto;
   width: 0.2em;
