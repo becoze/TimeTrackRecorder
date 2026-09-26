@@ -390,11 +390,51 @@ async function persistYSettle(settled: YSettleState) {
   ) {
     return;
   }
+  const instanceId = planByActivity.get(settled.id);
+  if (instanceId != null) {
+    const deltaMin =
+      Math.round(
+        (settled.commitStartAbs - settled.originStartAbs) / SNAP_MINUTES,
+      ) * SNAP_MINUTES;
+    if (deltaMin === 0) return;
+    try {
+      await shiftPlanInstance(instanceId, deltaMin * 60_000);
+      await refresh();
+    } catch (err) {
+      console.error("Plan shift failed", err);
+    }
+    return;
+  }
   try {
     await persistSpan(settled.id, settled.commitStartAbs, settled.commitEndAbs);
   } catch (err) {
     console.error("Direct manip save failed", err);
   }
+}
+
+/** Spring to the commit span, or hold it when the drop is already there. */
+function beginReleaseSettle(
+  id: number,
+  previewStartAbs: number,
+  previewEndAbs: number,
+  startAbs: number,
+  endAbs: number,
+  originStartAbs: number,
+  originEndAbs: number,
+) {
+  const instant =
+    prefersReducedMotion() ||
+    (Math.abs(previewStartAbs - startAbs) < 0.05 &&
+      Math.abs(previewEndAbs - endAbs) < 0.05);
+  motion.beginYSettle({
+    id,
+    previewStartAbs: instant ? startAbs : previewStartAbs,
+    previewEndAbs: instant ? endAbs : previewEndAbs,
+    commitStartAbs: startAbs,
+    commitEndAbs: endAbs,
+    originStartAbs,
+    originEndAbs,
+  });
 }
 
 /**
@@ -1716,20 +1756,29 @@ async function commitManip(m: ManipState) {
   }
 
   if (planByActivity.has(id)) {
-    manip.value = null;
     if (mode === "move" || mode === "dot") {
-      const raw = previewStartAbs - originStartAbs;
-      const deltaMin = Math.round(raw / SNAP_MINUTES) * SNAP_MINUTES;
-      const instanceId = planByActivity.get(id);
-      if (deltaMin !== 0 && instanceId != null) {
-        try {
-          await shiftPlanInstance(instanceId, deltaMin * 60_000);
-          await refresh();
-        } catch (err) {
-          console.error("Plan shift failed", err);
-        }
+      const deltaMin =
+        Math.round((previewStartAbs - originStartAbs) / SNAP_MINUTES) *
+        SNAP_MINUTES;
+      const startAbs = originStartAbs + deltaMin;
+      const endAbs = originEndAbs + deltaMin;
+      const parked =
+        deltaMin === 0 &&
+        Math.abs(previewStartAbs - originStartAbs) < 0.05 &&
+        Math.abs(previewEndAbs - originEndAbs) < 0.05;
+      if (!parked) {
+        beginReleaseSettle(
+          id,
+          previewStartAbs,
+          previewEndAbs,
+          startAbs,
+          endAbs,
+          originStartAbs,
+          originEndAbs,
+        );
       }
     }
+    manip.value = null;
     return;
   }
 
@@ -1756,32 +1805,23 @@ async function commitManip(m: ManipState) {
     joinSpans,
   );
 
-  manip.value = null;
-  motion.ensureMotionLoop();
-
-  const alreadySnapped =
-    Math.abs(previewStartAbs - startAbs) < 0.05 &&
-    Math.abs(previewEndAbs - endAbs) < 0.05;
-
-  if (prefersReducedMotion() || alreadySnapped) {
-    if (startAbs === originStartAbs && endAbs === originEndAbs) return;
-    try {
-      await persistSpan(id, startAbs, endAbs);
-    } catch (err) {
-      console.error("Direct manip save failed", err);
-    }
-    return;
+  const parked =
+    startAbs === originStartAbs &&
+    endAbs === originEndAbs &&
+    Math.abs(previewStartAbs - originStartAbs) < 0.05 &&
+    Math.abs(previewEndAbs - originEndAbs) < 0.05;
+  if (!parked) {
+    beginReleaseSettle(
+      id,
+      previewStartAbs,
+      previewEndAbs,
+      startAbs,
+      endAbs,
+      originStartAbs,
+      originEndAbs,
+    );
   }
-
-  motion.beginYSettle({
-    id,
-    previewStartAbs,
-    previewEndAbs,
-    commitStartAbs: startAbs,
-    commitEndAbs: endAbs,
-    originStartAbs,
-    originEndAbs,
-  });
+  manip.value = null;
 }
 
 function onKeydown(e: KeyboardEvent) {

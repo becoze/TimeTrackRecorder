@@ -16,6 +16,8 @@ export type YSettleState = {
   commitEndAbs: number;
   originStartAbs: number;
   originEndAbs: number;
+  /** Save is in flight; paint keeps the commit span until the row matches. */
+  persisting: boolean;
 };
 
 export type CanvasMotionHost = {
@@ -42,14 +44,14 @@ export function useCanvasMotion(host: CanvasMotionHost) {
   }
 
   function abandonYSettleIfOther(id: number) {
-    if (ySettle && ySettle.id !== id) {
-      const abandoned = ySettle;
-      ySettle = null;
-      void host.persistYSettle(abandoned);
-    }
+    if (!ySettle || ySettle.id === id || ySettle.persisting) return;
+    const abandoned = ySettle;
+    ySettle = null;
+    void host.persistYSettle(abandoned);
   }
 
   function clearYSettle() {
+    if (ySettle?.persisting) return;
     ySettle = null;
   }
 
@@ -86,14 +88,23 @@ export function useCanvasMotion(host: CanvasMotionHost) {
     lastMotionTs = now;
     let moving = false;
 
-    if (ySettle) {
+    if (ySettle && !ySettle.persisting) {
       const a = ySettle.startSpring.step(dt);
       const b = ySettle.endSpring.step(dt);
       if (a || b) moving = true;
       else {
         const settled = ySettle;
-        ySettle = null;
-        void host.persistYSettle(settled);
+        settled.persisting = true;
+        void (async () => {
+          try {
+            await host.persistYSettle(settled);
+          } finally {
+            if (ySettle === settled) {
+              ySettle = null;
+              host.onInvalidate();
+            }
+          }
+        })();
       }
     }
 
@@ -201,6 +212,7 @@ export function useCanvasMotion(host: CanvasMotionHost) {
       commitEndAbs: args.commitEndAbs,
       originStartAbs: args.originStartAbs,
       originEndAbs: args.originEndAbs,
+      persisting: false,
     };
     ySettle.startSpring.setTarget(args.commitStartAbs);
     ySettle.endSpring.setTarget(args.commitEndAbs);
