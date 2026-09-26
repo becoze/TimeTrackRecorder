@@ -822,6 +822,13 @@ function dayLaneSpanInputs(entries: DayEntry[]) {
   }));
 }
 
+/** Packed column for the chronological start day (charge spine). */
+function packedLaneForAo(aoId: number, startAbs: number): number {
+  const date = fromAbsoluteMinutes(originDate.value, startAbs).date;
+  const lanes = assignLanes(dayLaneSpanInputs(dayEntries(date)));
+  return lanes.find((l) => l.id === aoId)?.lane ?? 0;
+}
+
 function setHoverCursor(zone: string | null) {
   const el = scrollEl.value;
   if (!el) return;
@@ -952,6 +959,8 @@ function paint() {
       pauseArmed: boolean;
     }
   >();
+  /** Start-day packed spine from this frame. Charge must not aim the spring elsewhere. */
+  const chargeSpine = new Map<number, number>();
 
   if (
     canvas.width !== Math.floor(cssW * dpr) ||
@@ -1160,6 +1169,7 @@ function paint() {
         const layout = laneMap.get(ao.id);
         if (!layout) continue;
         const spine = spineXForAo(ao.id, layout.lane, !seg.openTop);
+        if (!seg.openTop) chargeSpine.set(ao.id, spine);
         const x = spine - SPINE_X;
         const full = spanMinutesFromDayStart(en, dayStartAbs);
         const y0 = dayTop + yOffsetForMinutes(seg.startMinutes, zoom, vh);
@@ -1370,29 +1380,29 @@ function paint() {
     keepIds.add(ao.id);
     const sending = isDoingEnd(ao.end_at);
     const planted = !sending && lineContainsNow(ao);
+    if (!sending && !planted && !hasDoingCharge(ao.id)) continue;
     const span = liveSpanAbs(ao);
-    const lane = lanePrefsById.get(ao.id) ?? 0;
-    const spine = spineXForAo(ao.id, lane, true);
+    const spine =
+      chargeSpine.get(ao.id) ??
+      spineXForAo(ao.id, packedLaneForAo(ao.id, span.startAbs), true);
     const colour = ao.colour || c.accent;
     const frame = doingFrame.get(ao.id);
-    if (sending || planted || hasDoingCharge(ao.id)) {
-      const endAbs = planted ? nowAbsCharge : span.endAbs;
-      paintDoingCharge({
-        ctx,
-        aoId: ao.id,
-        colour,
-        cx: spine,
-        y0: yView(span.startAbs),
-        y1: yView(endAbs),
-        wrapStart: frame?.wrapStart ?? false,
-        wrapEnd: frame?.wrapEnd ?? false,
-        nowMs,
-        metrics,
-        sending: sending || planted,
-      });
-      if (sending && frame?.wrapEnd && frame.pauseArmed) {
-        paintDoingPause(ctx, spine, yView(span.endAbs));
-      }
+    const endAbs = planted ? nowAbsCharge : span.endAbs;
+    paintDoingCharge({
+      ctx,
+      aoId: ao.id,
+      colour,
+      cx: spine,
+      y0: yView(span.startAbs),
+      y1: yView(endAbs),
+      wrapStart: frame?.wrapStart ?? false,
+      wrapEnd: frame?.wrapEnd ?? false,
+      nowMs,
+      metrics,
+      sending: sending || planted,
+    });
+    if (sending && frame?.wrapEnd && frame.pauseArmed) {
+      paintDoingPause(ctx, spine, yView(span.endAbs));
     }
   }
   pruneDoingCharge(keepIds);

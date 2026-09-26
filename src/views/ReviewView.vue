@@ -22,7 +22,7 @@ const REVIEW_ENTER_MS = 240;
 const REVIEW_LEAVE_MS = 160;
 
 const { activities, loading, refresh, select } = useActivities();
-const { focusedDate, jumpToDate } = useTimelineViewport();
+const { focusedDate, animateJumpToDate } = useTimelineViewport();
 const { effectiveReduce } = useReduceMotion();
 
 onMounted(() => {
@@ -85,7 +85,7 @@ async function onInsert(id: number) {
     const ao = activities.value.find((a) => a.id === activityId);
     if (ao) {
       const parts = utcIsoToLocalParts(ao.start_at);
-      jumpToDate(parts.date, parts.minutes);
+      animateJumpToDate(parts.date, parts.minutes);
       await select(activityId);
     }
   } finally {
