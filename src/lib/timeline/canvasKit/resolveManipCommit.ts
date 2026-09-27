@@ -33,7 +33,12 @@ export function applySoftJoinSnap(
     const snap = findJoinSnapTarget(spans, soft);
     if (snap) {
       const snapAbs = joinDayStartAbs + snap.snapTo;
-      if (snap.applyTo === "start") {
+      if (m.mode === "move") {
+        const from = snap.applyTo === "start" ? rawStartAbs : rawEndAbs;
+        const delta = snapAbs - from;
+        rawStartAbs += delta;
+        rawEndAbs += delta;
+      } else if (snap.applyTo === "start") {
         rawStartAbs = snapAbs;
         if (m.mode === "dot") rawEndAbs = snapAbs;
         else if (rawStartAbs > rawEndAbs) rawEndAbs = rawStartAbs;
@@ -43,6 +48,11 @@ export function applySoftJoinSnap(
         else if (rawEndAbs < rawStartAbs) rawStartAbs = rawEndAbs;
       }
     }
+  }
+  if (m.mode === "move") {
+    const duration = Math.abs(rawEndAbs - rawStartAbs);
+    const startAbs = snapAbsMinutes(Math.min(rawStartAbs, rawEndAbs));
+    return { startAbs, endAbs: startAbs + duration };
   }
   return {
     startAbs: Math.min(snapAbsMinutes(rawStartAbs), snapAbsMinutes(rawEndAbs)),

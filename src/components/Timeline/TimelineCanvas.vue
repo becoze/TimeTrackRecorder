@@ -28,7 +28,6 @@ import {
   paintHandles,
   paintJunctionBridge,
   paintJunctionNode,
-  paintStationRing,
   resolveLaneSnap,
   saveLanePrefs,
   snapAbsMinutes,
@@ -735,6 +734,24 @@ function dimPlanStroke(
   ctx.restore();
 }
 
+/** Same white wash as the future stroke, on the hollow station ring. */
+function dimPlanDisc(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  scale = 1,
+) {
+  const s = Math.max(0.5, scale);
+  ctx.save();
+  ctx.globalAlpha = 0.4;
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = RING_STROKE_W * s;
+  ctx.beginPath();
+  ctx.arc(x, y, DOT_RADIUS * s, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
 function liveSpanAbs(ao: ActivityObject): {
   startAbs: number;
   endAbs: number;
@@ -1281,7 +1298,7 @@ function paint() {
           c,
         });
 
-        if (!isDot && !isDoingEnd(ao.end_at)) {
+        if (!isDoingEnd(ao.end_at)) {
           const nowAbs = absoluteMinutes(
             originDate.value,
             todayLocal(),
@@ -1291,36 +1308,23 @@ function paint() {
           const yNow = yView(nowAbs);
           const yStart = Math.min(drawY0, drawY1);
           const yEnd = Math.max(drawY0, drawY1);
-          if (span.startAbs >= nowAbs) {
+          const discAtStart = !omit.omitStart && !seg.openTop;
+          const discAtEnd = !omit.omitEnd && !seg.openBottom;
+          if (isDot) {
+            if (span.startAbs >= nowAbs && discAtStart) {
+              dimPlanDisc(ctx, spine, drawY0);
+            }
+          } else if (span.startAbs >= nowAbs) {
             dimPlanStroke(ctx, spine, yStart, yEnd);
+            if (discAtStart) dimPlanDisc(ctx, spine, drawY0);
+            if (discAtEnd) dimPlanDisc(ctx, spine, drawY1);
           } else if (span.startAbs < nowAbs && span.endAbs > nowAbs) {
             const futureTop = Math.max(yStart, yNow);
             const futureBot = yEnd;
-            const discAtEnd = !omit.omitEnd && !seg.openBottom;
             if (futureBot - futureTop > 0.5) {
-              if (discAtEnd && drawY1 >= drawY0) {
-                const rim = DOT_RADIUS + RING_STROKE_W / 2;
-                ctx.save();
-                ctx.beginPath();
-                ctx.rect(spine - 20, futureTop - 2, 40, futureBot - futureTop + rim + 4);
-                ctx.arc(spine, drawY1, rim, 0, Math.PI * 2);
-                ctx.clip("evenodd");
-                dimPlanStroke(ctx, spine, futureTop, drawY1);
-                ctx.restore();
-              } else {
-                dimPlanStroke(ctx, spine, futureTop, futureBot);
-              }
+              dimPlanStroke(ctx, spine, futureTop, futureBot);
             }
-            if (discAtEnd) {
-              paintStationRing(ctx, spine, drawY1, ao.colour || c.accent, 1);
-              if (selectedId.value === ao.id) {
-                ctx.beginPath();
-                ctx.strokeStyle = c.accent;
-                ctx.lineWidth = 2;
-                ctx.arc(spine, drawY1, DOT_RADIUS + 3.5, 0, Math.PI * 2);
-                ctx.stroke();
-              }
-            }
+            if (discAtEnd) dimPlanDisc(ctx, spine, drawY1);
             const yElapsedEnd = Math.min(drawY1, yNow);
             if (yElapsedEnd - drawY0 > 0.5) {
               const paintStart = !omit.omitStart && !seg.openTop;
@@ -1393,10 +1397,18 @@ function paint() {
         }
       }
 
+      const nowAbsJunction = absoluteMinutes(
+        originDate.value,
+        todayLocal(),
+        minutesOfDay(),
+      );
       for (const node of junctionNodes) {
         const ny = dayTop + yOffsetForMinutes(node.minutes, zoom, vh);
         const scale = joinScaleForNode(node);
         paintJunctionNode(ctx, node.cx, ny, node, scale);
+        if (dayStartAbs + node.minutes >= nowAbsJunction) {
+          dimPlanDisc(ctx, node.cx, ny, scale);
+        }
       }
     }
 

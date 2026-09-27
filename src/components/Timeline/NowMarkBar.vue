@@ -12,20 +12,11 @@ const emit = defineEmits<{
   doing: [];
 }>();
 
-const OFFSETS: { offset: NowMarkOffset; label: string; primary?: boolean }[] = [
-  { offset: -15, label: "−15" },
-  { offset: -10, label: "−10" },
-  { offset: -5, label: "−5" },
-  { offset: 0, label: "+NOW", primary: true },
-  { offset: 5, label: "+5" },
-  { offset: 10, label: "+10" },
-];
-
-function onMark(offset: NowMarkOffset, e: MouseEvent) {
+function onNow(e: MouseEvent) {
   e.preventDefault();
   e.stopPropagation();
   if (props.busy) return;
-  emit("mark", offset);
+  emit("mark", 0);
 }
 </script>
 
@@ -38,23 +29,14 @@ function onMark(offset: NowMarkOffset, e: MouseEvent) {
     aria-label="Mark time relative to now"
   >
     <button
-      v-for="item in OFFSETS"
-      :key="item.offset"
       type="button"
-      class="now-mark-bar__btn"
-      :class="{ primary: item.primary }"
+      class="now-mark-bar__btn primary"
       :disabled="busy"
-      :title="
-        item.offset === 0
-          ? 'Mark a dot at now'
-          : item.offset < 0
-            ? `Mark a dot ${Math.abs(item.offset)} min before now`
-            : `Mark a dot ${item.offset} min after now`
-      "
+      title="Mark a dot at now"
       @pointerdown.stop
-      @click="onMark(item.offset, $event)"
+      @click="onNow"
     >
-      {{ item.label }}
+      +NOW
     </button>
     <button
       type="button"

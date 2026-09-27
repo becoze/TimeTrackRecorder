@@ -4,9 +4,8 @@ import { SNAP_MINUTES } from "./timeMath";
 
 export const JUNCTION_EPS = 0.01;
 
-/** 2 × 5-min units — backward join hit-box (timeline.md / join UX). */
-export const JOIN_BACK_UNITS = 2;
-export const JOIN_TOLERANCE_MINUTES = JOIN_BACK_UNITS * SNAP_MINUTES;
+/** Soft-join window each side of a partner endpoint (one 5-min unit). */
+export const JOIN_TOLERANCE_MINUTES = SNAP_MINUTES;
 
 /** Scale of joining indicator while actively connecting (stage 2). */
 export const JOIN_SCALE_ACTIVE = 2;
@@ -133,7 +132,7 @@ function touchesFor(span: JunctionSpanInput): Touch[] {
 
 /**
  * Join hit-box tolerance (minutes).
- * Lines shorter than 2 units (10 min) require exact meet; otherwise 10 min backward.
+ * Lines shorter than 5 min require exact meet; otherwise ±5 min.
  */
 export function joinToleranceMinutes(
   durationA: number,
@@ -149,7 +148,7 @@ export function joinToleranceMinutes(
 }
 
 /**
- * Hit box: moving time is in [target − tol, target] (backward from target).
+ * Hit box: moving time is within `tolerance` before or after the target.
  * Exact mode uses JUNCTION_EPS as tol.
  */
 export function inJoinHitBox(
@@ -158,8 +157,11 @@ export function inJoinHitBox(
   tolerance: number,
 ): boolean {
   const lo = targetMinutes - tolerance;
-  const hi = targetMinutes + JUNCTION_EPS;
-  return movingMinutes + JUNCTION_EPS >= lo && movingMinutes <= hi;
+  const hi = targetMinutes + tolerance;
+  return (
+    movingMinutes + JUNCTION_EPS >= lo &&
+    movingMinutes - JUNCTION_EPS <= hi
+  );
 }
 
 function isSoftMovingTouch(t: Touch, soft: SoftJoinContext): boolean {
