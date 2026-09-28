@@ -68,11 +68,18 @@ export class SpringValue {
   velocity = 0;
   target: number;
   readonly config: SpringConfig;
+  /** Distance at which the spring snaps to its target. Default suits card/index units. */
+  readonly restDistance: number;
 
-  constructor(initial: number, config: SpringConfig = SPRING_DIRECT) {
+  constructor(
+    initial: number,
+    config: SpringConfig = SPRING_DIRECT,
+    restDistance: number = REST_DIST,
+  ) {
     this.value = initial;
     this.target = initial;
     this.config = config;
+    this.restDistance = restDistance;
   }
 
   setTarget(target: number) {
@@ -88,7 +95,7 @@ export class SpringValue {
 
   get atRest(): boolean {
     return (
-      Math.abs(this.value - this.target) < REST_DIST &&
+      Math.abs(this.value - this.target) < this.restDistance &&
       Math.abs(this.velocity) < REST_VEL
     );
   }

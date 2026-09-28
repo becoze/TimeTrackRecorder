@@ -155,6 +155,35 @@ export function showHalfHourTicks(hourHeight: number): boolean {
   return hourHeight >= 40;
 }
 
+/**
+ * Day-browse progress `p` centres `(p + 0.5)` days (noon when `p` is whole).
+ * Snap that centre to the nearest hour. 24:00 rolls to the next midnight.
+ */
+export function snapProgressToHour(p: number): {
+  progress: number;
+  dayIndex: number;
+  minutes: number;
+} {
+  const dayIndex = Math.round(p);
+  const minutesRaw = (p - dayIndex + 0.5) * MINUTES_PER_DAY;
+  let hour = Math.round(minutesRaw / 60);
+  if (hour < 0) hour = 0;
+  if (hour > 24) hour = 24;
+  if (hour >= 24) {
+    return {
+      dayIndex: dayIndex + 1,
+      minutes: 0,
+      progress: dayIndex + 0.5,
+    };
+  }
+  const minutes = hour * 60;
+  return {
+    dayIndex,
+    minutes,
+    progress: dayIndex + minutes / MINUTES_PER_DAY - 0.5,
+  };
+}
+
 /** Default create snap (timeline.md). */
 export const SNAP_MINUTES = 5;
 

@@ -8,6 +8,7 @@ import {
   clampZoom,
   dayHeightPx,
   MINUTES_PER_DAY,
+  snapProgressToHour,
   ZOOM_STEP,
 } from "../lib/timeline/timeMath";
 import {
@@ -63,6 +64,8 @@ export interface GroupSandboxCamera {
   takePendingScroll: () => number | null;
   enterDayPick: (targetZoomPercent: number) => void;
   exitDayPick: (afterDay?: number) => void;
+  /** Zoom back centred on the nearest hour under the current day-pick centre. */
+  exitDayPickAtCentreHour: () => void;
   recenterFocusedDay: () => void;
   syncDayBrowseFromFocus: () => void;
   nudgeDayBrowse: (deltaDays: number) => void;
@@ -98,6 +101,7 @@ function createCamera(): GroupSandboxCamera {
   let browseSpring: SpringValue | null = null;
   let stopBrowseLoop: (() => void) | null = null;
   let exitAfterDay: number | null = null;
+  let exitMinutes = GROUP_DAY_NOON;
   let exitingDayPick = false;
 
   function padPx(zoom = zoomPercent.value, vh = viewportHeight.value): number {
@@ -283,6 +287,7 @@ function createCamera(): GroupSandboxCamera {
     dayPickActive.value = false;
     exitingDayPick = false;
     exitAfterDay = null;
+    exitMinutes = GROUP_DAY_NOON;
     zoomPercent.value = clampZoom(priorZoomPercent.value, SANDBOX_MAX_ZOOM);
     axisChromeVisible.value = true;
   }
@@ -367,7 +372,7 @@ function createCamera(): GroupSandboxCamera {
       }
       zoomSpring.jump(target);
       setZoomUnclamped(target, vh / 2);
-      if (dayPickActive.value) recenterFocusedDay();
+      if (dayPickActive.value && !exitingDayPick) recenterFocusedDay();
       onRest?.();
       return;
     }
@@ -413,14 +418,17 @@ function createCamera(): GroupSandboxCamera {
     exitingDayPick = false;
     dayPickActive.value = false;
     const day = exitAfterDay ?? focusedDay.value;
+    const minutes = exitMinutes;
     exitAfterDay = null;
+    exitMinutes = GROUP_DAY_NOON;
     zoomPercent.value = clampZoom(priorZoomPercent.value, SANDBOX_MAX_ZOOM);
     axisChromeVisible.value = true;
-    jumpToDay(day, GROUP_DAY_NOON);
+    jumpToDay(day, minutes);
     syncDayBrowseFromFocus();
   }
 
-  function exitDayPick(afterDay?: number) {
+  function exitDayPick(afterDay?: number, minutes = GROUP_DAY_NOON) {
+    exitMinutes = minutes;
     if (!dayPickActive.value) {
       if (afterDay != null) jumpToDay(afterDay, GROUP_DAY_NOON);
       return;
@@ -440,6 +448,25 @@ function createCamera(): GroupSandboxCamera {
     });
   }
 
+  function exitDayPickAtCentreHour() {
+    if (!dayPickActive.value) return;
+    const snap = snapProgressToHour(dayBrowseProgress.value);
+    let dayIndex = snap.dayIndex;
+    let minutes = snap.minutes;
+    let progress = snap.progress;
+    if (dayIndex > MAX_DAY_INDEX) {
+      dayIndex = MAX_DAY_INDEX;
+      minutes = 23 * 60;
+      progress = dayIndex + minutes / MINUTES_PER_DAY - 0.5;
+    } else if (dayIndex < MIN_DAY_INDEX) {
+      dayIndex = MIN_DAY_INDEX;
+      minutes = 0;
+      progress = -0.5;
+    }
+    applyDayBrowseProgress(progress);
+    exitDayPick(dayIndex + 1, minutes);
+  }
+
   function takePendingScroll(): number | null {
     const v = pendingScrollTop;
     pendingScrollTop = null;
@@ -454,6 +481,7 @@ function createCamera(): GroupSandboxCamera {
     dayPickActive.value = false;
     exitingDayPick = false;
     exitAfterDay = null;
+    exitMinutes = GROUP_DAY_NOON;
     zoomPercent.value = SANDBOX_DEFAULT_ZOOM;
     priorZoomPercent.value = SANDBOX_DEFAULT_ZOOM;
     axisChromeVisible.value = true;
@@ -490,6 +518,7 @@ function createCamera(): GroupSandboxCamera {
     takePendingScroll,
     enterDayPick,
     exitDayPick,
+    exitDayPickAtCentreHour,
     recenterFocusedDay,
     syncDayBrowseFromFocus,
     nudgeDayBrowse,

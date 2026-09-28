@@ -70,6 +70,10 @@ import {
   listLivePlanLinks,
   shiftPlanInstance,
 } from "../../lib/db/planInstances";
+import {
+  createScrollCoast,
+  wheelDeltaPixels,
+} from "../../lib/timeline/inertialCoast";
 import { prefersReducedMotion } from "../../lib/timeline/spring";
 import {
   railLoadIn,
@@ -1683,17 +1687,48 @@ function onScroll() {
   invalidate();
 }
 
+const scrollCoast = createScrollCoast({
+  blocked: () => dayPickActive.value,
+  getTop: () => scrollEl.value?.scrollTop ?? scrollTop.value,
+  getMax: () => {
+    const el = scrollEl.value;
+    if (!el) return 0;
+    return Math.max(0, el.scrollHeight - el.clientHeight);
+  },
+  setTop: (top) => {
+    const el = scrollEl.value;
+    if (!el) return;
+    el.scrollTop = top;
+    setScrollTop(el.scrollTop);
+    syncFocusedDateFromScroll();
+    invalidate();
+  },
+});
+
+watch(scrollRequestId, () => scrollCoast.stop());
+
+function onCanvasPointerDown(e: PointerEvent) {
+  scrollCoast.stop();
+  onPointerDown(e);
+}
+
 function onWheel(e: WheelEvent) {
-  if (!(e.ctrlKey || e.metaKey)) return;
-  if (dayPickActive.value) return;
+  if (e.ctrlKey || e.metaKey) {
+    scrollCoast.stop();
+    if (dayPickActive.value) return;
+    e.preventDefault();
+    const el = scrollEl.value;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const anchorY = e.clientY - rect.top;
+    const direction = e.deltaY > 0 ? -1 : 1;
+    nudgeZoom(direction, anchorY);
+    invalidate();
+    return;
+  }
+  if (dayPickActive.value || prefersReducedMotion()) return;
   e.preventDefault();
-  const el = scrollEl.value;
-  if (!el) return;
-  const rect = el.getBoundingClientRect();
-  const anchorY = e.clientY - rect.top;
-  const direction = e.deltaY > 0 ? -1 : 1;
-  nudgeZoom(direction, anchorY);
-  invalidate();
+  scrollCoast.wheel(wheelDeltaPixels(e, scrollEl.value?.clientHeight ?? 800));
 }
 
 function applyPendingScroll() {
@@ -1906,7 +1941,7 @@ onMounted(async () => {
 
   el.addEventListener("scroll", onScroll, { passive: true });
   el.addEventListener("wheel", onWheel, { passive: false });
-  el.addEventListener("pointerdown", onPointerDown);
+  el.addEventListener("pointerdown", onCanvasPointerDown);
   el.addEventListener("pointermove", onPointerMove);
   el.addEventListener("pointerup", onPointerUp);
   el.addEventListener("pointercancel", onPointerCancel);
@@ -1938,7 +1973,8 @@ onUnmounted(() => {
   if (el) {
     el.removeEventListener("scroll", onScroll);
     el.removeEventListener("wheel", onWheel);
-    el.removeEventListener("pointerdown", onPointerDown);
+    el.removeEventListener("pointerdown", onCanvasPointerDown);
+    scrollCoast.dispose();
     el.removeEventListener("pointermove", onPointerMove);
     el.removeEventListener("pointerup", onPointerUp);
     el.removeEventListener("pointercancel", onPointerCancel);

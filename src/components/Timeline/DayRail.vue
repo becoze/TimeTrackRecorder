@@ -11,6 +11,13 @@ import {
 import MonthSpiralPicker from "./MonthSpiralPicker.vue";
 import { useTimelineViewport } from "../../composables/useTimelineViewport";
 import {
+  COAST_RATE_PAGE,
+  DAY_PICK_DWELL_MS,
+  VelocityTracker,
+  createRailRecenter,
+  createReleaseCoast,
+} from "../../lib/timeline/inertialCoast";
+import {
   prefersReducedMotion,
   runSpringFrameLoop,
   SpringValue,
@@ -36,14 +43,17 @@ const RAIL_RADIUS = 3;
 const SLOT_COUNT = RAIL_RADIUS * 2 + 1;
 /** Pixels of wheel delta ≈ one day of browse progress (T09 seamless). */
 const WHEEL_PX_PER_DAY = 48;
-const WHEEL_IDLE_MS = 220;
 const DAY_NOON = 12 * 60;
+/** Days per ms. A fast flick coasts about a week, then the tail dies. */
+const RAIL_SPEED_CAP = 0.015;
+const RAIL_STOP_SPEED = 0.00004;
 
 const {
   focusedDate,
   jumpToDate,
   enterDayPick,
   exitDayPick,
+  exitDayPickAtCentreHour,
   dayPickActive,
   dayBrowseProgress,
   viewportHeight,
@@ -85,7 +95,9 @@ let loadInTimer: ReturnType<typeof setTimeout> | null = null;
 const railMotionVars = railLoadInCssVars();
 const dragging = ref(false);
 let dragPointerId: number | null = null;
-let wheelIdleTimer: ReturnType<typeof setTimeout> | null = null;
+const railVelocity = new VelocityTracker();
+let lastWheelAt = 0;
+let suppressDayClick = false;
 let dragMoved = false;
 
 /** Year-corner pose (T13). */
@@ -117,10 +129,22 @@ const yearOpSpring = new SpringValue(1, CAL_CORNER_YEAR_SPRING);
 const smudgeRSpring = new SpringValue(0, CAL_CORNER_SMUDGE_SPRING);
 
 /** Fractional offset for track slide (−0.5…0.5) while seamless browsing. */
-const railFrac = computed(() => {
-  if (!dayPickActive.value) return 0;
+const railCenter = ref(0);
+const railCentering = ref(false);
+const railRecenter = createRailRecenter((value, active) => {
+  railCenter.value = value;
+  railCentering.value = active;
+});
+
+function liveRailFrac(): number {
   const p = dayBrowseProgress.value;
   return p - Math.round(p);
+}
+
+const railFrac = computed(() => {
+  if (railCentering.value) return railCenter.value;
+  if (!dayPickActive.value) return 0;
+  return liveRailFrac();
 });
 
 const railTrackStyle = computed(() => ({
@@ -211,21 +235,28 @@ function targetDayPickZoom(): number {
   return (slotH / (vh * DAY_VIEWPORTS_AT_100)) * 100;
 }
 
-function clearWheelIdle() {
-  if (wheelIdleTimer) {
-    clearTimeout(wheelIdleTimer);
-    wheelIdleTimer = null;
-  }
-}
+const pickCoast = createReleaseCoast({
+  rate: COAST_RATE_PAGE,
+  stopSpeed: RAIL_STOP_SPEED,
+  speedCap: RAIL_SPEED_CAP,
+  dwellMs: DAY_PICK_DWELL_MS,
+  applyDelta: (delta) => {
+    const before = dayBrowseProgress.value;
+    nudgeDayBrowse(delta);
+    return Math.abs(dayBrowseProgress.value - before) > 1e-8;
+  },
+  onCommit: () => {
+    if (dragging.value) return;
+    exitDayPickAtCentreHour();
+    railRecenter.begin(liveRailFrac(), prefersReducedMotion());
+  },
+  reducedMotion: prefersReducedMotion,
+});
 
-function scheduleWheelIdleExit() {
-  clearWheelIdle();
-  wheelIdleTimer = setTimeout(() => {
-    wheelIdleTimer = null;
-    if (!dragging.value) {
-      settleDayBrowse(() => exitDayPick());
-    }
-  }, WHEEL_IDLE_MS);
+function cancelPickCoast() {
+  pickCoast.cancel();
+  railVelocity.clear();
+  railRecenter.cancel();
 }
 
 function engageDayPick() {
@@ -237,7 +268,11 @@ function engageDayPick() {
 }
 
 function onSelect(iso: string) {
-  clearWheelIdle();
+  if (suppressDayClick) {
+    suppressDayClick = false;
+    return;
+  }
+  cancelPickCoast();
   calendarOpen.value = false;
   if (dayPickActive.value) {
     settleDayBrowse(() => exitDayPick(iso));
@@ -249,7 +284,7 @@ function onSelect(iso: string) {
 
 /** CommitPrep: hide chrome then jump so measure targets final pose. */
 function onHandoffStart(iso: string) {
-  clearWheelIdle();
+  cancelPickCoast();
   handoffActive.value = true;
   jumpToDate(iso, DAY_NOON);
 }
@@ -490,7 +525,7 @@ function startSmudgeExpand(ox: number, oy: number) {
 }
 
 function openCalendarFromCorner() {
-  clearWheelIdle();
+  cancelPickCoast();
   if (handoffActive.value || calendarOpen.value || cornerOpening.value) return;
   if (dayPickActive.value) {
     exitDayPick();
@@ -538,10 +573,15 @@ function onWheel(e: WheelEvent) {
   if (handoffActive.value || calendarOpen.value || cornerOpening.value) return;
   e.preventDefault();
   e.stopPropagation();
+  railRecenter.cancel();
   engageDayPick();
   // Seamless: continuous fractional days (not threshold ticks).
+  const now = performance.now();
   nudgeDayBrowse(e.deltaY / WHEEL_PX_PER_DAY);
-  scheduleWheelIdleExit();
+  railVelocity.note(dayBrowseProgress.value, now);
+  const gap = lastWheelAt === 0 ? 81 : now - lastWheelAt;
+  lastWheelAt = now;
+  pickCoast.fling(gap > 80 ? 0 : railVelocity.velocity(now));
 }
 
 function onPointerDown(e: PointerEvent) {
@@ -551,8 +591,10 @@ function onPointerDown(e: PointerEvent) {
   if (t?.closest(".day-rail__cal-corner")) return;
   dragging.value = true;
   dragMoved = false;
+  suppressDayClick = false;
   dragPointerId = e.pointerId;
-  clearWheelIdle();
+  cancelPickCoast();
+  lastWheelAt = 0;
   (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
 }
 
@@ -567,6 +609,7 @@ function onPointerMove(e: PointerEvent) {
   if (slotH <= 0) return;
   // Drag down → earlier days (negative progress), matching prior tick direction.
   nudgeDayBrowse(-e.movementY / slotH);
+  railVelocity.note(dayBrowseProgress.value);
 }
 
 function onPointerUp(e: PointerEvent) {
@@ -579,9 +622,13 @@ function onPointerUp(e: PointerEvent) {
     /* already released */
   }
   if (dragMoved) {
-    settleDayBrowse(() => exitDayPick());
+    suppressDayClick = true;
+    pickCoast.fling(railVelocity.velocity());
+  } else if (dayPickActive.value) {
+    pickCoast.fling(0);
   }
   dragMoved = false;
+  railVelocity.clear();
 }
 
 function distClass(offset: number): string {
@@ -625,7 +672,8 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
-  clearWheelIdle();
+  pickCoast.dispose();
+  railRecenter.dispose();
   stopCornerSprings();
   clearOpenTimers();
   if (yearSettleTimer) {

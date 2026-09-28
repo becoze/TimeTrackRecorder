@@ -7,6 +7,12 @@ import {
   watch,
 } from "vue";
 import {
+  COAST_RATE_PICKER,
+  VelocityTracker,
+  clampSpeed,
+  integrateCoast,
+} from "../../lib/timeline/inertialCoast";
+import {
   prefersReducedMotion,
   runSpringFrameLoop,
   SpringValue,
@@ -94,7 +100,14 @@ let moved = false;
 /** Accumulated |dx|+|dy| so tiny jitter does not count as a drag. */
 let dragAccum = 0;
 const DRAG_THRESHOLD_PX = 6;
-let wheelIdleTimer: ReturnType<typeof setTimeout> | null = null;
+const SPIRAL_SPEED_CAP = 0.05;
+const SPIRAL_STOP_SPEED = 0.00025;
+const spiralVelocity = new VelocityTracker();
+let spiralCoastV = 0;
+let spiralCoastRaf = 0;
+let spiralCoastLast = 0;
+let lastSpiralWheel = 0;
+let interruptedCoast = false;
 
 /** Click target captured on pointerdown (cleared if drag exceeds threshold). */
 type ClickTarget =
@@ -255,19 +268,53 @@ function resetDayBrowse() {
   expandDisplay.value = 0;
 }
 
-function clearWheelIdle() {
-  if (wheelIdleTimer) {
-    clearTimeout(wheelIdleTimer);
-    wheelIdleTimer = null;
-  }
+function spiralProgress(): number {
+  return browsePhase.value === "day" ? daySpring.value : monthSpring.value;
 }
 
-function scheduleWheelSettle() {
-  clearWheelIdle();
-  wheelIdleTimer = setTimeout(() => {
-    wheelIdleTimer = null;
-    if (!dragging) settleToNearest();
-  }, 140);
+function stopSpiralCoast() {
+  if (spiralCoastRaf) cancelAnimationFrame(spiralCoastRaf);
+  spiralCoastRaf = 0;
+  spiralCoastV = 0;
+}
+
+function applySpiralDelta(delta: number): boolean {
+  const before = spiralProgress();
+  if (browsePhase.value === "day") nudgeDay(delta);
+  else nudgeMonth(delta);
+  return Math.abs(spiralProgress() - before) > 1e-8;
+}
+
+function spiralCoastFrame(now: number) {
+  spiralCoastRaf = 0;
+  if (browsePhase.value === "handoff") {
+    spiralCoastV = 0;
+    return;
+  }
+  const dt = spiralCoastLast === 0 ? 16 : now - spiralCoastLast;
+  spiralCoastLast = now;
+  const step = integrateCoast(spiralCoastV, COAST_RATE_PICKER, dt);
+  spiralCoastV = step.velocity;
+  const moved = applySpiralDelta(step.delta);
+  if (!moved || Math.abs(spiralCoastV) < SPIRAL_STOP_SPEED) {
+    spiralCoastV = 0;
+    settleToNearest();
+    return;
+  }
+  spiralCoastRaf = requestAnimationFrame(spiralCoastFrame);
+}
+
+function beginSpiralCoast(speed: number) {
+  stopSpiralCoast();
+  if (browsePhase.value === "handoff") return;
+  if (prefersReducedMotion() || Math.abs(speed) < SPIRAL_STOP_SPEED) {
+    settleToNearest();
+    return;
+  }
+  stopAnimLoop();
+  spiralCoastV = clampSpeed(speed, SPIRAL_SPEED_CAP);
+  spiralCoastLast = performance.now();
+  spiralCoastRaf = requestAnimationFrame(spiralCoastFrame);
 }
 
 function measure() {
@@ -547,16 +594,25 @@ function onWheel(e: WheelEvent) {
   e.preventDefault();
   e.stopPropagation();
   stopAnimLoop();
+  stopSpiralCoast();
   const delta = spiralWheelDelta(e.deltaY, dragScale());
   if (browsePhase.value === "day") nudgeDay(delta);
   else nudgeMonth(delta);
-  scheduleWheelSettle();
+  const now = performance.now();
+  spiralVelocity.note(spiralProgress(), now);
+  const gap = lastSpiralWheel === 0 ? 81 : now - lastSpiralWheel;
+  lastSpiralWheel = now;
+  beginSpiralCoast(gap > 80 ? 0 : spiralVelocity.velocity(now));
 }
 
 function onPointerDown(e: PointerEvent) {
   if (e.button !== 0) return;
   if (browsePhase.value === "handoff") return;
   const t = e.target as HTMLElement | null;
+  interruptedCoast = spiralCoastRaf !== 0;
+  stopSpiralCoast();
+  spiralVelocity.clear();
+  lastSpiralWheel = 0;
   dragging = true;
   moved = false;
   dragAccum = 0;
@@ -593,6 +649,7 @@ function onPointerMove(e: PointerEvent) {
   const delta = spiralDragDelta(e.movementX, e.movementY, dragScale());
   if (browsePhase.value === "day") nudgeDay(delta);
   else nudgeMonth(delta);
+  spiralVelocity.note(spiralProgress());
 }
 
 function onPointerUp(e: PointerEvent) {
@@ -609,16 +666,25 @@ function onPointerUp(e: PointerEvent) {
   if (browsePhase.value === "handoff") return;
 
   if (target?.kind === "month") {
+    interruptedCoast = false;
     handleMonthClick(target.monthIndex);
     return;
   }
   if (target?.kind === "day") {
+    interruptedCoast = false;
     handleDayClick(target.dayIndex);
     return;
   }
-  // Empty left-click: no-op (Desktop). Drag already cleared pending → settle below.
-  if (target?.kind === "empty") return;
-  settleToNearest();
+  // Empty left-click: no-op (Desktop), unless it interrupted a glide.
+  if (target?.kind === "empty") {
+    if (interruptedCoast) settleToNearest();
+    interruptedCoast = false;
+    return;
+  }
+  interruptedCoast = false;
+  const speed = prefersReducedMotion() ? 0 : spiralVelocity.velocity();
+  spiralVelocity.clear();
+  beginSpiralCoast(speed);
 }
 
 function enterDayBrowse() {
@@ -1011,6 +1077,7 @@ watch(
       handoffFinishing = false;
       resetDayBrowse();
       detachResize();
+      stopSpiralCoast();
       stopAnimLoop();
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("pointerdown", onDocPointerDown, true);
@@ -1020,7 +1087,8 @@ watch(
 );
 
 onUnmounted(() => {
-  clearWheelIdle();
+  stopSpiralCoast();
+  spiralVelocity.clear();
   stopHandoffLoop();
   clearFlyLayer();
   detachResize();

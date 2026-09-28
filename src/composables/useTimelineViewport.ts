@@ -9,6 +9,7 @@ import {
   DEFAULT_ZOOM,
   MINUTES_PER_DAY,
   minutesOfDay,
+  snapProgressToHour,
   todayLocal,
   ZOOM_STEP,
 } from "../lib/timeline/timeMath";
@@ -63,6 +64,8 @@ export interface TimelineViewport {
   takePendingScroll: () => number | null;
   enterDayPick: (targetZoomPercent: number) => void;
   exitDayPick: (afterIso?: string) => void;
+  /** Zoom back centred on the nearest hour under the current day-pick centre. */
+  exitDayPickAtCentreHour: () => void;
   recenterFocusedDay: () => void;
   /** Seed browse progress from focusedDate (call when engaging day-pick). */
   syncDayBrowseFromFocus: () => void;
@@ -97,6 +100,7 @@ function createViewport(): TimelineViewport {
   let browseSpring: SpringValue | null = null;
   let stopBrowseLoop: (() => void) | null = null;
   let exitAfterIso: string | null = null;
+  let exitMinutes = MINUTES_PER_DAY / 2;
   let exitingDayPick = false;
 
   const contentHeight = computed(
@@ -382,6 +386,7 @@ function createViewport(): TimelineViewport {
     dayPickActive.value = false;
     exitingDayPick = false;
     exitAfterIso = null;
+    exitMinutes = MINUTES_PER_DAY / 2;
     zoomPercent.value = clampZoom(priorZoomPercent.value);
     revealAxisChrome();
   }
@@ -405,7 +410,7 @@ function createViewport(): TimelineViewport {
       }
       zoomSpring.jump(target);
       setZoomUnclamped(target, vh / 2);
-      if (dayPickActive.value) recenterFocusedDay();
+      if (dayPickActive.value && !exitingDayPick) recenterFocusedDay();
       onRest?.();
       return;
     }
@@ -447,20 +452,39 @@ function createViewport(): TimelineViewport {
     animateZoomTo(target);
   }
 
+  /** Centre `minutes` of `iso`, including midnight (jumpToDate treats 0 as a top pin). */
+  function centerOnMinutes(iso: string, minutes: number) {
+    stopScrollAnim();
+    ensureDateInStrip(iso);
+    focusedDate.value = iso;
+    const vh = viewportHeight.value;
+    const y = absoluteY(
+      originDate.value,
+      iso,
+      minutes,
+      zoomPercent.value,
+      vh,
+    );
+    const max = Math.max(0, contentHeight.value - vh);
+    requestScrollTo(Math.min(max, Math.max(0, y - vh / 2)));
+  }
+
   function finishExitDayPick() {
     stopBrowseAnim();
     exitingDayPick = false;
     dayPickActive.value = false;
     const iso = exitAfterIso ?? focusedDate.value;
+    const minutes = exitMinutes;
     exitAfterIso = null;
+    exitMinutes = MINUTES_PER_DAY / 2;
     zoomPercent.value = clampZoom(priorZoomPercent.value);
     revealAxisChrome();
-    // Single land at noon — matches day-pick recenter; avoid second jump to 00:00
-    jumpToDate(iso, MINUTES_PER_DAY / 2);
+    centerOnMinutes(iso, minutes);
     syncDayBrowseFromFocus();
   }
 
-  function exitDayPick(afterIso?: string) {
+  function exitDayPick(afterIso?: string, minutes = MINUTES_PER_DAY / 2) {
+    exitMinutes = minutes;
     if (!dayPickActive.value) {
       if (afterIso) jumpToDate(afterIso, MINUTES_PER_DAY / 2);
       return;
@@ -479,6 +503,26 @@ function createViewport(): TimelineViewport {
     animateZoomTo(priorZoomPercent.value, () => {
       finishExitDayPick();
     });
+  }
+
+  function exitDayPickAtCentreHour() {
+    if (!dayPickActive.value) return;
+    const snap = snapProgressToHour(dayBrowseProgress.value);
+    const maxDay = TOTAL_DAYS - 1;
+    let dayIndex = snap.dayIndex;
+    let minutes = snap.minutes;
+    let progress = snap.progress;
+    if (dayIndex > maxDay) {
+      dayIndex = maxDay;
+      minutes = 23 * 60;
+      progress = dayIndex + minutes / MINUTES_PER_DAY - 0.5;
+    } else if (dayIndex < 0) {
+      dayIndex = 0;
+      minutes = 0;
+      progress = -0.5;
+    }
+    applyDayBrowseProgress(progress);
+    exitDayPick(addDays(originDate.value, dayIndex), minutes);
   }
 
   function takePendingScroll(): number | null {
@@ -513,6 +557,7 @@ function createViewport(): TimelineViewport {
     takePendingScroll,
     enterDayPick,
     exitDayPick,
+    exitDayPickAtCentreHour,
     recenterFocusedDay,
     syncDayBrowseFromFocus,
     nudgeDayBrowse,

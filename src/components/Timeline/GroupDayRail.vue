@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useGroupSandboxCamera } from "../../composables/useGroupSandboxCamera";
+import {
+  COAST_RATE_PAGE,
+  DAY_PICK_DWELL_MS,
+  VelocityTracker,
+  createRailRecenter,
+  createReleaseCoast,
+} from "../../lib/timeline/inertialCoast";
 import { prefersReducedMotion } from "../../lib/timeline/spring";
 import { railLoadIn, railLoadInCssVars } from "../../lib/motion/railLoadIn";
 import {
@@ -14,13 +21,15 @@ import {
 const RAIL_RADIUS = GROUP_DAY_RAIL_RADIUS;
 const SLOT_COUNT = RAIL_RADIUS * 2 + 1;
 const WHEEL_PX_PER_DAY = 48;
-const WHEEL_IDLE_MS = 220;
+const RAIL_SPEED_CAP = 0.015;
+const RAIL_STOP_SPEED = 0.00004;
 
 const {
   focusedDay,
   jumpToDay,
   enterDayPick,
   exitDayPick,
+  exitDayPickAtCentreHour,
   dayPickActive,
   dayBrowseProgress,
   viewportHeight,
@@ -41,13 +50,27 @@ let loadInTimer: ReturnType<typeof setTimeout> | null = null;
 const railMotionVars = railLoadInCssVars();
 const dragging = ref(false);
 let dragPointerId: number | null = null;
-let wheelIdleTimer: ReturnType<typeof setTimeout> | null = null;
 let dragMoved = false;
+const railVelocity = new VelocityTracker();
+let lastWheelAt = 0;
+let suppressDayClick = false;
 
-const railFrac = computed(() => {
-  if (!dayPickActive.value) return 0;
+const railCenter = ref(0);
+const railCentering = ref(false);
+const railRecenter = createRailRecenter((value, active) => {
+  railCenter.value = value;
+  railCentering.value = active;
+});
+
+function liveRailFrac(): number {
   const p = dayBrowseProgress.value;
   return p - Math.round(p);
+}
+
+const railFrac = computed(() => {
+  if (railCentering.value) return railCenter.value;
+  if (!dayPickActive.value) return 0;
+  return liveRailFrac();
 });
 
 const railTrackStyle = computed(() => ({
@@ -90,21 +113,28 @@ function targetDayPickZoom(): number {
   return (slotH / (vh * DAY_VIEWPORTS_AT_100)) * 100;
 }
 
-function clearWheelIdle() {
-  if (wheelIdleTimer) {
-    clearTimeout(wheelIdleTimer);
-    wheelIdleTimer = null;
-  }
-}
+const pickCoast = createReleaseCoast({
+  rate: COAST_RATE_PAGE,
+  stopSpeed: RAIL_STOP_SPEED,
+  speedCap: RAIL_SPEED_CAP,
+  dwellMs: DAY_PICK_DWELL_MS,
+  applyDelta: (delta) => {
+    const before = dayBrowseProgress.value;
+    nudgeDayBrowse(delta);
+    return Math.abs(dayBrowseProgress.value - before) > 1e-8;
+  },
+  onCommit: () => {
+    if (dragging.value) return;
+    exitDayPickAtCentreHour();
+    railRecenter.begin(liveRailFrac(), prefersReducedMotion());
+  },
+  reducedMotion: prefersReducedMotion,
+});
 
-function scheduleWheelIdleExit() {
-  clearWheelIdle();
-  wheelIdleTimer = setTimeout(() => {
-    wheelIdleTimer = null;
-    if (!dragging.value) {
-      settleDayBrowse(() => exitDayPick());
-    }
-  }, WHEEL_IDLE_MS);
+function cancelPickCoast() {
+  pickCoast.cancel();
+  railVelocity.clear();
+  railRecenter.cancel();
 }
 
 function engageDayPick() {
@@ -113,7 +143,11 @@ function engageDayPick() {
 }
 
 function onSelect(day: number) {
-  clearWheelIdle();
+  if (suppressDayClick) {
+    suppressDayClick = false;
+    return;
+  }
+  cancelPickCoast();
   if (dayPickActive.value) {
     settleDayBrowse(() => exitDayPick(day));
     return;
@@ -133,17 +167,24 @@ function distClass(offset: number): string {
 function onWheel(e: WheelEvent) {
   e.preventDefault();
   e.stopPropagation();
+  railRecenter.cancel();
   engageDayPick();
+  const now = performance.now();
   nudgeDayBrowse(e.deltaY / WHEEL_PX_PER_DAY);
-  scheduleWheelIdleExit();
+  railVelocity.note(dayBrowseProgress.value, now);
+  const gap = lastWheelAt === 0 ? 81 : now - lastWheelAt;
+  lastWheelAt = now;
+  pickCoast.fling(gap > 80 ? 0 : railVelocity.velocity(now));
 }
 
 function onPointerDown(e: PointerEvent) {
   if (e.button !== 0) return;
   dragging.value = true;
   dragMoved = false;
+  suppressDayClick = false;
   dragPointerId = e.pointerId;
-  clearWheelIdle();
+  cancelPickCoast();
+  lastWheelAt = 0;
   (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
 }
 
@@ -157,6 +198,7 @@ function onPointerMove(e: PointerEvent) {
   const slotH = measureFocusSlotHeight();
   if (slotH <= 0) return;
   nudgeDayBrowse(-e.movementY / slotH);
+  railVelocity.note(dayBrowseProgress.value);
 }
 
 function onPointerUp(e: PointerEvent) {
@@ -169,9 +211,13 @@ function onPointerUp(e: PointerEvent) {
     /* already released */
   }
   if (dragMoved) {
-    settleDayBrowse(() => exitDayPick());
+    suppressDayClick = true;
+    pickCoast.fling(railVelocity.velocity());
+  } else if (dayPickActive.value) {
+    pickCoast.fling(0);
   }
   dragMoved = false;
+  railVelocity.clear();
 }
 
 function playLoadIn() {
@@ -206,7 +252,8 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
-  clearWheelIdle();
+  pickCoast.dispose();
+  railRecenter.dispose();
   if (loadInTimer) {
     clearTimeout(loadInTimer);
     loadInTimer = null;
