@@ -12,6 +12,11 @@ export interface TimedSpan {
    * Actual column is always the **leftmost free** (never skip an empty left column).
    */
   preferredLane?: number;
+  /**
+   * Column already chosen on an earlier day. Placed before free packing so
+   * an overnight activity keeps that column and neighbours flow around it.
+   */
+  fixedLane?: number;
 }
 
 export interface LaneAssignment {
@@ -103,7 +108,18 @@ export function assignLanes(items: TimedSpan[]): LaneAssignment[] {
   const laneSpans: Span[][] = [];
   const byId = new Map<string | number, number>();
 
-  for (const span of ordered) {
+  const pinned = ordered.filter(
+    (span) => span.fixedLane != null && span.fixedLane >= 0,
+  );
+  const free = ordered.filter(
+    (span) => span.fixedLane == null || span.fixedLane < 0,
+  );
+  for (const span of pinned) {
+    const lane = span.fixedLane as number;
+    placeInLane(laneSpans, lane, span);
+    byId.set(span.id, lane);
+  }
+  for (const span of free) {
     const lane = leftmostFreeLane(laneSpans, span);
     placeInLane(laneSpans, lane, span);
     byId.set(span.id, lane);

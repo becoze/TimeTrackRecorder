@@ -26,6 +26,7 @@ import {
   loadLanePrefs,
   paintAoBlock,
   paintHandles,
+  paintStationRing,
   paintJunctionBridge,
   paintJunctionNode,
   resolveLaneSnap,
@@ -444,9 +445,8 @@ function beginReleaseSettle(
  * Spine X for paint/hit: dragged AO follows pointer steplessly;
  * others spring toward lane target.
  *
- * An overnight AO holds one spring, owned by its start-day segment; the
- * continuation segment takes its own day's exact lane X so two different
- * per-day lanes can never fight over the same spring target.
+ * One AO, one spring. A continuation is pinned to the chronological start
+ * day's column, so the day split never aims that spring at a second lane.
  */
 function spineXForAo(aoId: number, lane: number, animated = true): number {
   return motion.spineXForId(aoId, lane, animated);
@@ -621,7 +621,7 @@ function hitTestTarget(contentX: number, contentY: number): HomeHit | null {
   for (const en of entries) {
     const layout = laneMap.get(en.ao.id);
     if (!layout) continue;
-    const spineX = spineXForAo(en.ao.id, layout.lane, !en.seg.openTop);
+    const spineX = spineXForAo(en.ao.id, layout.lane, true);
     const full = spanMinutesFromDayStart(en, dayStartAbs);
     const y0 = dayTop + yOffsetForMinutes(full.start, zoom, vh);
     const y1 = dayTop + yOffsetForMinutes(full.end, zoom, vh);
@@ -689,9 +689,11 @@ function encodeAbsSpan(startAbs: number, endAbs: number) {
   return encodeChronologicalSpan(org, a.date, a.minutes, b.date, b.minutes);
 }
 
-/** Wall-clock HH:MM label for absolute minutes. */
+/** Wall-clock HH:MM. The day boundary is 00:00 of the new day, not 24:00. */
 function clockLabel(abs: number): string {
-  return formatMinutesToTime(fromAbsoluteMinutes(originDate.value, abs).minutes);
+  const minutes = fromAbsoluteMinutes(originDate.value, abs).minutes;
+  if (Math.round(minutes) >= MINUTES_PER_DAY) return "00:00";
+  return formatMinutesToTime(minutes);
 }
 
 /** Stored span in absolute minutes (UTC → local vs origin). */
@@ -716,44 +718,48 @@ function lineContainsNow(ao: ActivityObject): boolean {
   return end > start && start <= now && now < end;
 }
 
-/** Wash the future stroke toward the page so it reads about 40% dimmer. */
-function dimPlanStroke(
+/** One mix, 40% toward white. Same station paint as a normal disc — not a second stroke. */
+function washPlanColour(fill: string): string {
+  const m = /^#([0-9a-f]{6})$/i.exec(fill.trim());
+  if (!m) return fill;
+  const n = Number.parseInt(m[1], 16);
+  const mix = (c: number) => Math.round(c * 0.6 + 255 * 0.4);
+  const r = mix((n >> 16) & 255);
+  const g = mix((n >> 8) & 255);
+  const b = mix(n & 255);
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+function paintWashedRail(
   ctx: CanvasRenderingContext2D,
   x: number,
   y0: number,
   y1: number,
+  colour: string,
 ) {
   const top = Math.min(y0, y1);
   const bot = Math.max(y0, y1);
   if (bot - top < 0.5) return;
-  ctx.save();
-  ctx.globalAlpha = 0.4;
-  ctx.strokeStyle = "#ffffff";
-  ctx.lineWidth = LINE_STROKE_W + 1;
+  ctx.strokeStyle = washPlanColour(colour);
+  ctx.lineWidth = LINE_STROKE_W;
   ctx.lineCap = "butt";
   ctx.beginPath();
   ctx.moveTo(x, top);
   ctx.lineTo(x, bot);
   ctx.stroke();
-  ctx.restore();
 }
 
-/** Same white wash as the future stroke, on the hollow station ring. */
-function dimPlanDisc(
+function paintSelectRing(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
-  scale = 1,
+  accent: string,
 ) {
-  const s = Math.max(0.5, scale);
-  ctx.save();
-  ctx.globalAlpha = 0.4;
-  ctx.strokeStyle = "#ffffff";
-  ctx.lineWidth = RING_STROKE_W * s;
   ctx.beginPath();
-  ctx.arc(x, y, DOT_RADIUS * s, 0, Math.PI * 2);
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2;
+  ctx.arc(x, y, DOT_RADIUS + 3.5, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.restore();
 }
 
 function liveSpanAbs(ao: ActivityObject): {
@@ -880,6 +886,9 @@ function dayLaneSpanInputs(entries: DayEntry[]) {
       manip.value?.id === en.ao.id
         ? manip.value.previewLane
         : lanePrefsById.get(en.ao.id),
+    fixedLane: en.seg.openTop
+      ? packedLaneForAo(en.ao.id, en.startAbs)
+      : undefined,
   }));
 }
 
@@ -1175,16 +1184,9 @@ function paint() {
       const junctionBridges = junctionLayout.bridges.filter((b) =>
         junctionInDay(b.minutes),
       );
-      const continuesFromPrevDay = new Map(
-        entries.map((en) => [en.ao.id, en.seg.openTop]),
-      );
       // Animated spine X via the AO that actually lives on this lane (not a partner).
       for (const node of junctionNodes) {
-        node.cx = spineXForAo(
-          node.ownerId,
-          node.lane,
-          !continuesFromPrevDay.get(node.ownerId),
-        );
+        node.cx = spineXForAo(node.ownerId, node.lane, true);
       }
       for (const bridge of junctionBridges) {
         const xA = junctionNodes.find(
@@ -1212,7 +1214,7 @@ function paint() {
         const y1 = dayTop + yOffsetForMinutes(en.seg.endMinutes, zoom, vh);
         return {
           id: en.ao.id,
-          x: spineXForAo(en.ao.id, layout.lane, !en.seg.openTop),
+          x: spineXForAo(en.ao.id, layout.lane, true),
           y0: Math.min(y0, y1) - DOT_RADIUS,
           y1: Math.max(y0, y1) + DOT_RADIUS,
         };
@@ -1229,7 +1231,7 @@ function paint() {
         const seg = en.seg;
         const layout = laneMap.get(ao.id);
         if (!layout) continue;
-        const spine = spineXForAo(ao.id, layout.lane, !seg.openTop);
+        const spine = spineXForAo(ao.id, layout.lane, true);
         if (!seg.openTop) chargeSpine.set(ao.id, spine);
         const x = spine - SPINE_X;
         const full = spanMinutesFromDayStart(en, dayStartAbs);
@@ -1314,21 +1316,35 @@ function paint() {
           const yEnd = Math.max(drawY0, drawY1);
           const discAtStart = !omit.omitStart && !seg.openTop;
           const discAtEnd = !omit.omitEnd && !seg.openBottom;
+          const colour = ao.colour || c.accent;
+          const selected = selectedId.value === ao.id;
           if (isDot) {
             if (span.startAbs >= nowAbs && discAtStart) {
-              dimPlanDisc(ctx, spine, drawY0);
+              paintStationRing(ctx, spine, drawY0, washPlanColour(colour), 1);
+              if (selected) paintSelectRing(ctx, spine, drawY0, c.accent);
             }
           } else if (span.startAbs >= nowAbs) {
-            dimPlanStroke(ctx, spine, yStart, yEnd);
-            if (discAtStart) dimPlanDisc(ctx, spine, drawY0);
-            if (discAtEnd) dimPlanDisc(ctx, spine, drawY1);
+            paintWashedRail(ctx, spine, yStart, yEnd, colour);
+            if (discAtStart) {
+              paintStationRing(ctx, spine, drawY0, washPlanColour(colour), 1);
+            }
+            if (discAtEnd) {
+              paintStationRing(ctx, spine, drawY1, washPlanColour(colour), 1);
+            }
+            if (selected) {
+              if (discAtStart) paintSelectRing(ctx, spine, drawY0, c.accent);
+              if (discAtEnd) paintSelectRing(ctx, spine, drawY1, c.accent);
+            }
           } else if (span.startAbs < nowAbs && span.endAbs > nowAbs) {
             const futureTop = Math.max(yStart, yNow);
             const futureBot = yEnd;
             if (futureBot - futureTop > 0.5) {
-              dimPlanStroke(ctx, spine, futureTop, futureBot);
+              paintWashedRail(ctx, spine, futureTop, futureBot, colour);
             }
-            if (discAtEnd) dimPlanDisc(ctx, spine, drawY1);
+            if (discAtEnd) {
+              paintStationRing(ctx, spine, drawY1, washPlanColour(colour), 1);
+              if (selected) paintSelectRing(ctx, spine, drawY1, c.accent);
+            }
             const yElapsedEnd = Math.min(drawY1, yNow);
             if (yElapsedEnd - drawY0 > 0.5) {
               const paintStart = !omit.omitStart && !seg.openTop;
@@ -1409,10 +1425,22 @@ function paint() {
       for (const node of junctionNodes) {
         const ny = dayTop + yOffsetForMinutes(node.minutes, zoom, vh);
         const scale = joinScaleForNode(node);
-        paintJunctionNode(ctx, node.cx, ny, node, scale);
-        if (dayStartAbs + node.minutes >= nowAbsJunction) {
-          dimPlanDisc(ctx, node.cx, ny, scale);
-        }
+        const futureNode = dayStartAbs + node.minutes >= nowAbsJunction;
+        paintJunctionNode(
+          ctx,
+          node.cx,
+          ny,
+          futureNode
+            ? {
+                ...node,
+                segments: node.segments.map((seg) => ({
+                  ...seg,
+                  colour: washPlanColour(seg.colour),
+                })),
+              }
+            : node,
+          scale,
+        );
       }
     }
 
