@@ -350,7 +350,7 @@ function createViewport(): TimelineViewport {
     if (dayPickActive.value) {
       abortDayPickInstant();
     }
-    jumpToDate(todayLocal(), minutesOfDay());
+    animateJumpToDate(todayLocal(), minutesOfDay());
   }
 
   function stopZoomAnim() {

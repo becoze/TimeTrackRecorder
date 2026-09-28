@@ -136,7 +136,7 @@ const {
   setViewportHeight,
   syncFocusedDateFromScroll,
   nudgeZoom,
-  jumpToNow,
+  jumpToDate,
   takePendingScroll,
 } = useTimelineViewport();
 
@@ -1978,7 +1978,7 @@ onMounted(async () => {
 
   await Promise.all([refresh(), loadCreateMethod()]);
 
-  jumpToNow();
+  jumpToDate(todayLocal(), minutesOfDay());
   requestAnimationFrame(() => {
     applyPendingScroll();
     invalidate();

@@ -162,7 +162,7 @@ export function runSpringFrameLoop(
   };
 }
 
-/** SPRING_CAMERA scroll used by Show on timeline and the group summary list. */
+/** SPRING_CAMERA scroll used by Show on timeline, toolbar Now, and the group summary list. */
 export function createCameraScroll(
   apply: (top: number) => void,
   current: () => number,
