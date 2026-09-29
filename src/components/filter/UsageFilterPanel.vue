@@ -1,4 +1,5 @@
 <script setup lang="ts">
+/** Public filter UI. In: the value and the colour reset set. Out: the next value, and apply when the user leaves. */
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import Chevron from "../ui/Chevron.vue";
 import TimeScroller from "./TimeScroller.vue";

@@ -278,6 +278,15 @@ async function loadUsage(cat: Category) {
   }
 }
 
+const filterDefaultColours = computed(() => {
+  const cat = openCat.value;
+  if (!cat) return [];
+  return defaultSelectedColours(
+    cat.colour,
+    (usages[cat.id] ?? []).map((r) => r.colour ?? ""),
+  );
+});
+
 function filteredUsage(id: number): ActivityObject[] {
   const rows = usages[id] ?? [];
   const f = filters[id];
@@ -864,8 +873,8 @@ function confirmDelete() {
           <div ref="panelDockRef" class="panel-dock">
           <CategoryPanel
             :category="openCat"
-            :usages="usages"
             :filters="filters"
+            :default-colours="filterDefaultColours"
             :usage-open="usageOpen"
             :filter-open="filterOpen"
             :colour-pick-for="colourPickFor"

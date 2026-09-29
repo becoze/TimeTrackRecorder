@@ -9,6 +9,7 @@ import type { ActivityObject } from "../models/types";
 export const DURATION_MINUTE_CAP = 120;
 export const DURATION_UNBOUNDED_SLOT = 121;
 
+/** Value a screen passes in and gets back. The screen keeps its own list and runs `applyUsageFilter`. */
 export type UsageFilterState = {
   dayFrom: string | null;
   dayTo: string | null;
@@ -155,12 +156,13 @@ export function completeTimePair(
   return { timeFrom: a, timeTo: b };
 }
 
+/** Reset set for the colour row: one seed colour plus the strokes already on the list. */
 export function defaultSelectedColours(
-  tagColour: string | null,
+  seedColour: string | null,
   usedStrokes: string[],
 ): string[] {
   const set = new Set<string>();
-  if (tagColour) set.add(tagColour.toUpperCase());
+  if (seedColour) set.add(seedColour.toUpperCase());
   for (const c of usedStrokes) {
     if (c) set.add(c.toUpperCase());
   }

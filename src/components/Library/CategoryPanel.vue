@@ -3,15 +3,15 @@ import UsageFilterPanel from "../filter/UsageFilterPanel.vue";
 import Chevron from "../ui/Chevron.vue";
 import { COLOUR_CYCLE } from "../../lib/timeline/colourCycle";
 import { isDotUtc } from "../../lib/timeline/aoInterval";
-import { defaultSelectedColours } from "../../lib/filter/usageFilter";
 import type { UsageFilterState } from "../../lib/filter/usageFilter";
 import type { ActivityObject } from "../../lib/models/types";
 import type { Category } from "../../lib/models/types";
 
 const props = defineProps<{
   category: Category;
-  usages: Record<number, ActivityObject[]>;
   filters: Record<number, UsageFilterState>;
+  /** Colour reset set for the open filter. The panel does not build it. */
+  defaultColours: string[];
   usageOpen: Record<number, boolean>;
   filterOpen: number | null;
   colourPickFor: number | null;
@@ -131,12 +131,7 @@ const id = () => props.category.id;
         v-if="usageOpen[id()] && filterOpen === id() && filters[id()]"
         class="filter-pop"
         :model-value="filters[id()]"
-        :default-colours="
-          defaultSelectedColours(
-            category.colour,
-            (usages[id()] ?? []).map((r) => r.colour ?? ''),
-          )
-        "
+        :default-colours="defaultColours"
         @update:model-value="emit('updateFilter', id(), $event)"
         @apply="emit('filterApply', id())"
       />
