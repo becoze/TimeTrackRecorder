@@ -432,7 +432,7 @@ onUnmounted(() => {
 .tag-tree {
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 0 0 0 20px;
 }
 .field-note :deep(.ao-note-editor) {
   min-height: 8rem;

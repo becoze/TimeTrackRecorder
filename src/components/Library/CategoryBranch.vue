@@ -23,6 +23,7 @@ const props = withDefaults(
     isExpanded: (id: number) => boolean;
     rowStyle: (id: number) => Record<string, string>;
     pickMode?: boolean;
+    usageLabel?: (id: number) => string;
   }>(),
   { pickMode: false },
 );
@@ -142,7 +143,6 @@ const kidsStyle = computed(() => ({
       >
         <Chevron :dir="isExpanded(node.category.id) ? 'down' : 'right'" />
       </button>
-      <span v-else class="chev-spacer" />
       <button
         type="button"
         class="tag-btn"
@@ -154,6 +154,9 @@ const kidsStyle = computed(() => ({
           :active="isOpen(node.category.id)"
         />
       </button>
+      <span v-if="usageLabel" class="usage-stat">{{
+        usageLabel(node.category.id)
+      }}</span>
       <button
         v-if="!pickMode"
         type="button"
@@ -180,6 +183,7 @@ const kidsStyle = computed(() => ({
           :is-expanded="isExpanded"
           :row-style="rowStyle"
           :pick-mode="pickMode"
+          :usage-label="usageLabel"
           @toggle-expand="(id, e) => emit('toggleExpand', id, e)"
           @toggle-panel="(c) => emit('togglePanel', c)"
           @tag-pointer-down="(c, e) => emit('tagPointerDown', c, e)"
@@ -192,15 +196,18 @@ const kidsStyle = computed(() => ({
 
 <style scoped>
 .branch {
+  --tag-gutter: 20px;
+  --tag-row-mid: 17px;
   list-style: none;
 }
 .branch.moving .tag-row {
   visibility: hidden;
 }
 .tag-row {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 12px;
   min-height: 34px;
 }
 .chev,
@@ -213,27 +220,40 @@ const kidsStyle = computed(() => ({
   padding: 0;
 }
 .chev {
-  width: 1.2rem;
-  height: 1.2rem;
+  position: absolute;
+  left: calc(var(--tag-gutter) * -1);
+  top: 0;
+  z-index: 1;
+  width: var(--tag-gutter);
+  height: 34px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   color: var(--color-text);
-  font-size: 20px;
-}
-.chev-spacer {
-  width: 1.2rem;
-  display: inline-block;
+  font-size: 16px;
 }
 .tag-btn {
   min-width: 0;
-  max-width: calc(100% - 2.6rem);
+  max-width: calc(100% - 2rem);
+}
+.tag-row:has(.usage-stat) .tag-btn {
+  max-width: calc(100% - 13.5rem);
+}
+.usage-stat {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text-muted);
+  font-size: 12px;
 }
 .grip {
   display: grid;
   grid-template-columns: 3px 3px;
   gap: 2px;
-  padding: 5px 4px;
+  margin-left: auto;
+  padding: 5px 2px;
   cursor: grab;
   flex: 0 0 auto;
 }
@@ -248,31 +268,34 @@ const kidsStyle = computed(() => ({
 }
 .kids {
   position: relative;
-  margin: 0 0 0 0.55rem;
-  padding: 0 0 0 0.9rem;
+  margin: 0;
+  padding: 0 0 0 var(--tag-gutter);
   list-style: none;
 }
 .kids > .branch {
   position: relative;
 }
-.kids > .branch::before {
-  content: "";
-  position: absolute;
-  left: -0.9rem;
-  top: 1rem;
-  width: 0.85rem;
-  border-top: 2px solid var(--color-border);
-}
+.kids > .branch::before,
 .kids > .branch::after {
   content: "";
   position: absolute;
-  left: -0.9rem;
+  left: calc(var(--tag-gutter) / -2);
+  z-index: 0;
+  pointer-events: none;
+  border-color: var(--color-border);
+}
+.kids > .branch::before {
+  top: var(--tag-row-mid);
+  width: calc(var(--tag-gutter) / 2);
+  border-top: 1px solid var(--color-border);
+}
+.kids > .branch::after {
   top: 0;
   bottom: 0;
-  border-left: 2px solid var(--color-border);
+  border-left: 1px solid var(--color-border);
 }
 .kids > .branch:last-child::after {
   bottom: auto;
-  height: 1rem;
+  height: var(--tag-row-mid);
 }
 </style>

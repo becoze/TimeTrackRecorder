@@ -31,7 +31,7 @@ const emit = defineEmits<{
   toggleFilter: [id: number];
   filterApply: [id: number];
   updateFilter: [id: number, f: UsageFilterState];
-  jump: [id: number];
+  usageRow: [id: number, e: MouseEvent];
   askDelete: [id: number];
   toggleColourPick: [id: number];
 }>();
@@ -113,6 +113,7 @@ const id = () => props.category.id;
         </span>
       </button>
       <button
+        v-if="usageOpen[id()]"
         type="button"
         class="filt"
         data-filter-toggle
@@ -127,7 +128,7 @@ const id = () => props.category.id;
         </svg>
       </button>
       <UsageFilterPanel
-        v-if="filterOpen === id() && filters[id()]"
+        v-if="usageOpen[id()] && filterOpen === id() && filters[id()]"
         class="filter-pop"
         :model-value="filters[id()]"
         :default-colours="
@@ -144,7 +145,11 @@ const id = () => props.category.id;
       v-if="usageOpen[id()] && filteredUsage(id()).length"
       class="usage"
     >
-      <li v-for="ao in filteredUsage(id())" :key="ao.id">
+      <li
+        v-for="ao in filteredUsage(id())"
+        :key="ao.id"
+        @click="emit('usageRow', ao.id, $event)"
+      >
         <span
           class="ao-mark"
           :class="isDotUtc(ao.start_at, ao.end_at) ? 'dot-mark' : 'line-mark'"
@@ -153,22 +158,6 @@ const id = () => props.category.id;
         <span class="dur">{{ usageRow(ao).duration }}</span>
         <span class="when">{{ usageRow(ao).time }}</span>
         <span class="day">{{ usageRow(ao).date }}</span>
-        <button
-          type="button"
-          class="go"
-          aria-label="Jump to activity"
-          @click="emit('jump', ao.id)"
-        >
-          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-            <path
-              d="M5 3.7c0-.55.58-.9 1.06-.62l7.1 4.3a.7.7 0 0 1 0 1.24l-7.1 4.3A.7.7 0 0 1 5 12.3V3.7z"
-              fill="var(--color-surface)"
-              stroke="currentColor"
-              stroke-width="1.35"
-              stroke-linejoin="round"
-            />
-          </svg>
-        </button>
       </li>
     </ul>
   </div>
@@ -181,7 +170,8 @@ const id = () => props.category.id;
   max-width: 100%;
   box-sizing: border-box;
   border: 1px solid var(--color-border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
+  corner-shape: squircle;
   padding: 8px 10px 10px;
   background: var(--color-surface);
   box-shadow: 0 1px 4px color-mix(in srgb, var(--color-text) 18%, transparent);
@@ -280,8 +270,6 @@ const id = () => props.category.id;
 }
 .used,
 .filt {
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
   cursor: pointer;
   font: inherit;
   font-size: 12px;
@@ -298,7 +286,11 @@ const id = () => props.category.id;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 2px 6px;
+  margin-left: auto;
+  padding: 2px;
+  border: none;
+  background: transparent;
+  color: var(--color-text-muted);
 }
 .fold {
   display: inline-flex;
@@ -319,6 +311,7 @@ const id = () => props.category.id;
   max-height: calc(7 * 1.7rem);
   overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--color-text-muted) transparent;
 }
@@ -339,12 +332,13 @@ const id = () => props.category.id;
 }
 .usage li {
   display: grid;
-  grid-template-columns: 18px 4.1rem 4.7rem 4.2rem 22px;
+  grid-template-columns: 18px 4.6rem minmax(0, 1fr) 4.8rem;
   align-items: center;
   column-gap: 6px;
   height: 1.7rem;
   font-size: 11px;
   white-space: nowrap;
+  cursor: pointer;
 }
 .dur {
   color: var(--color-text);
@@ -386,19 +380,5 @@ const id = () => props.category.id;
   margin-top: -3px;
   background: currentColor;
   border-radius: 1px;
-}
-.go {
-  width: 22px;
-  height: 22px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  margin: 0;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--color-text);
-  cursor: pointer;
-  line-height: 0;
 }
 </style>

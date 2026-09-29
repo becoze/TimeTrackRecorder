@@ -24,8 +24,11 @@ import {
   type HitZone,
   type RowBox,
 } from "../../lib/categories/drag";
-import { buildCategoryTree } from "../../lib/categories/nest";
-import { listActivitiesByCategory } from "../../lib/db/activities";
+import { buildCategoryTree, type CategoryTreeNode } from "../../lib/categories/nest";
+import {
+  listActivitiesByCategory,
+  listCategoryActivityJoins,
+} from "../../lib/db/activities";
 import {
   applyUsageFilter,
   defaultSelectedColours,
@@ -61,6 +64,12 @@ const usageOpen = ref<Record<number, boolean>>({});
 const filterOpen = ref<number | null>(null);
 const filters = reactive<Record<number, UsageFilterState>>({});
 const usages = reactive<Record<number, ActivityObject[]>>({});
+const ownUse = ref<Record<number, number>>({});
+const familyUse = ref<Record<number, number>>({});
+const skipAsk = ref(false);
+const askSkip = ref(false);
+const jumpAsk = ref<{ id: number; x: number; y: number } | null>(null);
+const jumpAskEl = ref<HTMLElement | null>(null);
 const pendingDelete = ref<number | null>(null);
 const colourPickFor = ref<number | null>(null);
 const movingId = ref<number | null>(null);
@@ -101,6 +110,7 @@ function onDocColourDown(e: PointerEvent) {
 
 onMounted(() => {
   void load();
+  void loadTagCounts();
   window.addEventListener("pointermove", onWinMove);
   window.addEventListener("pointerup", onWinUp);
   window.addEventListener("pointercancel", onWinUp);
@@ -115,6 +125,7 @@ onUnmounted(() => {
   window.removeEventListener("keydown", onKey);
   window.removeEventListener("resize", syncChrome);
   document.removeEventListener("pointerdown", onDocColourDown, true);
+  document.removeEventListener("pointerdown", onAskOutside, true);
   stopSprings?.();
   stopGhostSpring?.();
 });
@@ -126,6 +137,95 @@ const displayTree = computed(() => {
   return buildCategoryTree(
     applyMoveInMemory(categories.value, mid, s.parentId, s.beforeId),
   );
+});
+
+async function loadTagCounts() {
+  const joins = await listCategoryActivityJoins();
+  const own = new Map<number, Set<number>>();
+  for (const row of joins) {
+    let set = own.get(row.category_id);
+    if (!set) {
+      set = new Set();
+      own.set(row.category_id, set);
+    }
+    set.add(row.activity_id);
+  }
+  const ownOut: Record<number, number> = {};
+  const famOut: Record<number, number> = {};
+  function walk(node: CategoryTreeNode): Set<number> {
+    const set = new Set(own.get(node.category.id) ?? []);
+    for (const child of node.children) {
+      for (const id of walk(child)) set.add(id);
+    }
+    ownOut[node.category.id] = own.get(node.category.id)?.size ?? 0;
+    famOut[node.category.id] = set.size;
+    return set;
+  }
+  for (const node of tree.value) walk(node);
+  ownUse.value = ownOut;
+  familyUse.value = famOut;
+}
+
+function usageLabel(id: number): string {
+  const n = ownUse.value[id] ?? 0;
+  const nested = familyUse.value[id] ?? n;
+  return `${n} on tag · ${nested} with nested`;
+}
+
+watch(tree, () => void loadTagCounts());
+
+function closeAsk() {
+  jumpAsk.value = null;
+  document.removeEventListener("pointerdown", onAskOutside, true);
+}
+
+function onAskOutside(e: PointerEvent) {
+  const el = jumpAskEl.value;
+  if (el && e.target instanceof Node && el.contains(e.target)) return;
+  closeAsk();
+}
+
+function onUsageRow(id: number, e: MouseEvent) {
+  if (skipAsk.value) {
+    jumpAo(id);
+    return;
+  }
+  const dock = panelDockRef.value?.getBoundingClientRect();
+  if (!dock) return;
+  askSkip.value = false;
+  jumpAsk.value = {
+    id,
+    x: e.clientX - dock.left,
+    y: e.clientY - dock.top,
+  };
+  void nextTick(() =>
+    document.addEventListener("pointerdown", onAskOutside, true),
+  );
+}
+
+function confirmAsk() {
+  const ask = jumpAsk.value;
+  if (!ask) return;
+  if (askSkip.value) skipAsk.value = true;
+  closeAsk();
+  jumpAo(ask.id);
+}
+
+const askStyle = computed(() => {
+  const ask = jumpAsk.value;
+  const dock = panelDockRef.value;
+  if (!ask || !dock) return {};
+  const w = 196;
+  const h = 108;
+  const boxW = dock.clientWidth;
+  const boxH = dock.clientHeight;
+  let left = ask.x + 8;
+  if (left + w > boxW - 8) left = ask.x - w - 8;
+  if (left < 8) left = 8;
+  let top = ask.y;
+  if (top + h > boxH - 8) top = Math.max(8, boxH - h - 8);
+  if (top < 8) top = 8;
+  return { left: `${left}px`, top: `${top}px` };
 });
 
 const openCat = computed(() => {
@@ -582,7 +682,7 @@ function syncInsertLine() {
   }
   const r = row.getBoundingClientRect();
   const depth = slotDepth(categories.value, slot);
-  const left = 10 + depth * indentPx;
+  const left = 10 + 20 + depth * indentPx;
   insertLine.value = {
     top: r.top + r.height / 2 - box.top + scroll.scrollTop,
     left,
@@ -687,6 +787,7 @@ function onTreeScroll() {
 }
 
 watch(openCat, async () => {
+  closeAsk();
   await nextTick();
   syncChrome();
 });
@@ -722,6 +823,7 @@ function confirmDelete() {
               :is-open="isOpen"
               :is-expanded="isExpanded"
               :row-style="rowStyle"
+              :usage-label="usageLabel"
               @toggle-expand="toggleExpand"
               @toggle-panel="togglePanel"
               @tag-pointer-down="onTagPointerDown"
@@ -780,18 +882,39 @@ function confirmDelete() {
             @toggle-usage="
               (id) => {
                 usageOpen[id] = !usageOpen[id];
+                if (!usageOpen[id] && filterOpen === id) filterOpen = null;
                 void nextTick(syncChrome);
               }
             "
             @toggle-filter="(id) => (filterOpen = filterOpen === id ? null : id)"
             @filter-apply="applyFilter"
             @update-filter="(id, f) => (filters[id] = f)"
-            @jump="jumpAo"
+            @usage-row="onUsageRow"
             @ask-delete="pendingDelete = $event"
             @toggle-colour-pick="
               colourPickFor = colourPickFor === $event ? null : $event
             "
           />
+          <div
+            v-if="jumpAsk"
+            ref="jumpAskEl"
+            class="jump-ask"
+            :style="askStyle"
+          >
+            <p class="jump-ask-title">Show on canvas?</p>
+            <label class="jump-ask-skip">
+              <input v-model="askSkip" type="checkbox" />
+              Redirect without asking
+            </label>
+            <div class="jump-ask-actions">
+              <button type="button" class="jump-ask-btn" @click="closeAsk">
+                Cancel
+              </button>
+              <button type="button" class="jump-ask-btn ok" @click="confirmAsk">
+                OK
+              </button>
+            </div>
+          </div>
           </div>
         </div>
       </div>
@@ -898,7 +1021,7 @@ function confirmDelete() {
 .tree {
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 0 0 0 20px;
 }
 .insert-line {
   position: absolute;
@@ -948,6 +1071,52 @@ function confirmDelete() {
   width: 100%;
   min-width: 0;
   pointer-events: auto;
+}
+.jump-ask {
+  position: absolute;
+  z-index: 6;
+  width: 196px;
+  padding: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  corner-shape: squircle;
+  background: var(--color-surface);
+  box-shadow: 0 1px 4px rgba(26, 29, 36, 0.12);
+}
+.jump-ask-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+.jump-ask-skip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+.jump-ask-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.jump-ask-btn {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  corner-shape: squircle;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 12px;
+  padding: 3px 10px;
+  cursor: pointer;
+}
+.jump-ask-btn.ok {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: #fff;
 }
 .empty,
 .err {

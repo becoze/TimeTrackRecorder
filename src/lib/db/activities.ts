@@ -13,6 +13,19 @@ export interface CreateActivityInput {
 const SELECT_COLS = `id, uuid, topic, category_id, colour, start_at, end_at,
             note, parent_id, created_at, updated_at, deleted_at`;
 
+/** Live activities joined to each tag. One activity may appear on several tags. */
+export async function listCategoryActivityJoins(): Promise<
+  { category_id: number; activity_id: number }[]
+> {
+  const db = getDb();
+  return db.select<{ category_id: number; activity_id: number }[]>(
+    `SELECT j.category_id AS category_id, a.id AS activity_id
+     FROM activity_object_categories j
+     INNER JOIN activity_objects a ON a.id = j.activity_id
+     WHERE a.deleted_at IS NULL`,
+  );
+}
+
 /** Live AOs that have this tag (join). */
 export async function listActivitiesByCategory(
   categoryId: number,

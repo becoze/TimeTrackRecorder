@@ -57,6 +57,10 @@ export interface TimelineViewport {
   /** Spring-damped scroll to date/minutes (Show on timeline). Instant if reduce-motion. */
   animateJumpToDate: (isoDate: string, minutes?: number) => void;
   jumpToNow: () => void;
+  /** Library redirect: spring to this start once the canvas has landed on now. */
+  armCanvasFollow: (iso: string, minutes: number) => void;
+  noteCanvasAtNow: () => void;
+  clearCanvasAtNow: () => void;
   syncFocusedDateFromScroll: () => void;
   setScrollTop: (top: number) => void;
   setViewportHeight: (h: number) => void;
@@ -353,6 +357,37 @@ function createViewport(): TimelineViewport {
     animateJumpToDate(todayLocal(), minutesOfDay());
   }
 
+  /**
+   * Armed by Home before the canvas lands on now.
+   * Clearing `?ao=` remounts Home (page key is the full URL). The canvas
+   * that is going away must not take this; the one that stays snaps to now,
+   * then starts the spring.
+   */
+  let follow: { iso: string; minutes: number } | null = null;
+  let atNow = false;
+  let followToken = 0;
+
+  function armCanvasFollow(iso: string, minutes: number) {
+    follow = { iso, minutes };
+  }
+
+  function noteCanvasAtNow() {
+    atNow = true;
+    const f = follow;
+    if (!f) return;
+    const token = ++followToken;
+    requestAnimationFrame(() => {
+      if (token !== followToken || !atNow || follow !== f) return;
+      follow = null;
+      animateJumpToDate(f.iso, f.minutes);
+    });
+  }
+
+  function clearCanvasAtNow() {
+    atNow = false;
+    followToken += 1;
+  }
+
   function stopZoomAnim() {
     if (stopZoomLoop) {
       stopZoomLoop();
@@ -550,6 +585,9 @@ function createViewport(): TimelineViewport {
     jumpToDate,
     animateJumpToDate,
     jumpToNow,
+    armCanvasFollow,
+    noteCanvasAtNow,
+    clearCanvasAtNow,
     syncFocusedDateFromScroll,
     setScrollTop,
     setViewportHeight,

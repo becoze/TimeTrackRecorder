@@ -24,7 +24,7 @@ const GUTTER_PX = 5;
 const route = useRoute();
 const router = useRouter();
 const { selectedId, dismiss, select, activities, refresh } = useActivities();
-const { jumpToDate } = useTimelineViewport();
+const { armCanvasFollow } = useTimelineViewport();
 const hasEditor = computed(() => selectedId.value != null);
 
 const { effectiveReduce } = useReduceMotion();
@@ -95,7 +95,7 @@ async function openAoFromQuery() {
   const ao = activities.value.find((a) => a.id === id);
   if (!ao) return;
   const parts = utcIsoToLocalParts(ao.start_at);
-  jumpToDate(parts.date, parts.minutes);
+  armCanvasFollow(parts.date, parts.minutes);
   await select(id);
   await router.replace({ path: "/", query: {} });
 }

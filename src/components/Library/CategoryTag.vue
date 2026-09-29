@@ -62,12 +62,13 @@ watch(() => props.name, () => void nextTick(syncTip));
   gap: 3px;
   max-width: 11rem;
   padding: 0.2rem 0.5rem 0.2rem 0.4rem;
-  border-radius: 999px;
+  border-radius: var(--radius-md);
+  corner-shape: squircle;
   background: color-mix(in srgb, var(--tag-colour) 50%, var(--color-surface));
   color: var(--color-text);
   font-size: 13px;
   font-weight: 500;
-  line-height: 1.15;
+  line-height: 1.2;
   vertical-align: middle;
 }
 .hash {

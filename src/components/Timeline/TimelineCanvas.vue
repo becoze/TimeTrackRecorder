@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from "vue";
+import { useRoute } from "vue-router";
 import NowCluster from "./NowCluster.vue";
 import { useActivities } from "../../composables/useActivities";
 import { useCreateMethod } from "../../composables/useCreateMethod";
@@ -137,6 +138,8 @@ const {
   syncFocusedDateFromScroll,
   nudgeZoom,
   jumpToDate,
+  noteCanvasAtNow,
+  clearCanvasAtNow,
   takePendingScroll,
 } = useTimelineViewport();
 
@@ -146,7 +149,9 @@ const { activities, selectedId, refresh, create, select, dismiss, update } =
 const { createMethod, precisionBusy, load: loadCreateMethod } =
   useCreateMethod();
 
+const route = useRoute();
 const scrollEl = ref<HTMLElement | null>(null);
+let canvasAlive = true;
 const canvasEl = ref<HTMLCanvasElement | null>(null);
 
 const {
@@ -1977,13 +1982,22 @@ onMounted(async () => {
   window.addEventListener("keydown", onKeydown, true);
 
   await Promise.all([refresh(), loadCreateMethod()]);
+  if (!canvasAlive) return;
 
   jumpToDate(todayLocal(), minutesOfDay());
+  // `?ao=` is about to be cleared, which rebuilds Home. Leave the follow spring
+  // for the canvas that stays up.
+  const stayForFollow = route.query.ao == null;
   requestAnimationFrame(() => {
+    if (!canvasAlive) return;
     applyPendingScroll();
+    if (stayForFollow) noteCanvasAtNow();
     invalidate();
     // Match DayRail: double-rAF then play (Settings → Home remounts Timeline).
-    requestAnimationFrame(() => startAxisLoadIn());
+    requestAnimationFrame(() => {
+      if (!canvasAlive) return;
+      startAxisLoadIn();
+    });
   });
 
   startNowTicks();
@@ -1992,6 +2006,8 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  canvasAlive = false;
+  clearCanvasAtNow();
   registerCreateAbort(null);
   cancelAnimationFrame(rafId);
   stopEdgeScroll();
