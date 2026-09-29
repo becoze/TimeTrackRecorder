@@ -33,19 +33,85 @@ const label = computed(() => {
   });
 });
 
-const cells = computed(() => {
+type DayCell = {
+  iso: string | null;
+  day: number | null;
+  end: boolean;
+  mid: boolean;
+  tailL: boolean;
+  tailR: boolean;
+  capL: boolean;
+  capR: boolean;
+};
+
+function shiftIso(iso: string, days: number): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(y, m - 1, d + days);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+}
+
+function blank(): DayCell {
+  return {
+    iso: null,
+    day: null,
+    end: false,
+    mid: false,
+    tailL: false,
+    tailR: false,
+    capL: false,
+    capR: false,
+  };
+}
+
+const weeks = computed(() => {
   const { y, m } = yearMonth.value;
   const first = new Date(y, m - 1, 1);
   let mondayOffset = first.getDay() - 1;
   if (mondayOffset < 0) mondayOffset = 6;
   const daysInMonth = new Date(y, m, 0).getDate();
-  const out: { iso: string | null; day: number | null }[] = [];
-  for (let i = 0; i < mondayOffset; i++) out.push({ iso: null, day: null });
+  const cells: DayCell[] = [];
+  for (let i = 0; i < mondayOffset; i++) cells.push(blank());
   for (let d = 1; d <= daysInMonth; d++) {
     const iso = `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-    out.push({ iso, day: d });
+    cells.push({ ...blank(), iso, day: d });
   }
-  return out;
+  while (cells.length % 7 !== 0) cells.push(blank());
+
+  let lo: string | null = null;
+  let hi: string | null = null;
+  if (props.from) {
+    const b = props.to ?? props.from;
+    lo = props.from <= b ? props.from : b;
+    hi = props.from <= b ? b : props.from;
+  }
+  const single = lo != null && lo === hi;
+
+  const rows: DayCell[][] = [];
+  for (let i = 0; i < cells.length; i += 7) {
+    const row = cells.slice(i, i + 7);
+    if (lo && hi) {
+      row.forEach((c, col) => {
+        if (!c.iso) return;
+        const prev = shiftIso(c.iso, -1);
+        const next = shiftIso(c.iso, 1);
+        const prevIn = prev >= lo && prev <= hi;
+        const nextIn = next >= lo && next <= hi;
+        if (single) {
+          c.end = c.iso === lo;
+          return;
+        }
+        const inRange = c.iso >= lo && c.iso <= hi;
+        c.end = c.iso === lo || c.iso === hi;
+        c.mid = inRange && !c.end;
+        if (c.iso === lo && nextIn) c.tailR = true;
+        if (c.iso === hi && prevIn) c.tailL = true;
+        if ((c.tailL || c.mid) && col === 0 && prevIn) c.capL = true;
+        if ((c.tailR || c.mid) && col === 6 && nextIn) c.capR = true;
+      });
+    }
+    rows.push(row);
+  }
+  return rows;
 });
 
 function prevMonth() {
@@ -54,20 +120,6 @@ function prevMonth() {
   view.value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
 }
 
-function inRange(iso: string): boolean {
-  if (!props.from) return false;
-  const a = props.from;
-  const b = props.to ?? props.from;
-  const lo = a <= b ? a : b;
-  const hi = a <= b ? b : a;
-  return iso >= lo && iso <= hi;
-}
-
-function isEnd(iso: string): boolean {
-  if (!props.from) return false;
-  const b = props.to ?? props.from;
-  return iso === props.from || iso === b;
-}
 </script>
 
 <template>
@@ -92,22 +144,30 @@ function isEnd(iso: string): boolean {
     <div class="dow">
       <span v-for="w in ['M', 'T', 'W', 'T', 'F', 'S', 'S']" :key="w">{{ w }}</span>
     </div>
-    <div class="grid">
-      <button
-        v-for="(c, i) in cells"
-        :key="i"
-        type="button"
-        class="cell"
-        :class="{
-          empty: !c.iso,
-          in: c.iso && inRange(c.iso),
-          end: c.iso && isEnd(c.iso),
-        }"
-        :disabled="!c.iso"
-        @click="c.iso && emit('pick', c.iso)"
-      >
-        {{ c.day ?? "" }}
-      </button>
+    <div class="weeks">
+      <div v-for="(row, ri) in weeks" :key="ri" class="week">
+        <button
+          v-for="(c, i) in row"
+          :key="i"
+          type="button"
+          class="cell"
+          :class="{
+            empty: !c.iso,
+            mid: c.mid,
+            end: c.end,
+            'tail-l': c.tailL,
+            'tail-r': c.tailR,
+            'cap-l': c.capL,
+            'cap-r': c.capR,
+          }"
+          :disabled="!c.iso"
+          @click="c.iso && emit('pick', c.iso)"
+        >
+          <span v-if="c.tailL || c.tailR" class="tail" />
+          <span v-if="c.end" class="dot" />
+          <span class="n">{{ c.day ?? "" }}</span>
+        </button>
+      </div>
     </div>
   </div>
 </template>
@@ -135,37 +195,90 @@ function isEnd(iso: string): boolean {
   font: inherit;
   padding: 0 6px;
 }
-.dow,
-.grid {
+.dow {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  gap: 2px;
   text-align: center;
-}
-.dow {
   font-size: 10px;
   color: var(--color-text-muted);
   margin-bottom: 4px;
 }
+.weeks {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.week {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+}
 .cell {
+  position: relative;
   border: none;
   background: transparent;
   height: 28px;
-  border-radius: 999px;
+  padding: 0;
   font: inherit;
   font-size: 12px;
+  color: var(--color-text);
   cursor: pointer;
 }
 .cell.empty {
   cursor: default;
 }
-.cell.in {
+.cell.mid {
   background: #e8e8e8;
-  border-radius: 0;
 }
-.cell.end {
-  background: #2a2a2a;
-  color: #fff;
+.cell.mid.cap-l {
+  border-top-left-radius: 10px;
+  border-bottom-left-radius: 10px;
+  corner-shape: squircle;
+}
+.cell.mid.cap-r {
+  border-top-right-radius: 10px;
+  border-bottom-right-radius: 10px;
+  corner-shape: squircle;
+}
+.n {
+  position: relative;
+  z-index: 2;
+}
+.dot {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  top: 50%;
+  width: 28px;
+  height: 28px;
   border-radius: 999px;
+  background: #2a2a2a;
+  transform: translate(-50%, -50%);
+}
+.cell.end .n {
+  color: #fff;
+}
+.tail {
+  position: absolute;
+  z-index: 0;
+  top: 0;
+  height: 100%;
+  width: 50%;
+  background: #e8e8e8;
+}
+.tail-r .tail {
+  right: 0;
+}
+.tail-l .tail {
+  left: 0;
+}
+.tail-r.cap-r .tail {
+  border-top-right-radius: 10px;
+  border-bottom-right-radius: 10px;
+  corner-shape: squircle;
+}
+.tail-l.cap-l .tail {
+  border-top-left-radius: 10px;
+  border-bottom-left-radius: 10px;
+  corner-shape: squircle;
 }
 </style>

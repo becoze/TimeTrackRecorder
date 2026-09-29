@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import Chevron from "../ui/Chevron.vue";
-import AnalogClock from "./AnalogClock.vue";
+import TimeScroller from "./TimeScroller.vue";
 import CalendarRange from "./CalendarRange.vue";
 import DurationRuler from "./DurationRuler.vue";
 import { COLOUR_CYCLE } from "../../lib/timeline/colourCycle";
@@ -293,7 +293,7 @@ function resetAll() {
         </label>
       </div>
       <div v-if="clockFor" class="pop clock-pop">
-        <AnalogClock
+        <TimeScroller
           :minutes="
             parseHmToMin(
               clockFor === 'from' ? modelValue.timeFrom : modelValue.timeTo,
