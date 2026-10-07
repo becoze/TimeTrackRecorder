@@ -139,6 +139,7 @@ const kidsStyle = computed(() => ({
         type="button"
         class="chev"
         :aria-expanded="isExpanded(node.category.id)"
+        :aria-label="`${isExpanded(node.category.id) ? 'Collapse' : 'Expand'} ${node.category.name}`"
         @click="emit('toggleExpand', node.category.id, $event)"
       >
         <Chevron :dir="isExpanded(node.category.id) ? 'down' : 'right'" />
@@ -146,6 +147,7 @@ const kidsStyle = computed(() => ({
       <button
         type="button"
         class="tag-btn"
+        :aria-pressed="pickMode ? isOpen(node.category.id) : undefined"
         @click="onTagClick(node.category)"
       >
         <CategoryTag
@@ -171,6 +173,7 @@ const kidsStyle = computed(() => ({
       v-if="node.children.length"
       class="kids-clip"
       :style="clipStyle"
+      :inert="!expanded"
     >
       <ul ref="kidsRef" class="kids" :style="kidsStyle">
         <CategoryBranch

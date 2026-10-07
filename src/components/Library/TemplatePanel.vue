@@ -28,6 +28,9 @@ const emit = defineEmits<{
 
 const router = useRouter();
 const tagPickOpen = ref(false);
+const tagFieldRef = ref<HTMLElement | null>(null);
+const tagAddRef = ref<HTMLButtonElement | null>(null);
+const tagPopTop = ref(0);
 const pickExpanded = ref<Record<number, boolean>>({});
 
 const selectedTags = computed(() =>
@@ -41,8 +44,18 @@ function closeTagPick() {
 }
 
 function toggleTagPick() {
-  if (!tagPickOpen.value) emit("closeColourPick");
+  if (!tagPickOpen.value) {
+    emit("closeColourPick");
+    // Pin the pop's top while open so wrapping chips don't shift it.
+    tagPopTop.value = (tagFieldRef.value?.offsetHeight ?? 0) + 4;
+  }
   tagPickOpen.value = !tagPickOpen.value;
+}
+
+function escapeTagPick() {
+  const inPop = !!document.activeElement?.closest("[data-tag-pick]");
+  closeTagPick();
+  if (inPop) tagAddRef.value?.focus();
 }
 
 function persistTagIds(next: number[]) {
@@ -101,7 +114,7 @@ function onDocTagPickDown(e: PointerEvent) {
 function onKeydown(e: KeyboardEvent) {
   if (e.key !== "Escape" || !tagPickOpen.value) return;
   e.preventDefault();
-  closeTagPick();
+  escapeTagPick();
 }
 
 watch(
@@ -191,7 +204,7 @@ onUnmounted(() => {
         </div>
       </div>
     </div>
-    <div class="field-block tag-field">
+    <div ref="tagFieldRef" class="field-block tag-field">
       <span class="lbl">Tag</span>
       <div class="cat-picks" aria-label="Tag">
         <span v-for="cat in selectedTags" :key="cat.id" class="cat-pick">
@@ -203,6 +216,7 @@ onUnmounted(() => {
           />
         </span>
         <button
+          ref="tagAddRef"
           type="button"
           class="cat-add"
           data-tag-pick-toggle
@@ -212,7 +226,12 @@ onUnmounted(() => {
           + Tags
         </button>
       </div>
-      <div v-if="tagPickOpen" class="tag-pop" data-tag-pick>
+      <div
+        v-if="tagPickOpen"
+        class="tag-pop"
+        data-tag-pick
+        :style="{ top: `${tagPopTop}px` }"
+      >
         <div class="tag-pop-head">
           <span>Tags</span>
           <button type="button" class="tag-edit" @click="onEditTags">
@@ -369,9 +388,9 @@ onUnmounted(() => {
   border: none;
   background: transparent;
   padding: 0;
-  cursor: pointer;
 }
 .cat-add {
+  cursor: pointer;
   display: inline-flex;
   align-items: center;
   padding: 0.2rem 0.5rem;
@@ -388,7 +407,6 @@ onUnmounted(() => {
 .tag-pop {
   position: absolute;
   z-index: 12;
-  top: calc(100% + 4px);
   left: 0;
   min-width: 100%;
   width: max(100%, 16rem);

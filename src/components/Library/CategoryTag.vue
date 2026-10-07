@@ -92,6 +92,12 @@ watch(() => props.name, () => void nextTick(syncTip));
   font-size: 14px;
   line-height: 1;
   cursor: pointer;
+  position: relative;
+}
+.clear::after {
+  content: "";
+  position: absolute;
+  inset: -5px -8px;
 }
 
 .cat-tag.active {

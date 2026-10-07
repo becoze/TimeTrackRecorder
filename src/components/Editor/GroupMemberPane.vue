@@ -32,6 +32,9 @@ const note = ref("");
 const colour = ref("");
 const categoryIds = ref<number[]>([]);
 const tagPickOpen = ref(false);
+const tagFieldRef = ref<HTMLElement | null>(null);
+const tagAddRef = ref<HTMLButtonElement | null>(null);
+const tagPopTop = ref(0);
 const pickExpanded = ref<Record<number, boolean>>({});
 const saveError = ref<string | null>(null);
 const confirmDelete = ref(false);
@@ -206,7 +209,15 @@ function closeTagPick() {
 }
 
 function toggleTagPick() {
+  // Pin the pop's top while open so wrapping chips don't shift it.
+  if (!tagPickOpen.value) tagPopTop.value = (tagFieldRef.value?.offsetHeight ?? 0) + 4;
   tagPickOpen.value = !tagPickOpen.value;
+}
+
+function escapeTagPick() {
+  const inPop = !!document.activeElement?.closest("[data-tag-pick]");
+  closeTagPick();
+  if (inPop) tagAddRef.value?.focus();
 }
 
 function onEditTags() {
@@ -240,7 +251,7 @@ function onKeydown(e: KeyboardEvent) {
   if (e.key === "Escape") {
     if (tagPickOpen.value) {
       e.preventDefault();
-      closeTagPick();
+      escapeTagPick();
       return;
     }
     if (confirmDelete.value) {
@@ -322,7 +333,7 @@ async function confirmDeleteAction() {
         </div>
       </div>
 
-      <div class="field tag-field">
+      <div ref="tagFieldRef" class="field tag-field">
         <span class="label">Tag</span>
         <div class="cat-picks" aria-label="Tag">
           <span v-for="cat in selectedTags" :key="cat.id" class="cat-pick">
@@ -334,6 +345,7 @@ async function confirmDeleteAction() {
             />
           </span>
           <button
+            ref="tagAddRef"
             type="button"
             class="cat-add"
             data-tag-pick-toggle
@@ -343,7 +355,12 @@ async function confirmDeleteAction() {
             + Tags
           </button>
         </div>
-        <div v-if="tagPickOpen" class="tag-pop" data-tag-pick>
+        <div
+          v-if="tagPickOpen"
+          class="tag-pop"
+          data-tag-pick
+          :style="{ top: `${tagPopTop}px` }"
+        >
           <div class="tag-pop-head">
             <span>Tags</span>
             <button type="button" class="tag-edit" @click="onEditTags">
@@ -562,9 +579,9 @@ async function confirmDeleteAction() {
   border: none;
   background: transparent;
   padding: 0;
-  cursor: pointer;
 }
 .cat-add {
+  cursor: pointer;
   display: inline-flex;
   align-items: center;
   padding: 0.2rem 0.5rem;
@@ -581,7 +598,6 @@ async function confirmDeleteAction() {
 .tag-pop {
   position: absolute;
   z-index: 12;
-  top: calc(100% + 4px);
   left: 0;
   right: 0;
   max-height: 18rem;
@@ -612,6 +628,8 @@ async function confirmDeleteAction() {
   font: inherit;
   font-size: 11px;
   font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
   cursor: pointer;
 }
 .tag-empty {
