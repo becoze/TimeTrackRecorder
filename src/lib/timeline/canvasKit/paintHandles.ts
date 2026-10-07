@@ -1,4 +1,5 @@
 import { drawRoundedRect } from "./draw";
+import { canvasPaper } from "./font";
 import { DOT_RADIUS, SPINE_X } from "./metrics";
 
 export function paintHandles(
@@ -17,7 +18,7 @@ export function paintHandles(
   const topHy = y0 - DOT_RADIUS - 12;
   const botHy = y0 + DOT_RADIUS + 12;
   ctx.fillStyle = fill;
-  ctx.strokeStyle = "#ffffff";
+  ctx.strokeStyle = canvasPaper();
   ctx.lineWidth = 1.5;
   for (const yy of [topHy, botHy]) {
     drawRoundedRect(ctx, cx - 6, yy - 2.5, 12, 5, 2);

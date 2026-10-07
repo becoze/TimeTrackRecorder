@@ -1,9 +1,10 @@
 import { DOT_RADIUS, LINE_STROKE_W, SPINE_X } from "./metrics";
 import { truncate } from "./draw";
+import { canvasFont } from "./font";
 import { paintStationRing } from "./paintStation";
 
 export type AoPaintColors = {
-  accent: string;
+  select: string;
   text: string;
   muted: string;
 };
@@ -73,7 +74,7 @@ export function paintAoBlock(
 
     if (selected) {
       ctx.beginPath();
-      ctx.strokeStyle = c.accent;
+      ctx.strokeStyle = c.select;
       ctx.lineWidth = 2;
       ctx.arc(cx, y0, DOT_RADIUS + 3.5, 0, Math.PI * 2);
       ctx.stroke();
@@ -81,7 +82,7 @@ export function paintAoBlock(
 
     if (!ghost && labelMaxW > 8) {
       ctx.fillStyle = c.text;
-      ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
+      ctx.font = canvasFont(13, 700);
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
       ctx.fillText(truncate(ctx, topic, labelMaxW), cx + DOT_RADIUS + 8, y0);
@@ -116,7 +117,7 @@ export function paintAoBlock(
     }
 
     if (selected) {
-      ctx.strokeStyle = c.accent;
+      ctx.strokeStyle = c.select;
       ctx.lineWidth = 2;
       const rings = [openStart ? null : y0, openEnd ? null : y1];
       for (const yy of rings) {
@@ -131,7 +132,7 @@ export function paintAoBlock(
   const labelX = cx + DOT_RADIUS + 8;
   if (!ghost && h >= 18 && labelMaxW > 8) {
     ctx.fillStyle = c.text;
-    ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
+    ctx.font = canvasFont(13, 700);
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     ctx.fillText(
@@ -142,7 +143,7 @@ export function paintAoBlock(
   }
   if (!ghost && h >= 34 && labelMaxW > 40) {
     ctx.fillStyle = c.muted;
-    ctx.font = '11px "Segoe UI", system-ui, sans-serif';
+    ctx.font = canvasFont(11);
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     const range = `${startLabel.slice(0, 5)} – ${endLabel.slice(0, 5)}`;

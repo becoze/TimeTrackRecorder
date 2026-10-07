@@ -17,6 +17,7 @@ export {
 } from "./metrics";
 export { snapAbsMinutes } from "./clock";
 export { drawRoundedRect, truncate } from "./draw";
+export { canvasFont, canvasPaper } from "./font";
 export { paintStationRing } from "./paintStation";
 export { paintAoBlock, type AoPaintColors, type PaintAoBlockOpts } from "./paintBlock";
 export { paintJunctionBridge, paintJunctionNode } from "./paintJunction";

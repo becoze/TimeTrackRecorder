@@ -20,6 +20,7 @@ import {
   SPINE_X,
   applyOverlapLaneSwap,
   applySoftJoinSnap,
+  canvasFont,
   clampGhostSpineX,
   drawRoundedRect,
   hitTestSpans,
@@ -583,6 +584,7 @@ function colors() {
     text: readCssVar("--color-text", "#1a1d24"),
     muted: readCssVar("--color-text-muted", "#5c6573"),
     accent: readCssVar("--color-accent", "#2b6cb0"),
+    select: readCssVar("--red", "#da291c"),
     now: readCssVar("--timeline-now", "#c53030"),
     ghost: readCssVar("--timeline-ghost", "#c5cad3"),
     axisBg: readCssVar("--timeline-axis-bg", "#f0f2f5"),
@@ -978,7 +980,7 @@ function paintBlock(
     openStart: opts.openStart,
     openEnd: opts.openEnd,
     labelMaxW: opts.labelMaxW,
-    c: { accent: c.accent, text: c.text, muted: c.muted },
+    c: { select: c.select, text: c.text, muted: c.muted },
     paintDoing:
       doing && !opts.isDot
         ? ({ cx, y0, y1, paintStart, paintEnd, alphaMul }) => {
@@ -992,7 +994,7 @@ function paintBlock(
               paintEnd,
               pauseArmed: !!pauseArmed,
               selected: opts.selected,
-              selectedAccent: c.accent,
+              selectedAccent: c.select,
               alphaMul,
               metrics: doingMetrics(),
             });
@@ -1069,7 +1071,7 @@ function paint() {
     ctx.fillRect(AXIS_WIDTH, dayTop, contentW, dayH);
 
     ctx.save();
-    ctx.font = '12px "Segoe UI", system-ui, sans-serif';
+    ctx.font = canvasFont(13);
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
 
@@ -1088,8 +1090,8 @@ function paint() {
           ctx.globalAlpha = li.opacity;
           ctx.fillStyle = isMajor ? c.text : c.muted;
           ctx.font = isMajor
-            ? '600 12px "Segoe UI", system-ui, sans-serif'
-            : '12px "Segoe UI", system-ui, sans-serif';
+            ? canvasFont(13, 700)
+            : canvasFont(13);
           ctx.fillText(formatHourLabel(hour), AXIS_WIDTH - 10, y + li.dy);
           ctx.restore();
         }
@@ -1098,10 +1100,10 @@ function paint() {
       // Day stamp lives in the axis beside 00:00 (no header band in content).
       if (showAxisText && hour === 0) {
         ctx.fillStyle = isToday ? c.accent : c.text;
-        ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
+        ctx.font = canvasFont(11, 700);
         ctx.fillText(formatAxisDayMonth(date), AXIS_WIDTH - 10, y + 15);
         ctx.fillStyle = c.muted;
-        ctx.font = '10px "Segoe UI", system-ui, sans-serif';
+        ctx.font = canvasFont(11);
         ctx.fillText(date.slice(0, 4), AXIS_WIDTH - 10, y + 27);
       }
 
@@ -1326,7 +1328,7 @@ function paint() {
           if (isDot) {
             if (span.startAbs >= nowAbs && discAtStart) {
               paintStationRing(ctx, spine, drawY0, washPlanColour(colour), 1);
-              if (selected) paintSelectRing(ctx, spine, drawY0, c.accent);
+              if (selected) paintSelectRing(ctx, spine, drawY0, c.select);
             }
           } else if (span.startAbs >= nowAbs) {
             paintWashedRail(ctx, spine, yStart, yEnd, colour);
@@ -1337,8 +1339,8 @@ function paint() {
               paintStationRing(ctx, spine, drawY1, washPlanColour(colour), 1);
             }
             if (selected) {
-              if (discAtStart) paintSelectRing(ctx, spine, drawY0, c.accent);
-              if (discAtEnd) paintSelectRing(ctx, spine, drawY1, c.accent);
+              if (discAtStart) paintSelectRing(ctx, spine, drawY0, c.select);
+              if (discAtEnd) paintSelectRing(ctx, spine, drawY1, c.select);
             }
           } else if (span.startAbs < nowAbs && span.endAbs > nowAbs) {
             const futureTop = Math.max(yStart, yNow);
@@ -1348,7 +1350,7 @@ function paint() {
             }
             if (discAtEnd) {
               paintStationRing(ctx, spine, drawY1, washPlanColour(colour), 1);
-              if (selected) paintSelectRing(ctx, spine, drawY1, c.accent);
+              if (selected) paintSelectRing(ctx, spine, drawY1, c.select);
             }
             const yElapsedEnd = Math.min(drawY1, yNow);
             if (yElapsedEnd - drawY0 > 0.5) {
@@ -1364,7 +1366,7 @@ function paint() {
                 paintEnd,
                 pauseArmed: false,
                 selected: selectedId.value === ao.id,
-                selectedAccent: c.accent,
+                selectedAccent: c.select,
                 alphaMul: 1,
                 metrics: doingMetrics(),
               });
@@ -1527,7 +1529,7 @@ function paint() {
     const label = isDot
       ? clockLabel(snapA)
       : `${clockLabel(snapA)} – ${clockLabel(snapB)}`;
-    ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
+    ctx.font = canvasFont(11, 700);
     const lw = ctx.measureText(label).width;
     const ly = isDot ? y0 : (y0 + y1) / 2;
     const lx = Math.min(cssW - lw - 16, spineX + DOT_RADIUS + 10);
@@ -1536,7 +1538,7 @@ function paint() {
     ctx.globalAlpha = 0.92;
     ctx.fill();
     ctx.globalAlpha = 1;
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = c.surface;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(label, lx + (lw + 10) / 2, ly);
@@ -1571,7 +1573,7 @@ function paint() {
       indLabel = `${clockLabel(snapStart)} – ${clockLabel(snapEnd)}`;
     }
     const indY = yView(indAbs);
-    ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
+    ctx.font = canvasFont(11, 700);
     const ilw = ctx.measureText(indLabel).width;
     const ilx = Math.min(cssW - ilw - 16, sx + DOT_RADIUS + 10);
     drawRoundedRect(ctx, ilx, indY - 10, ilw + 10, 18, 3);
@@ -1579,7 +1581,7 @@ function paint() {
     ctx.globalAlpha = 0.92;
     ctx.fill();
     ctx.globalAlpha = 1;
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = c.surface;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(indLabel, ilx + (ilw + 10) / 2, indY);
@@ -1605,12 +1607,12 @@ function paint() {
       ctx.fillStyle = c.preview;
       ctx.arc(startX, sy, DOT_RADIUS + 1, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = "#ffffff";
+      ctx.strokeStyle = c.surface;
       ctx.lineWidth = 2;
       ctx.stroke();
 
       ctx.fillStyle = c.preview;
-      ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
+      ctx.font = canvasFont(11, 700);
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
       ctx.fillText(
@@ -1647,17 +1649,17 @@ function paint() {
       ctx.arc(ghostX, gy, DOT_RADIUS, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
-      ctx.strokeStyle = "#ffffff";
+      ctx.strokeStyle = c.surface;
       ctx.lineWidth = 2;
       ctx.stroke();
 
       const gLabel = clockLabel(precision.value.ghostAbs);
-      ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
+      ctx.font = canvasFont(11, 700);
       const glw = ctx.measureText(gLabel).width;
       drawRoundedRect(ctx, ghostX + DOT_RADIUS + 8, gy - 10, glw + 10, 18, 3);
       ctx.fillStyle = c.preview;
       ctx.fill();
-      ctx.fillStyle = "#ffffff";
+      ctx.fillStyle = c.surface;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(gLabel, ghostX + DOT_RADIUS + 8 + (glw + 10) / 2, gy);
@@ -1679,7 +1681,7 @@ function paint() {
         : precision.value.phase === "start_committed"
           ? "Precision · click-hold to place end · Esc cancel"
           : "Precision · placing end — release to save · Esc cancel";
-    ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
+    ctx.font = canvasFont(11, 700);
     const tw = ctx.measureText(cue).width;
     const bx = AXIS_WIDTH + 12;
     const by = 10;
@@ -1688,7 +1690,7 @@ function paint() {
     ctx.globalAlpha = 0.92;
     ctx.fill();
     ctx.globalAlpha = 1;
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = c.surface;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     ctx.fillText(cue, bx + 8, by + 11);

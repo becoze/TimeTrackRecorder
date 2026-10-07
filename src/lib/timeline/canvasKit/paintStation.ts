@@ -1,3 +1,4 @@
+import { canvasPaper } from "./font";
 import { DOT_RADIUS, RING_STROKE_W } from "./metrics";
 
 export function paintStationRing(
@@ -9,7 +10,7 @@ export function paintStationRing(
 ) {
   ctx.globalAlpha = alphaMul;
   ctx.beginPath();
-  ctx.fillStyle = "#ffffff";
+  ctx.fillStyle = canvasPaper();
   ctx.arc(cx, cy, DOT_RADIUS, 0, Math.PI * 2);
   ctx.fill();
   ctx.strokeStyle = fill;

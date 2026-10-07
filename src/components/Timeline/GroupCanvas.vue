@@ -12,6 +12,7 @@ import {
   SPINE_X,
   applyOverlapLaneSwap,
   applySoftJoinSnap,
+  canvasFont,
   clampGhostSpineX,
   drawRoundedRect,
   hitTestSpans,
@@ -133,6 +134,7 @@ function colors() {
     text: readCssVar("--color-text", "#1a1d24"),
     muted: readCssVar("--color-text-muted", "#5c6573"),
     accent: readCssVar("--color-accent", "#2b6cb0"),
+    select: readCssVar("--red", "#da291c"),
     ghost: readCssVar("--timeline-ghost", "#c5cad3"),
     axisBg: readCssVar("--timeline-axis-bg", "#f0f2f5"),
     preview: readCssVar("--timeline-preview", "#2b6cb0"),
@@ -666,7 +668,7 @@ function paint() {
     ctx.fillRect(AXIS_WIDTH, dayTop, cssW - AXIS_WIDTH, dayH);
 
     ctx.save();
-    ctx.font = '12px "Segoe UI", system-ui, sans-serif';
+    ctx.font = canvasFont(13);
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
 
@@ -683,8 +685,8 @@ function paint() {
           ctx.globalAlpha = li.opacity;
           ctx.fillStyle = isMajor ? c.text : c.muted;
           ctx.font = isMajor
-            ? '600 12px "Segoe UI", system-ui, sans-serif'
-            : '12px "Segoe UI", system-ui, sans-serif';
+            ? canvasFont(13, 700)
+            : canvasFont(13);
           ctx.fillText(formatRelHourLabel(abs), AXIS_WIDTH - 10, y + li.dy);
           ctx.restore();
         }
@@ -847,7 +849,7 @@ function paint() {
       omitStartDisc: omit.omitStart,
       omitEndDisc: omit.omitEnd,
       labelMaxW,
-      c: { accent: c.accent, text: c.text, muted: c.muted },
+      c: { select: c.select, text: c.text, muted: c.muted },
     });
     if (showHandles) {
       paintHandles(ctx, {
@@ -889,14 +891,14 @@ function paint() {
       selected: false,
       ghost: true,
       labelMaxW: 120,
-      c: { accent: c.accent, text: c.text, muted: c.muted },
+      c: { select: c.select, text: c.text, muted: c.muted },
     });
     const snapA = snapAbsMinutes(a);
     const snapB = snapAbsMinutes(b);
     const label = isDot
       ? formatRelStamp(snapA)
       : `${formatRelStamp(snapA)} – ${formatRelStamp(snapB)}`;
-    ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
+    ctx.font = canvasFont(11, 700);
     const lw = ctx.measureText(label).width;
     const ly = isDot ? y0 : (y0 + y1) / 2;
     const lx = Math.min(cssW - lw - 16, spineX + DOT_RADIUS + 10);
@@ -905,7 +907,7 @@ function paint() {
     ctx.globalAlpha = 0.92;
     ctx.fill();
     ctx.globalAlpha = 1;
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = c.surface;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(label, lx + (lw + 10) / 2, ly);
@@ -934,7 +936,7 @@ function paint() {
       indLabel = `${formatRelStamp(snapStart)} – ${formatRelStamp(snapEnd)}`;
     }
     const indY = yView(indAbs);
-    ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
+    ctx.font = canvasFont(11, 700);
     const ilw = ctx.measureText(indLabel).width;
     const ilx = Math.min(cssW - ilw - 16, sx + DOT_RADIUS + 10);
     drawRoundedRect(ctx, ilx, indY - 10, ilw + 10, 18, 3);
@@ -942,7 +944,7 @@ function paint() {
     ctx.globalAlpha = 0.92;
     ctx.fill();
     ctx.globalAlpha = 1;
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = c.surface;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(indLabel, ilx + (ilw + 10) / 2, indY);
@@ -966,11 +968,11 @@ function paint() {
       ctx.fillStyle = c.preview;
       ctx.arc(startX, sy, DOT_RADIUS + 1, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = "#ffffff";
+      ctx.strokeStyle = c.surface;
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.fillStyle = c.preview;
-      ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
+      ctx.font = canvasFont(11, 700);
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
       ctx.fillText(
@@ -1007,16 +1009,16 @@ function paint() {
       ctx.arc(ghostX, gy, DOT_RADIUS, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
-      ctx.strokeStyle = "#ffffff";
+      ctx.strokeStyle = c.surface;
       ctx.lineWidth = 2;
       ctx.stroke();
       const gLabel = formatRelStamp(precision.value.ghostAbs);
-      ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
+      ctx.font = canvasFont(11, 700);
       const glw = ctx.measureText(gLabel).width;
       drawRoundedRect(ctx, ghostX + DOT_RADIUS + 8, gy - 10, glw + 10, 18, 3);
       ctx.fillStyle = c.preview;
       ctx.fill();
-      ctx.fillStyle = "#ffffff";
+      ctx.fillStyle = c.surface;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(gLabel, ghostX + DOT_RADIUS + 8 + (glw + 10) / 2, gy);
@@ -1027,14 +1029,14 @@ function paint() {
         : precision.value.phase === "start_committed"
           ? "Precision · click-hold to place end · Esc cancel"
           : "Precision · placing end — release to save · Esc cancel";
-    ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
+    ctx.font = canvasFont(11, 700);
     const tw = ctx.measureText(cue).width;
     drawRoundedRect(ctx, AXIS_WIDTH + 12, 10, tw + 16, 22, 4);
     ctx.fillStyle = c.preview;
     ctx.globalAlpha = 0.92;
     ctx.fill();
     ctx.globalAlpha = 1;
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = c.surface;
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     ctx.fillText(cue, AXIS_WIDTH + 20, 21);

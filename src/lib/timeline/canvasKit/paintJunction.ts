@@ -1,5 +1,6 @@
 import type { JunctionNode } from "../junctionLayout";
 import { drawRoundedRect } from "./draw";
+import { canvasPaper } from "./font";
 import { DOT_RADIUS, HALFTONE_STEP, RING_STROKE_W } from "./metrics";
 
 /** Multi-colour hollow junction ring — same outer size as paintStationRing. */
@@ -61,15 +62,15 @@ export function paintJunctionNode(
   }
   ctx.restore();
 
-  // White centre + thin inner hairline (joined-dot indicator look).
+  // Paper centre + thin inner hairline (joined-dot indicator look).
   ctx.beginPath();
-  ctx.fillStyle = "#ffffff";
+  ctx.fillStyle = canvasPaper();
   ctx.arc(cx, cy, rInner, 0, Math.PI * 2);
   ctx.fill();
   if (segs.length >= 2) {
     ctx.beginPath();
     ctx.arc(cx, cy, rInner, 0, Math.PI * 2);
-    ctx.strokeStyle = "rgba(255,255,255,0.95)";
+    ctx.strokeStyle = canvasPaper();
     ctx.lineWidth = Math.max(1, 1.25 * s);
     ctx.stroke();
   }
@@ -92,7 +93,7 @@ export function paintJunctionBridge(
   const cLeft = x0 <= x1 ? colour0 : colour1;
   const cRight = x0 <= x1 ? colour1 : colour0;
 
-  ctx.fillStyle = "#ffffff";
+  ctx.fillStyle = canvasPaper();
   drawRoundedRect(ctx, left, yTop, right - left, h, h / 2);
   ctx.fill();
 

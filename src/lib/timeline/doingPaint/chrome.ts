@@ -1,3 +1,4 @@
+import { canvasPaper } from "../canvasKit/font";
 import { diamondVerts, roundedPolygon } from "./geometry";
 import type { DoingChromeSpec, DoingMetrics, PlayHit } from "./types";
 
@@ -37,7 +38,7 @@ export function paintDoingChrome(spec: DoingChromeSpec): void {
     const hole = Math.max(1, m.dotR - m.ringW / 2);
     ctx.globalAlpha = alphaMul;
     ctx.beginPath();
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = canvasPaper();
     ctx.arc(cx, y0, hole, 0, Math.PI * 2);
     ctx.fill();
     ctx.beginPath();
@@ -53,7 +54,7 @@ export function paintDoingChrome(spec: DoingChromeSpec): void {
     const cr = diamondCr(m);
     ctx.globalAlpha = alphaMul;
     roundedPolygon(ctx, diamondVerts(cx, y1, hole), cr * (hole / r));
-    ctx.fillStyle = pauseArmed ? colour : "#ffffff";
+    ctx.fillStyle = pauseArmed ? colour : canvasPaper();
     ctx.fill();
     roundedPolygon(ctx, diamondVerts(cx, y1, r), cr);
     ctx.strokeStyle = colour;
