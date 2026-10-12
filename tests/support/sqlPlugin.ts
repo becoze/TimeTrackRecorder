@@ -1,0 +1,74 @@
+/**
+ * Test double for `@tauri-apps/plugin-sql`: the same `load` / `select` / `execute` shape,
+ * running real SQL on in-memory SQLite (sql.js).
+ *
+ * Args are bound by name (`$1`, `$2`, …). sql.js binds an array by order of first
+ * appearance, so `SET b = $2 WHERE a = $1` would silently swap values; named binding
+ * matches how the plugin (sqlx) numbers them.
+ */
+import initSqlJs, { type Database as SqlJsDatabase, type SqlValue } from "sql.js";
+
+type SqlJs = Awaited<ReturnType<typeof initSqlJs>>;
+
+let sqlJs: SqlJs | null = null;
+let current: SqlJsDatabase | null = null;
+
+async function engine(): Promise<SqlJs> {
+  sqlJs ??= await initSqlJs();
+  return sqlJs;
+}
+
+/** Replace the open database with an empty one (or one loaded from `bytes`). */
+export async function resetSqlite(bytes?: Uint8Array): Promise<void> {
+  const SQL = await engine();
+  current?.close();
+  current = new SQL.Database(bytes);
+}
+
+/** Bytes of the open database (used to write the capture fixture file). */
+export function exportSqlite(): Uint8Array {
+  return open().export();
+}
+
+function open(): SqlJsDatabase {
+  if (!current) throw new Error("sqlPlugin: call resetSqlite() before using the DB");
+  return current;
+}
+
+function named(args: unknown[]): Record<string, SqlValue> {
+  return Object.fromEntries(args.map((v, i) => [`$${i + 1}`, (v ?? null) as SqlValue]));
+}
+
+export default class Database {
+  static async load(_url: string): Promise<Database> {
+    if (!current) await resetSqlite();
+    return new Database();
+  }
+
+  async select<T>(sql: string, args: unknown[] = []): Promise<T> {
+    const stmt = open().prepare(sql);
+    try {
+      stmt.bind(named(args));
+      const rows: Record<string, SqlValue>[] = [];
+      while (stmt.step()) rows.push(stmt.getAsObject());
+      return rows as T;
+    } finally {
+      stmt.free();
+    }
+  }
+
+  async execute(sql: string, args: unknown[] = []): Promise<{ rowsAffected: number; lastInsertId: number }> {
+    const db = open();
+    const stmt = db.prepare(sql);
+    try {
+      stmt.bind(named(args));
+      while (stmt.step()) {
+        /* drain */
+      }
+    } finally {
+      stmt.free();
+    }
+    const id = db.exec("SELECT last_insert_rowid()")[0]?.values[0]?.[0];
+    return { rowsAffected: db.getRowsModified(), lastInsertId: Number(id ?? 0) };
+  }
+}

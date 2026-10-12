@@ -1,0 +1,116 @@
+// Characterization: pins today's behaviour (V3.3 T31). Zone: Australia/Sydney.
+import { describe, expect, test } from "vitest";
+import type { ActivityObject } from "../../src/lib/models/types";
+import {
+  applyUsageFilter,
+  completeDayPair,
+  completeTimePair,
+  defaultSelectedColours,
+  emptyUsageFilter,
+  parseHm,
+  type UsageFilterState,
+} from "../../src/lib/filter/usageFilter";
+import { isoToDmy, parseDayInput } from "../../src/lib/filter/dateFormat";
+import { buildDaySummary, formatDuration, sharePercent } from "../../src/lib/review/daySummary";
+import { localDateMinutesToUtcIso } from "../../src/lib/timeline/aoInterval";
+
+const at = (date: string, hhmm: string) => {
+  const [h, m] = hhmm.split(":").map(Number);
+  return localDateMinutesToUtcIso(date, h * 60 + m);
+};
+const ao = (id: number, start_at: string, end_at: string, colour = "#AAAAAA", topic = `t${id}`): ActivityObject => ({
+  id,
+  uuid: `u${id}`,
+  topic,
+  category_id: null,
+  colour,
+  start_at,
+  end_at,
+  note: null,
+  parent_id: null,
+  created_at: "",
+  updated_at: "",
+  deleted_at: null,
+});
+
+const rows = [
+  ao(1, at("2026-01-05", "09:00"), at("2026-01-05", "10:00"), "#AAAAAA"), // 60 min line
+  ao(2, at("2026-01-05", "12:00"), at("2026-01-05", "12:00"), "#AAAAAA"), // dot
+  ao(3, at("2026-01-06", "22:00"), at("2026-01-07", "03:00"), "#BBBBBB"), // overnight 300 min
+  ao(4, at("2026-01-08", "08:00"), at("2026-01-08", "08:20"), "#aaaaaa"), // 20 min, lower-case hex
+];
+const filter = (patch: Partial<UsageFilterState>): UsageFilterState => ({
+  ...emptyUsageFilter(),
+  selectedColours: ["#AAAAAA", "#BBBBBB"],
+  ...patch,
+});
+const ids = (f: UsageFilterState) => applyUsageFilter(rows, f).map((r) => r.id);
+
+describe("usage filter", () => {
+  test("no colour selected → nothing; colours match case-insensitively", () => {
+    expect(ids({ ...emptyUsageFilter() })).toEqual([]);
+    expect(ids(filter({ selectedColours: ["#aaaaaa"] }))).toEqual([1, 2, 4]);
+  });
+
+  test("day range (either order) matches any segment day", () => {
+    expect(ids(filter({ dayFrom: "2026-01-07", dayTo: "2026-01-06" }))).toEqual([3]);
+    expect(ids(filter({ dayFrom: "2026-01-07", dayTo: "2026-01-08" }))).toEqual([3, 4]);
+  });
+
+  test("time window overlaps segment minutes; a Dot counts when inside", () => {
+    expect(ids(filter({ timeFrom: "11:00", timeTo: "13:00" }))).toEqual([2]);
+    expect(ids(filter({ timeFrom: "02:00", timeTo: "02:30" }))).toEqual([3]);
+  });
+
+  test("duration bounds apply to Lines only; max above the cap means unbounded", () => {
+    expect(ids(filter({ durationMin: 30 }))).toEqual([1, 2, 3]);
+    expect(ids(filter({ durationMax: 30 }))).toEqual([2, 4]);
+    expect(ids(filter({ durationMax: 121 }))).toEqual([1, 2, 3, 4]);
+  });
+
+  test("PINNED: QA-N1 — unticking Line or Dot has no effect (showLine/showDot are both OR-ed)", () => {
+    expect(ids(filter({ includeLine: true, includeDot: false }))).toEqual([1, 2, 3, 4]);
+    expect(ids(filter({ includeLine: false, includeDot: true }))).toEqual([1, 2, 3, 4]);
+  });
+
+  test("pair completion and parsing helpers", () => {
+    expect(parseHm("7:05")).toBe(425);
+    expect(parseHm("24:00")).toBe(1440);
+    expect(parseHm("25:00")).toBeNull();
+    expect(completeDayPair("2026-01-05", null)).toEqual({ dayFrom: "2026-01-05", dayTo: "2026-01-05" });
+    expect(completeTimePair(null, "9:30")).toEqual({ timeFrom: "00:00", timeTo: "09:30" });
+    expect(completeTimePair("24:00", null)).toEqual({ timeFrom: "00:00", timeTo: "23:59" });
+    expect(defaultSelectedColours("#aaaaaa", ["#AAAAAA", "#bbbbbb", ""])).toEqual(["#AAAAAA", "#BBBBBB"]);
+  });
+
+  test("day input accepts D/M/YYYY or ISO; displays DD/MM/YYYY", () => {
+    expect(parseDayInput("5/1/2026")).toBe("2026-01-05");
+    expect(parseDayInput("2026-01-05")).toBe("2026-01-05");
+    expect(parseDayInput("Jan 5")).toBeNull();
+    expect(isoToDmy("2026-01-05")).toBe("05/01/2026");
+    expect(isoToDmy(null)).toBe("");
+  });
+});
+
+describe("review day summary", () => {
+  test("counts only the part of each activity on that local day", () => {
+    const s = buildDaySummary(rows, "2026-01-06");
+    expect(s.totalMinutes).toBe(120); // 22:00 → 24:00
+    expect(s.activities).toEqual([
+      { id: 3, topic: "t3", colour: "#BBBBBB", start_time: "22:00", end_time: "24:00", durationMinutes: 120 },
+    ]);
+  });
+
+  test("PINNED: CQ-B.2 — one 'Uncategorized' bucket whatever the tags (fixed in T32)", () => {
+    expect(buildDaySummary(rows, "2026-01-05").categories).toEqual([
+      { name: "Uncategorized", durationMinutes: 60, activityCount: 2 },
+    ]);
+    expect(buildDaySummary(rows, "2026-02-01").categories).toEqual([]);
+  });
+
+  test("duration text and share", () => {
+    expect([0, 45, 60, 135].map(formatDuration)).toEqual(["0m", "45m", "1h", "2h 15m"]);
+    expect(sharePercent(1, 3)).toBe(33);
+    expect(sharePercent(5, 0)).toBe(0);
+  });
+});

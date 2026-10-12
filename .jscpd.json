@@ -1,0 +1,8 @@
+{
+  "path": ["src"],
+  "format": ["typescript", "vue"],
+  "threshold": 5.71,
+  "reporters": ["console"],
+  "silent": true,
+  "gitignore": true
+}

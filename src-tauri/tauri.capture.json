@@ -1,0 +1,7 @@
+{
+  "identifier": "TimeTrackRecorder.Capture",
+  "build": {
+    "devUrl": "http://localhost:1430",
+    "beforeDevCommand": "npm run dev -- --port 1430"
+  }
+}
