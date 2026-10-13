@@ -1,4 +1,5 @@
-import type { ActivityObject } from "../models/types";
+import type { ActivityObject, Category } from "../models/types";
+import { buildCategoryTree, flattenTree } from "../categories/nest";
 import {
   aoDaySegments,
   aoDurationMinutes,
@@ -16,7 +17,9 @@ export interface DayActivityRow {
 }
 
 export interface CategoryBucket {
-  /** Display name — "Uncategorized" until Category UI exists. */
+  /** Tag id; null = "Uncategorized". */
+  id: number | null;
+  /** Tag name; nested tags show their parents ("Work › Dev"). */
   name: string;
   durationMinutes: number;
   activityCount: number;
@@ -51,14 +54,81 @@ export function sharePercent(part: number, total: number): number {
   return Math.round((part / total) * 100);
 }
 
+const UNCATEGORIZED = "Uncategorized";
+const PATH_SEPARATOR = " › ";
+
+/**
+ * Time per tag picked on each activity. An activity counts fully in each of its
+ * tags (as the Library usage counts do); untagged time goes to "Uncategorized".
+ * Longest first, ties in category-tree order, "Uncategorized" last.
+ */
+function bucketByTag(
+  day: ActivityObject[],
+  minutes: number[],
+  categories: Category[],
+): CategoryBucket[] {
+  const byId = new Map(categories.map((c) => [c.id, c]));
+  const pathOf = (c: Category): string => {
+    const parent = c.parent_id == null ? undefined : byId.get(c.parent_id);
+    return parent ? `${pathOf(parent)}${PATH_SEPARATOR}${c.name}` : c.name;
+  };
+  const nodes = new Map(
+    flattenTree(buildCategoryTree(categories)).map((n, rank) => [
+      n.category.id,
+      { category: n.category, rank },
+    ]),
+  );
+  const tagged = new Map<number, { bucket: CategoryBucket; rank: number }>();
+  const untagged: CategoryBucket = {
+    id: null,
+    name: UNCATEGORIZED,
+    durationMinutes: 0,
+    activityCount: 0,
+  };
+  const bucketFor = (node: { category: Category; rank: number }) => {
+    let entry = tagged.get(node.category.id);
+    if (!entry) {
+      entry = {
+        bucket: {
+          id: node.category.id,
+          name: pathOf(node.category),
+          durationMinutes: 0,
+          activityCount: 0,
+        },
+        rank: node.rank,
+      };
+      tagged.set(node.category.id, entry);
+    }
+    return entry.bucket;
+  };
+  day.forEach((a, i) => {
+    const tags = a.category_ids.flatMap((id) => nodes.get(id) ?? []);
+    const buckets = tags.length === 0 ? [untagged] : tags.map(bucketFor);
+    for (const bucket of buckets) {
+      bucket.durationMinutes += minutes[i];
+      bucket.activityCount += 1;
+    }
+  });
+  const out = [...tagged.values()]
+    .sort(
+      (x, y) =>
+        y.bucket.durationMinutes - x.bucket.durationMinutes || x.rank - y.rank,
+    )
+    .map((e) => e.bucket);
+  if (untagged.activityCount > 0) out.push(untagged);
+  return out;
+}
+
 /**
  * Build daily summary for `date` (YYYY-MM-DD).
  * Soft-deleted rows are assumed already filtered from `activities`.
  * Minutes counted are the portion that falls on that local day.
+ * `categories` are the live tags (names and tree order for the buckets).
  */
 export function buildDaySummary(
   activities: ActivityObject[],
   date: string,
+  categories: Category[],
 ): DaySummary {
   const day = activities
     .filter((a) => aoTouchesDate(a.start_at, a.end_at, date))
@@ -84,16 +154,14 @@ export function buildDaySummary(
 
   const totalMinutes = rows.reduce((sum, r) => sum + r.durationMinutes, 0);
 
-  const categories: CategoryBucket[] =
-    rows.length === 0
-      ? []
-      : [
-          {
-            name: "Uncategorized",
-            durationMinutes: totalMinutes,
-            activityCount: rows.length,
-          },
-        ];
-
-  return { date, totalMinutes, categories, activities: rows };
+  return {
+    date,
+    totalMinutes,
+    categories: bucketByTag(
+      day,
+      rows.map((r) => r.durationMinutes),
+      categories,
+    ),
+    activities: rows,
+  };
 }

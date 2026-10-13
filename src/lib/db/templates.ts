@@ -2,7 +2,7 @@ import { getDb } from "./client";
 import type { Template } from "../models/types";
 import { nextColour } from "../timeline/colourCycle";
 
-const SELECT_COLS = `id, uuid, category_id, colour, topic, note, sort_order, updated_at, deleted_at`;
+const SELECT_COLS = `id, uuid, colour, topic, note, sort_order, updated_at, deleted_at`;
 
 type TemplateRow = Omit<Template, "category_ids">;
 
@@ -35,7 +35,7 @@ export async function listCategoryIdsForTemplate(
   return rows.map((r) => r.category_id);
 }
 
-/** Replace template tags (pick order). Syncs `category_id` to the first tag. */
+/** Replace template tags (pick order); stamps updated_at (default now). */
 export async function setTemplateCategories(
   templateId: number,
   categoryIds: number[],
@@ -56,10 +56,8 @@ export async function setTemplateCategories(
   }
   const stamp = updatedAt ?? new Date().toISOString();
   await db.execute(
-    `UPDATE templates
-     SET category_id = $1, updated_at = $2
-     WHERE id = $3`,
-    [ids[0] ?? null, stamp, templateId],
+    `UPDATE templates SET updated_at = $1 WHERE id = $2`,
+    [stamp, templateId],
   );
 }
 
@@ -130,8 +128,8 @@ export interface UpsertTemplateInput {
   colour: string;
   topic: string;
   note: string | null;
-  category_id: number | null;
-  category_ids?: number[];
+  /** Tags in pick order. */
+  category_ids: number[];
   updated_at: string;
   deleted_at: string | null;
   sort_order?: number | null;
@@ -142,14 +140,12 @@ export async function insertTemplate(
 ): Promise<void> {
   const db = getDb();
   const sort = input.sort_order ?? (await nextSortOrder());
-  const ids = input.category_ids ?? (input.category_id != null ? [input.category_id] : []);
   await db.execute(
     `INSERT INTO templates
-      (uuid, category_id, colour, topic, note, sort_order, updated_at, deleted_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      (uuid, colour, topic, note, sort_order, updated_at, deleted_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
     [
       input.uuid,
-      ids[0] ?? null,
       input.colour,
       input.topic,
       input.note,
@@ -160,7 +156,7 @@ export async function insertTemplate(
   );
   const row = await getTemplateByUuid(input.uuid);
   if (!row) throw new Error("insertTemplate: row missing after insert");
-  await setTemplateCategories(row.id, ids, input.updated_at);
+  await setTemplateCategories(row.id, input.category_ids, input.updated_at);
 }
 
 export async function replaceTemplateByUuid(
@@ -169,17 +165,13 @@ export async function replaceTemplateByUuid(
   const current = await getTemplateByUuid(input.uuid);
   const sort =
     input.sort_order ?? current?.sort_order ?? (await nextSortOrder());
-  const ids =
-    input.category_ids ??
-    (input.category_id != null ? [input.category_id] : []);
   const db = getDb();
   await db.execute(
     `UPDATE templates
-     SET category_id = $1, colour = $2, topic = $3, note = $4,
-         sort_order = $5, updated_at = $6, deleted_at = $7
-     WHERE uuid = $8`,
+     SET colour = $1, topic = $2, note = $3,
+         sort_order = $4, updated_at = $5, deleted_at = $6
+     WHERE uuid = $7`,
     [
-      ids[0] ?? null,
       input.colour,
       input.topic,
       input.note,
@@ -191,7 +183,7 @@ export async function replaceTemplateByUuid(
   );
   const row = await getTemplateByUuid(input.uuid);
   if (!row) throw new Error("replaceTemplateByUuid: row missing");
-  await setTemplateCategories(row.id, ids, input.updated_at);
+  await setTemplateCategories(row.id, input.category_ids, input.updated_at);
 }
 
 export async function createTemplate(): Promise<Template> {
@@ -203,7 +195,6 @@ export async function createTemplate(): Promise<Template> {
     colour,
     topic: "untitled",
     note: null,
-    category_id: null,
     category_ids: [],
     updated_at: now,
     deleted_at: null,
@@ -218,7 +209,6 @@ export async function updateTemplate(
   patch: {
     topic?: string;
     colour?: string;
-    category_id?: number | null;
     category_ids?: number[];
     note?: string | null;
   },
@@ -243,11 +233,6 @@ export async function updateTemplate(
   );
   if (patch.category_ids !== undefined) {
     await setTemplateCategories(id, patch.category_ids);
-  } else if (patch.category_id !== undefined) {
-    await setTemplateCategories(
-      id,
-      patch.category_id == null ? [] : [patch.category_id],
-    );
   }
   const row = await getTemplateById(id);
   if (!row) throw new Error(`template ${id} missing after update`);

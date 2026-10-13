@@ -37,7 +37,7 @@ const ao = (id: number, start_at: string, end_at: string, topic = `t${id}`): Act
   id,
   uuid: `u${id}`,
   topic,
-  category_id: null,
+  category_ids: [],
   colour: null,
   start_at,
   end_at,

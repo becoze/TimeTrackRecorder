@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { useActivities } from "../composables/useActivities";
+import { useCategories } from "../composables/useCategories";
 import { useReduceMotion } from "../composables/useReduceMotion";
 import { useTimelineViewport } from "../composables/useTimelineViewport";
 import { listLiveGroups, listLiveMembers } from "../lib/db/groups";
@@ -22,11 +23,13 @@ const REVIEW_ENTER_MS = 240;
 const REVIEW_LEAVE_MS = 160;
 
 const { activities, loading, refresh, select } = useActivities();
+const { categories, load: loadCategories } = useCategories();
 const { focusedDate, animateJumpToDate } = useTimelineViewport();
 const { effectiveReduce } = useReduceMotion();
 
 onMounted(() => {
   void refresh();
+  void loadCategories();
 });
 
 /** later = fade+up; earlier = fade+down */
@@ -49,7 +52,7 @@ const motionStyle = {
 } as Record<string, string>;
 
 function summaryFor(date: string): DaySummary {
-  return buildDaySummary(activities.value, date);
+  return buildDaySummary(activities.value, date, categories.value);
 }
 
 function onActivityActivate(id: number) {
@@ -158,7 +161,7 @@ onMounted(() => {
               <ul v-else class="breakdown">
                 <li
                   v-for="cat in summary.categories"
-                  :key="cat.name"
+                  :key="cat.id ?? 'uncategorized'"
                   class="breakdown-row"
                 >
                   <span class="breakdown-name">{{ cat.name }}</span>
@@ -175,13 +178,6 @@ onMounted(() => {
                   </span>
                 </li>
               </ul>
-              <p
-                v-if="summary.categories.length > 0"
-                class="hint"
-              >
-                Categories are not assigned yet — everything is Uncategorized until
-                Category UI lands.
-              </p>
             </section>
 
             <section class="card">
@@ -325,13 +321,6 @@ onMounted(() => {
 
 .empty {
   margin: 0;
-}
-
-.hint {
-  margin: var(--space-3) 0 0;
-  font-size: 12px;
-  color: var(--color-text-muted);
-  line-height: 1.45;
 }
 
 .breakdown,

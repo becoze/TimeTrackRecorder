@@ -10,8 +10,31 @@ export interface CreateActivityInput {
   note?: string | null;
 }
 
-const SELECT_COLS = `id, uuid, topic, category_id, colour, start_at, end_at,
+const SELECT_COLS = `id, uuid, topic, colour, start_at, end_at,
             note, parent_id, created_at, updated_at, deleted_at`;
+
+type ActivityRow = Omit<ActivityObject, "category_ids">;
+
+/** Attach each row's tags (pick order) with one query over the rows read. */
+export async function attachCategoryIds(
+  rows: ActivityRow[],
+): Promise<ActivityObject[]> {
+  if (rows.length === 0) return [];
+  const db = getDb();
+  const joins = await db.select<{ activity_id: number; category_id: number }[]>(
+    `SELECT activity_id, category_id FROM activity_object_categories
+     WHERE activity_id IN (SELECT value FROM json_each($1))
+     ORDER BY activity_id ASC, sort_order ASC, category_id ASC`,
+    [JSON.stringify(rows.map((r) => r.id))],
+  );
+  const map = new Map<number, number[]>();
+  for (const j of joins) {
+    const list = map.get(j.activity_id) ?? [];
+    list.push(j.category_id);
+    map.set(j.activity_id, list);
+  }
+  return rows.map((r) => ({ ...r, category_ids: map.get(r.id) ?? [] }));
+}
 
 /** Live activities joined to each tag. One activity may appear on several tags. */
 export async function listCategoryActivityJoins(): Promise<
@@ -31,8 +54,8 @@ export async function listActivitiesByCategory(
   categoryId: number,
 ): Promise<ActivityObject[]> {
   const db = getDb();
-  return db.select<ActivityObject[]>(
-    `SELECT a.id, a.uuid, a.topic, a.category_id, a.colour, a.start_at, a.end_at,
+  const rows = await db.select<ActivityRow[]>(
+    `SELECT a.id, a.uuid, a.topic, a.colour, a.start_at, a.end_at,
             a.note, a.parent_id, a.created_at, a.updated_at, a.deleted_at
      FROM activity_objects a
      INNER JOIN activity_object_categories j ON j.activity_id = a.id
@@ -40,25 +63,14 @@ export async function listActivitiesByCategory(
      ORDER BY a.start_at ASC, a.id ASC`,
     [categoryId],
   );
+  return attachCategoryIds(rows);
 }
 
-export async function listCategoryIdsForActivity(
-  activityId: number,
-): Promise<number[]> {
-  const db = getDb();
-  const rows = await db.select<{ category_id: number }[]>(
-    `SELECT category_id FROM activity_object_categories
-     WHERE activity_id = $1
-     ORDER BY sort_order ASC, category_id ASC`,
-    [activityId],
-  );
-  return rows.map((r) => r.category_id);
-}
-
-/** Replace AO tags (pick order). Syncs `category_id` to the first tag. */
+/** Replace AO tags (pick order); stamps updated_at (default now). */
 export async function setActivityCategories(
   activityId: number,
   categoryIds: number[],
+  updatedAt?: string,
 ): Promise<void> {
   const db = getDb();
   const ids = [...new Set(categoryIds)];
@@ -73,24 +85,23 @@ export async function setActivityCategories(
       [activityId, ids[i], i + 1],
     );
   }
-  const now = new Date().toISOString();
+  const stamp = updatedAt ?? new Date().toISOString();
   await db.execute(
-    `UPDATE activity_objects
-     SET category_id = $1, updated_at = $2
-     WHERE id = $3 AND deleted_at IS NULL`,
-    [ids[0] ?? null, now, activityId],
+    `UPDATE activity_objects SET updated_at = $1 WHERE id = $2 AND deleted_at IS NULL`,
+    [stamp, activityId],
   );
 }
 
 /** All non-deleted AOs, oldest first. */
 export async function listActivities(): Promise<ActivityObject[]> {
   const db = getDb();
-  return db.select<ActivityObject[]>(
+  const rows = await db.select<ActivityRow[]>(
     `SELECT ${SELECT_COLS}
      FROM activity_objects
      WHERE deleted_at IS NULL
      ORDER BY start_at ASC, id ASC`,
   );
+  return attachCategoryIds(rows);
 }
 
 /** Colour of the most recently inserted non-deleted AO (for cycle). */
@@ -120,9 +131,9 @@ export async function createActivity(
 
   const result = await db.execute(
     `INSERT INTO activity_objects
-      (uuid, topic, category_id, colour, start_at, end_at, note,
+      (uuid, topic, colour, start_at, end_at, note,
        parent_id, created_at, updated_at, deleted_at)
-     VALUES ($1, $2, NULL, $3, $4, $5, $6, NULL, $7, $8, NULL)`,
+     VALUES ($1, $2, $3, $4, $5, $6, NULL, $7, $8, NULL)`,
     [uuid, topic, colour, start, end, note, now, now],
   );
 
@@ -131,7 +142,7 @@ export async function createActivity(
     throw new Error("createActivity: missing lastInsertId");
   }
 
-  const rows = await db.select<ActivityObject[]>(
+  const rows = await db.select<ActivityRow[]>(
     `SELECT ${SELECT_COLS}
      FROM activity_objects WHERE id = $1`,
     [id],
@@ -140,13 +151,12 @@ export async function createActivity(
   if (!row) {
     throw new Error(`createActivity: row ${id} not found after insert`);
   }
-  return row;
+  return { ...row, category_ids: [] };
 }
 
 export interface UpdateActivityInput {
   topic?: string;
   colour?: string | null;
-  category_id?: number | null;
   category_ids?: number[];
   start_at?: string;
   end_at?: string;
@@ -158,11 +168,11 @@ const SELECT_ONE = `SELECT ${SELECT_COLS}
 
 async function fetchById(id: number): Promise<ActivityObject> {
   const db = getDb();
-  const rows = await db.select<ActivityObject[]>(SELECT_ONE, [id]);
-  const row = rows[0];
-  if (!row) {
+  const rows = await db.select<ActivityRow[]>(SELECT_ONE, [id]);
+  if (rows.length === 0) {
     throw new Error(`activity ${id} not found`);
   }
+  const [row] = await attachCategoryIds(rows);
   return row;
 }
 
@@ -190,11 +200,6 @@ export async function updateActivity(
   );
   if (patch.category_ids !== undefined) {
     await setActivityCategories(id, patch.category_ids);
-  } else if (patch.category_id !== undefined) {
-    await setActivityCategories(
-      id,
-      patch.category_id == null ? [] : [patch.category_id],
-    );
   }
   return fetchById(id);
 }
@@ -222,23 +227,26 @@ export async function hardDeleteActivity(id: number): Promise<void> {
 /** All AO rows including tombstones (for export / merge). */
 export async function listAllActivities(): Promise<ActivityObject[]> {
   const db = getDb();
-  return db.select<ActivityObject[]>(
+  const rows = await db.select<ActivityRow[]>(
     `SELECT ${SELECT_COLS}
      FROM activity_objects
      ORDER BY start_at ASC, id ASC`,
   );
+  return attachCategoryIds(rows);
 }
 
 export async function getActivityByUuid(
   uuid: string,
 ): Promise<ActivityObject | null> {
   const db = getDb();
-  const rows = await db.select<ActivityObject[]>(
+  const rows = await db.select<ActivityRow[]>(
     `SELECT ${SELECT_COLS}
      FROM activity_objects WHERE uuid = $1`,
     [uuid],
   );
-  return rows[0] ?? null;
+  if (rows.length === 0) return null;
+  const [row] = await attachCategoryIds(rows);
+  return row;
 }
 
 export interface UpsertActivityInput {
@@ -248,6 +256,8 @@ export interface UpsertActivityInput {
   start_at: string;
   end_at: string;
   note: string | null;
+  /** Tags in pick order; written with the row's updated_at. */
+  category_ids: number[];
   updated_at: string;
   deleted_at: string | null;
   /** Used only on insert; defaults to updated_at. */
@@ -259,11 +269,11 @@ export async function insertActivityFromExport(
 ): Promise<void> {
   const db = getDb();
   const created = input.created_at ?? input.updated_at;
-  await db.execute(
+  const result = await db.execute(
     `INSERT INTO activity_objects
-      (uuid, topic, category_id, colour, start_at, end_at, note,
+      (uuid, topic, colour, start_at, end_at, note,
        parent_id, created_at, updated_at, deleted_at)
-     VALUES ($1, $2, NULL, $3, $4, $5, $6, NULL, $7, $8, $9)`,
+     VALUES ($1, $2, $3, $4, $5, $6, NULL, $7, $8, $9)`,
     [
       input.uuid,
       input.topic,
@@ -276,6 +286,11 @@ export async function insertActivityFromExport(
       input.deleted_at,
     ],
   );
+  const id = result.lastInsertId;
+  if (id == null) {
+    throw new Error("insertActivityFromExport: missing lastInsertId");
+  }
+  await setActivityCategories(id, input.category_ids, input.updated_at);
 }
 
 export async function replaceActivityByUuid(
@@ -285,7 +300,7 @@ export async function replaceActivityByUuid(
   await db.execute(
     `UPDATE activity_objects
      SET topic = $1, colour = $2, start_at = $3, end_at = $4,
-         note = $5, updated_at = $6, deleted_at = $7, category_id = NULL, parent_id = NULL
+         note = $5, updated_at = $6, deleted_at = $7, parent_id = NULL
      WHERE uuid = $8`,
     [
       input.topic,
@@ -298,6 +313,9 @@ export async function replaceActivityByUuid(
       input.uuid,
     ],
   );
+  const row = await getActivityByUuid(input.uuid);
+  if (!row) throw new Error("replaceActivityByUuid: row missing");
+  await setActivityCategories(row.id, input.category_ids, input.updated_at);
 }
 
 /** Hard-delete all AOs (replace import). Keeps app_settings. */

@@ -4,7 +4,6 @@ import { useRouter } from "vue-router";
 import { useActivities } from "../../composables/useActivities";
 import { useCreateMethod } from "../../composables/useCreateMethod";
 import { useTimelineViewport } from "../../composables/useTimelineViewport";
-import { listCategoryIdsForActivity } from "../../lib/db/activities";
 import CategoryBranch from "../Library/CategoryBranch.vue";
 import { COLOUR_CYCLE } from "../../lib/timeline/colourCycle";
 import {
@@ -136,16 +135,10 @@ async function hydrateFromSelected() {
   startTime.value = hydrateTime(labels.start_time);
   endTime.value = hydrateTime(labels.end_time);
   colour.value = ao.colour;
-  categoryIds.value = [];
+  categoryIds.value = [...ao.category_ids];
   saveError.value = null;
   confirmSwap.value = false;
   pendingSwap.value = null;
-  try {
-    categoryIds.value = await listCategoryIdsForActivity(ao.id);
-  } catch (e) {
-    console.error("Failed to load tags", e);
-    categoryIds.value = ao.category_id != null ? [ao.category_id] : [];
-  }
   syncing = false;
 }
 
@@ -176,7 +169,6 @@ async function persist(patch: {
   topic?: string;
   note?: string | null;
   colour?: string | null;
-  category_id?: number | null;
   category_ids?: number[];
   start_at?: string;
   end_at?: string;

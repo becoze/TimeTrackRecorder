@@ -4,7 +4,8 @@ export interface ActivityObject {
   id: number;
   uuid: string;
   topic: string;
-  category_id: number | null;
+  /** Pick order. Hydrated from activity_object_categories; not a column. */
+  category_ids: number[];
   colour: string | null;
   /** UTC ISO instant (…Z). */
   start_at: string;
@@ -33,8 +34,6 @@ export interface Category {
 export interface Template {
   id: number;
   uuid: string;
-  /** First join tag; copy of template_categories[0]. */
-  category_id: number | null;
   /** Pick order. Hydrated from template_categories; not a column. */
   category_ids: number[];
   colour: string;

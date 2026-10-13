@@ -17,10 +17,10 @@ export default defineConfig({
       // Ratchet: autoUpdate raises these floors when coverage improves; they never drop.
       thresholds: {
         autoUpdate: true,
-        lines: 42.11,
-        functions: 49.8,
-        branches: 43.35,
-        statements: 42.1,
+        lines: 42.82,
+        functions: 50.57,
+        branches: 43.78,
+        statements: 42.76,
       },
     },
   },

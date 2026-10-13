@@ -115,7 +115,6 @@ async function onSaveToBank() {
       colour: colour.value,
       topic: topic.value.trim() || "untitled",
       note: note.value.trim() ? note.value : null,
-      category_id: categoryIds.value[0] ?? null,
       category_ids: [...categoryIds.value],
       updated_at: new Date().toISOString(),
       deleted_at: null,

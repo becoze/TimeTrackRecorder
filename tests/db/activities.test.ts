@@ -3,18 +3,19 @@ import { beforeEach, describe, expect, test } from "vitest";
 import { freshDb } from "../support/db";
 import {
   createActivity,
+  getActivityByUuid,
   hardDeleteActivity,
   listActivities,
   listActivitiesByCategory,
   listAllActivities,
   listCategoryActivityJoins,
-  listCategoryIdsForActivity,
   softDeleteActivity,
   updateActivity,
 } from "../../src/lib/db/activities";
 import { createCategory } from "../../src/lib/db/categories";
 import { COLOUR_CYCLE } from "../../src/lib/timeline/colourCycle";
 import { getSetting, setSetting } from "../../src/lib/db/settings";
+import { getDb } from "../../src/lib/db/client";
 
 const S = "2026-01-01T00:00:00.000Z";
 const E = "2026-01-01T01:00:00.000Z";
@@ -25,7 +26,7 @@ describe("activities", () => {
   test("create fills defaults and cycles colour", async () => {
     const a = await createActivity({ start_at: S, end_at: E });
     const b = await createActivity({ start_at: S, end_at: E, topic: "Read" });
-    expect(a).toMatchObject({ topic: "untitled", colour: COLOUR_CYCLE[0], category_id: null, deleted_at: null });
+    expect(a).toMatchObject({ topic: "untitled", colour: COLOUR_CYCLE[0], category_ids: [], deleted_at: null });
     expect(b.colour).toBe(COLOUR_CYCLE[1]);
     expect(a.uuid).not.toBe(b.uuid);
   });
@@ -37,18 +38,28 @@ describe("activities", () => {
     expect(u.updated_at >= a.updated_at).toBe(true);
   });
 
-  test("PINNED: CQ-1.2 — tags live in the join table AND a first-tag column", async () => {
+  test("CQ-1.2 / CQ-1.3: tags live only in the join table; every reader returns category_ids in pick order", async () => {
     const work = await createCategory({ name: "Work" });
     const home = await createCategory({ name: "Home" });
     const a = await createActivity({ start_at: S, end_at: E });
+    const other = await createActivity({ start_at: S, end_at: E });
     const u = await updateActivity(a.id, { category_ids: [home.id, work.id, home.id] });
-    expect(await listCategoryIdsForActivity(a.id)).toEqual([home.id, work.id]); // pick order, de-duplicated
-    expect(u.category_id).toBe(home.id); // the second copy
-    const legacy = await updateActivity(a.id, { category_id: work.id }); // CQ-1.3: second input name
-    expect(await listCategoryIdsForActivity(a.id)).toEqual([work.id]);
-    expect(legacy.category_id).toBe(work.id);
-    expect(await listCategoryActivityJoins()).toEqual([{ category_id: work.id, activity_id: a.id }]);
-    expect((await listActivitiesByCategory(work.id)).map((r) => r.id)).toEqual([a.id]);
+    expect(u.category_ids).toEqual([home.id, work.id]); // pick order, de-duplicated
+    expect((await listActivities()).map((r) => r.category_ids)).toEqual([[home.id, work.id], []]);
+    expect((await listAllActivities()).find((r) => r.id === a.id)?.category_ids).toEqual([home.id, work.id]);
+    expect((await getActivityByUuid(a.uuid))?.category_ids).toEqual([home.id, work.id]);
+    expect((await listActivitiesByCategory(work.id)).map((r) => [r.id, r.category_ids])).toEqual([[a.id, [home.id, work.id]]]);
+    const joins = await listCategoryActivityJoins(); // unordered: used for counts
+    expect(joins).toHaveLength(2);
+    expect(joins).toEqual(expect.arrayContaining([
+      { category_id: home.id, activity_id: a.id },
+      { category_id: work.id, activity_id: a.id },
+    ]));
+    // The old first-tag column is never written (dropped in T35).
+    expect(await getDb().select("SELECT category_id FROM activity_objects ORDER BY id")).toEqual([{ category_id: null }, { category_id: null }]);
+    expect((await updateActivity(a.id, { topic: "Keep tags" })).category_ids).toEqual([home.id, work.id]);
+    expect((await updateActivity(a.id, { category_ids: [] })).category_ids).toEqual([]);
+    expect(other.category_ids).toEqual([]);
   });
 
   test("soft delete hides from live lists; hard delete removes the row and its tags", async () => {

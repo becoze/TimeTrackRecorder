@@ -1,6 +1,6 @@
 // Characterization: pins today's behaviour (V3.3 T31). Zone: Australia/Sydney.
 import { describe, expect, test } from "vitest";
-import type { ActivityObject } from "../../src/lib/models/types";
+import type { ActivityObject, Category } from "../../src/lib/models/types";
 import {
   applyUsageFilter,
   completeDayPair,
@@ -22,7 +22,7 @@ const ao = (id: number, start_at: string, end_at: string, colour = "#AAAAAA", to
   id,
   uuid: `u${id}`,
   topic,
-  category_id: null,
+  category_ids: [],
   colour,
   start_at,
   end_at,
@@ -94,18 +94,50 @@ describe("usage filter", () => {
 
 describe("review day summary", () => {
   test("counts only the part of each activity on that local day", () => {
-    const s = buildDaySummary(rows, "2026-01-06");
+    const s = buildDaySummary(rows, "2026-01-06", []);
     expect(s.totalMinutes).toBe(120); // 22:00 → 24:00
     expect(s.activities).toEqual([
       { id: 3, topic: "t3", colour: "#BBBBBB", start_time: "22:00", end_time: "24:00", durationMinutes: 120 },
     ]);
   });
 
-  test("PINNED: CQ-B.2 — one 'Uncategorized' bucket whatever the tags (fixed in T32)", () => {
-    expect(buildDaySummary(rows, "2026-01-05").categories).toEqual([
-      { name: "Uncategorized", durationMinutes: 60, activityCount: 2 },
+  // CQ-B.2 (T32): buckets by the tag picked on each activity.
+  const cat = (id: number, name: string, parent_id: number | null, sort_order: number): Category => ({
+    id, uuid: `c${id}`, name, colour: null, parent_id, sort_order, updated_at: "", deleted_at: null,
+  });
+  const cats = [cat(1, "Work", null, 1), cat(2, "Dev", 1, 1), cat(3, "Home", null, 2), cat(4, "Dev", 3, 1)];
+  const tagged = (category_ids: number[], id: number, from: string, to: string): ActivityObject => ({
+    ...ao(id, at("2026-01-05", from), at("2026-01-05", to)),
+    category_ids,
+  });
+
+  test("multi-tag time counts in each tag; nested tags show their path; longest first, ties in tree order, Uncategorized last", () => {
+    const day = [
+      tagged([2, 3], 1, "09:00", "10:00"), // 60 → Work › Dev and Home
+      tagged([4], 2, "10:00", "10:30"), // 30 → Home › Dev
+      tagged([], 3, "11:00", "11:45"), // 45 → Uncategorized
+      tagged([1], 4, "12:00", "12:30"), // 30 → Work (tie with Home › Dev: Work is first in the tree)
+      tagged([], 5, "13:00", "13:00"), // dot → Uncategorized
+    ];
+    const s = buildDaySummary(day, "2026-01-05", cats);
+    expect(s.totalMinutes).toBe(165);
+    expect(s.categories).toEqual([
+      { id: 2, name: "Work › Dev", durationMinutes: 60, activityCount: 1 },
+      { id: 3, name: "Home", durationMinutes: 60, activityCount: 1 },
+      { id: 1, name: "Work", durationMinutes: 30, activityCount: 1 },
+      { id: 4, name: "Home › Dev", durationMinutes: 30, activityCount: 1 },
+      { id: null, name: "Uncategorized", durationMinutes: 45, activityCount: 2 },
     ]);
-    expect(buildDaySummary(rows, "2026-02-01").categories).toEqual([]);
+  });
+
+  test("no untagged activity → no Uncategorized row; tags missing from the list are ignored; empty day → no rows", () => {
+    expect(buildDaySummary([tagged([3], 1, "09:00", "10:00")], "2026-01-05", cats).categories).toEqual([
+      { id: 3, name: "Home", durationMinutes: 60, activityCount: 1 },
+    ]);
+    expect(buildDaySummary([tagged([9], 1, "09:00", "10:00")], "2026-01-05", cats).categories).toEqual([
+      { id: null, name: "Uncategorized", durationMinutes: 60, activityCount: 1 },
+    ]);
+    expect(buildDaySummary(rows, "2026-02-01", cats).categories).toEqual([]);
   });
 
   test("duration text and share", () => {

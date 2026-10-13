@@ -242,14 +242,23 @@ export async function softDeleteCategoryTree(id: number): Promise<void> {
        WHERE id = $2 AND deleted_at IS NULL`,
       [now, cid],
     );
+    // Every row that loses the tag is a change (last-write-wins sync).
+    await db.execute(
+      `UPDATE activity_objects SET updated_at = $1
+       WHERE deleted_at IS NULL AND id IN (
+         SELECT activity_id FROM activity_object_categories WHERE category_id = $2
+       )`,
+      [now, cid],
+    );
     await db.execute(
       `DELETE FROM activity_object_categories WHERE category_id = $1`,
       [cid],
     );
     await db.execute(
-      `UPDATE activity_objects
-       SET category_id = NULL, updated_at = $1
-       WHERE category_id = $2 AND deleted_at IS NULL`,
+      `UPDATE templates SET updated_at = $1
+       WHERE deleted_at IS NULL AND id IN (
+         SELECT template_id FROM template_categories WHERE category_id = $2
+       )`,
       [now, cid],
     );
     await db.execute(
@@ -259,17 +268,6 @@ export async function softDeleteCategoryTree(id: number): Promise<void> {
     await db.execute(
       `DELETE FROM group_template_member_categories WHERE category_id = $1`,
       [cid],
-    );
-    await db.execute(
-      `UPDATE templates
-       SET category_id = (
-         SELECT tc.category_id FROM template_categories tc
-         WHERE tc.template_id = templates.id
-         ORDER BY tc.sort_order ASC, tc.category_id ASC
-         LIMIT 1
-       ), updated_at = $1
-       WHERE deleted_at IS NULL AND category_id = $2`,
-      [now, cid],
     );
   }
 }

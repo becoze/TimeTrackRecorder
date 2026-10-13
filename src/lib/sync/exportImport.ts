@@ -4,6 +4,7 @@ import {
   listAllActivities,
   replaceActivityByUuid,
   wipeActivities,
+  type UpsertActivityInput,
 } from "../db/activities";
 import {
   getCategoryByUuid,
@@ -74,28 +75,50 @@ function emptyStats(): ImportStats {
   };
 }
 
+type CategoryRows = Awaited<ReturnType<typeof listAllCategories>>;
+
+/** Tag ids → uuids, keeping pick order. */
+function categoryUuidsOf(ids: number[], categories: CategoryRows): string[] {
+  return ids
+    .map((id) => categories.find((c) => c.id === id)?.uuid)
+    .filter((u): u is string => u != null);
+}
+
+/** Tag uuids → local ids, keeping pick order; links to deleted categories are skipped. */
+async function resolveCategoryIds(
+  uuids: string[],
+  owner: string,
+): Promise<number[]> {
+  const ids: number[] = [];
+  for (const u of uuids) {
+    const cat = await getCategoryByUuid(u);
+    if (!cat) {
+      throw new Error(
+        `Invalid bundle: ${owner} category_uuids does not match any category`,
+      );
+    }
+    if (!cat.deleted_at) ids.push(cat.id);
+  }
+  return ids;
+}
+
 async function exportGroupRow(
   group: Awaited<ReturnType<typeof listAllGroups>>[number],
-  categories: Awaited<ReturnType<typeof listAllCategories>>,
+  categories: CategoryRows,
 ): Promise<ExportGroup> {
   const members = await listLiveMembers(group.id);
   return {
     uuid: group.uuid,
     name: group.name,
-    members: members.map((m) => {
-      const category_uuids = m.category_ids
-        .map((id) => categories.find((c) => c.id === id)?.uuid)
-        .filter((u): u is string => u != null);
-      return {
-        uuid: m.uuid,
-        colour: m.colour,
-        topic: m.topic,
-        note: m.note,
-        category_uuids,
-        offset_min: m.offset_min,
-        duration_min: m.duration_min,
-      };
-    }),
+    members: members.map((m) => ({
+      uuid: m.uuid,
+      colour: m.colour,
+      topic: m.topic,
+      note: m.note,
+      category_uuids: categoryUuidsOf(m.category_ids, categories),
+      offset_min: m.offset_min,
+      duration_min: m.duration_min,
+    })),
     updated_at: group.updated_at,
     deleted_at: group.deleted_at,
   };
@@ -115,7 +138,7 @@ export async function buildExportBundle(): Promise<ExportBundle> {
   }
 
   return {
-    format_version: 2,
+    format_version: 3,
     exported_at: new Date().toISOString(),
     activities: activities.map(
       (a): ExportActivity => ({
@@ -125,6 +148,7 @@ export async function buildExportBundle(): Promise<ExportBundle> {
         start_at: a.start_at,
         end_at: a.end_at,
         note: a.note,
+        category_uuids: categoryUuidsOf(a.category_ids, categories),
         updated_at: a.updated_at,
         deleted_at: a.deleted_at,
       }),
@@ -142,20 +166,17 @@ export async function buildExportBundle(): Promise<ExportBundle> {
         deleted_at: c.deleted_at,
       };
     }),
-    templates: templates.map((t): ExportTemplate => {
-      const category_uuids = t.category_ids
-        .map((id) => categories.find((c) => c.id === id)?.uuid)
-        .filter((u): u is string => u != null);
-      return {
+    templates: templates.map(
+      (t): ExportTemplate => ({
         uuid: t.uuid,
         colour: t.colour,
         topic: t.topic,
         note: t.note,
-        category_uuids,
+        category_uuids: categoryUuidsOf(t.category_ids, categories),
         updated_at: t.updated_at,
         deleted_at: t.deleted_at,
-      };
-    }),
+      }),
+    ),
     group_templates,
     plan_instances: await exportPlanInstances(),
   };
@@ -198,18 +219,37 @@ async function applyCategoryParentLinks(
   }
 }
 
+async function activityPayload(
+  row: ExportActivity,
+): Promise<UpsertActivityInput> {
+  return {
+    uuid: row.uuid,
+    topic: row.topic,
+    colour: row.colour,
+    start_at: row.start_at,
+    end_at: row.end_at,
+    note: row.note,
+    category_ids: await resolveCategoryIds(
+      row.category_uuids,
+      `activity ${row.uuid}`,
+    ),
+    updated_at: row.updated_at,
+    deleted_at: row.deleted_at,
+  };
+}
+
 async function mergeActivity(
   row: ExportActivity,
   stats: ImportStats,
 ): Promise<void> {
   const local = await getActivityByUuid(row.uuid);
   if (!local) {
-    await insertActivityFromExport(row);
+    await insertActivityFromExport(await activityPayload(row));
     stats.activitiesInserted += 1;
     return;
   }
   if (isNewerTimestamp(row.updated_at, local.updated_at)) {
-    await replaceActivityByUuid(row);
+    await replaceActivityByUuid(await activityPayload(row));
     stats.activitiesUpdated += 1;
     return;
   }
@@ -224,7 +264,7 @@ async function mergeCategory(
   const payload = {
     uuid: row.uuid,
     name: row.name,
-    colour: row.colour ?? null,
+    colour: row.colour,
     parent_id: null as number | null,
     updated_at: row.updated_at,
     deleted_at: row.deleted_at,
@@ -247,28 +287,19 @@ async function templatePayload(row: ExportTemplate): Promise<{
   colour: string;
   topic: string;
   note: string | null;
-  category_id: number | null;
   category_ids: number[];
   updated_at: string;
   deleted_at: string | null;
 }> {
-  const categoryIds: number[] = [];
-  for (const u of row.category_uuids) {
-    const cat = await getCategoryByUuid(u);
-    if (!cat) {
-      throw new Error(
-        `Invalid bundle: template ${row.uuid} category_uuids does not match any category`,
-      );
-    }
-    if (!cat.deleted_at) categoryIds.push(cat.id);
-  }
   return {
     uuid: row.uuid,
     colour: row.colour,
     topic: row.topic,
     note: row.note,
-    category_id: categoryIds[0] ?? null,
-    category_ids: categoryIds,
+    category_ids: await resolveCategoryIds(
+      row.category_uuids,
+      `template ${row.uuid}`,
+    ),
     updated_at: row.updated_at,
     deleted_at: row.deleted_at,
   };
@@ -296,22 +327,15 @@ async function mergeTemplate(
 async function groupPayload(row: ExportGroup): Promise<UpsertGroupInput> {
   const members: UpsertGroupInput["members"] = [];
   for (const m of row.members) {
-    const categoryIds: number[] = [];
-    for (const u of m.category_uuids) {
-      const cat = await getCategoryByUuid(u);
-      if (!cat) {
-        throw new Error(
-          `Invalid bundle: group ${row.uuid} member ${m.uuid} category_uuids does not match any category`,
-        );
-      }
-      if (!cat.deleted_at) categoryIds.push(cat.id);
-    }
     members.push({
       uuid: m.uuid,
       topic: m.topic,
       colour: m.colour,
       note: m.note,
-      category_ids: categoryIds,
+      category_ids: await resolveCategoryIds(
+        m.category_uuids,
+        `group ${row.uuid} member ${m.uuid}`,
+      ),
       offset_min: m.offset_min,
       duration_min: m.duration_min,
     });
@@ -419,7 +443,7 @@ export async function applyImportBundle(
       await insertCategory({
         uuid: row.uuid,
         name: row.name,
-        colour: row.colour ?? null,
+        colour: row.colour,
         parent_id: null,
         updated_at: row.updated_at,
         deleted_at: row.deleted_at,
@@ -438,7 +462,7 @@ export async function applyImportBundle(
       stats.groupsInserted += 1;
     }
     for (const row of bundle.activities) {
-      await insertActivityFromExport(row);
+      await insertActivityFromExport(await activityPayload(row));
       stats.activitiesInserted += 1;
     }
     for (const row of bundle.plan_instances) {

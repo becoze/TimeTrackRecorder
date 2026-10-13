@@ -1,4 +1,4 @@
-/** Export bundle shape — format_version 2 (start_at/end_at UTC). */
+/** Export bundle shape — format_version 3 (UTC instants; activity tags). */
 
 export interface ExportActivity {
   uuid: string;
@@ -8,6 +8,8 @@ export interface ExportActivity {
   /** UTC ISO instant or `"open"`. */
   end_at: string;
   note: string | null;
+  /** Tag uuids in pick order. [] = none. */
+  category_uuids: string[];
   updated_at: string;
   deleted_at: string | null;
 }
@@ -15,9 +17,9 @@ export interface ExportActivity {
 export interface ExportCategory {
   uuid: string;
   name: string;
-  colour?: string | null;
-  /** UUID of parent category. Omit/null = root. */
-  parent_uuid?: string | null;
+  colour: string | null;
+  /** UUID of parent category. null = root. */
+  parent_uuid: string | null;
   updated_at: string;
   deleted_at: string | null;
 }
@@ -68,9 +70,7 @@ export interface ExportBundle {
   activities: ExportActivity[];
   categories: ExportCategory[];
   templates: ExportTemplate[];
-  /** Optional on disk; parser fills `[]` when missing. */
   group_templates: ExportGroup[];
-  /** Optional on disk; parser fills `[]` when missing. */
   plan_instances: ExportPlanInstance[];
 }
 

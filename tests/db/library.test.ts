@@ -1,5 +1,5 @@
 // DB smoke + characterization (V3.3 T31): categories, templates, groups, plan instances.
-import { beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { freshDb } from "../support/db";
 import {
   createCategory,
@@ -31,7 +31,7 @@ import {
   ungroupAndDeleteMember,
   ungroupPlanInstance,
 } from "../../src/lib/db/planInstances";
-import { createActivity, listActivities, listCategoryIdsForActivity, updateActivity } from "../../src/lib/db/activities";
+import { createActivity, listActivities, updateActivity } from "../../src/lib/db/activities";
 import { COLOUR_CYCLE } from "../../src/lib/timeline/colourCycle";
 
 beforeEach(freshDb);
@@ -68,11 +68,37 @@ describe("categories", () => {
     await softDeleteCategoryTree(work.id);
     expect((await listLiveCategories()).map((r) => r.name)).toEqual(["Keep"]);
     expect((await listAllCategories()).filter((r) => r.deleted_at).map((r) => r.name).sort()).toEqual(["Dev", "Work"]);
-    expect(await listCategoryIdsForActivity(ao.id)).toEqual([keep.id]);
-    // PINNED: CQ-1.2 — the activity's first-tag column is cleared, not moved to the next tag
-    expect((await listActivities())[0].category_id).toBeNull();
-    // templates do re-point their first-tag column to the next tag
-    expect((await listLiveTemplates())[0]).toMatchObject({ category_ids: [keep.id], category_id: keep.id });
+    expect((await listActivities())[0].category_ids).toEqual([keep.id]);
+    expect((await listLiveTemplates())[0].category_ids).toEqual([keep.id]);
+  });
+
+  describe("delete bumps updated_at on every row that loses a tag (T32)", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    test("activities and templates, whatever the tag's position; untouched rows keep their stamp", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const T1 = "2026-03-01T00:00:00.000Z";
+      const T2 = "2026-03-02T00:00:00.000Z";
+      vi.setSystemTime(new Date(T1));
+      const gone = await createCategory({ name: "Gone" });
+      const keep = await createCategory({ name: "Keep" });
+      const second = await createActivity({ start_at: T1, end_at: T1 });
+      const untouched = await createActivity({ start_at: T1, end_at: T1 });
+      await updateActivity(second.id, { category_ids: [keep.id, gone.id] }); // deleted tag is not the first
+      await updateActivity(untouched.id, { category_ids: [keep.id] });
+      const tpl = await createTemplate();
+      await updateTemplate(tpl.id, { category_ids: [keep.id, gone.id] });
+      vi.setSystemTime(new Date(T2));
+      await softDeleteCategoryTree(gone.id);
+      const rows = await listActivities();
+      expect(rows.map((r) => [r.id, r.category_ids, r.updated_at])).toEqual([
+        [second.id, [keep.id], T2],
+        [untouched.id, [keep.id], T1],
+      ]);
+      expect((await listLiveTemplates())[0]).toMatchObject({ category_ids: [keep.id], updated_at: T2 });
+    });
   });
 });
 

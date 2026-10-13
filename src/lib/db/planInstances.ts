@@ -1,5 +1,5 @@
 import { getDb } from "./client";
-import { softDeleteActivity } from "./activities";
+import { attachCategoryIds, softDeleteActivity } from "./activities";
 import type { ActivityObject } from "../models/types";
 
 export interface PlanInstance {
@@ -93,8 +93,8 @@ export async function listInstanceActivities(
   instanceId: number,
 ): Promise<ActivityObject[]> {
   const db = getDb();
-  return db.select<ActivityObject[]>(
-    `SELECT a.id, a.uuid, a.topic, a.category_id, a.colour, a.start_at, a.end_at,
+  const rows = await db.select<Omit<ActivityObject, "category_ids">[]>(
+    `SELECT a.id, a.uuid, a.topic, a.colour, a.start_at, a.end_at,
             a.note, a.parent_id, a.created_at, a.updated_at, a.deleted_at
      FROM activity_objects a
      INNER JOIN plan_instance_members m ON m.activity_id = a.id
@@ -102,6 +102,7 @@ export async function listInstanceActivities(
      ORDER BY m.sort_order ASC, a.id ASC`,
     [instanceId],
   );
+  return attachCategoryIds(rows);
 }
 
 export async function createPlanInstance(input: {
