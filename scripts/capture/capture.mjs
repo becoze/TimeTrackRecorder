@@ -107,7 +107,47 @@ async function connect() {
   if (!page) throw new Error("No app page over CDP");
   await page.setViewportSize(VIEWPORT);
   await page.emulateMedia({ reducedMotion: "reduce" });
+  // Always load fresh from the dev server: the webview cache once served a page from before
+  // the CSP existed, without its header (T34).
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Network.enable");
+  await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
   return { browser, page };
+}
+
+/**
+ * Record every Content Security Policy violation (V3.3 T34). The listener is injected over
+ * DevTools on each navigation, so the CSP can't block it; console reports are a backup.
+ */
+async function watchCsp(page) {
+  const violations = [];
+  await page.exposeBinding("__ttrCspViolation", (_source, text) => violations.push(text));
+  await page.addInitScript(() => {
+    document.addEventListener("securitypolicyviolation", (e) => {
+      window.__ttrCspViolation(`${e.effectiveDirective} blocked ${e.blockedURI || "(inline)"}`);
+    });
+  });
+  page.on("console", (msg) => {
+    if (msg.text().includes("Content Security Policy")) violations.push(`console: ${msg.text()}`);
+  });
+  return violations;
+}
+
+/**
+ * Precondition for "no violations" to mean anything: the dev server sends the CSP, and the page
+ * enforces it — a deliberately disallowed image must be reported (which also proves the listener).
+ */
+async function expectCspEnforced(page, violations) {
+  const header = (await fetch(`${DEV_URL}/`)).headers.get("content-security-policy") ?? "";
+  if (!header.includes("script-src 'self'")) throw new Error(`CSP not served (header: "${header}")`);
+  await page.evaluate(() => {
+    new Image().src = "https://csp-probe.invalid/probe.png";
+  });
+  await page.waitForTimeout(500);
+  const probe = violations.findIndex((v) => v.includes("csp-probe.invalid"));
+  if (probe < 0) throw new Error("CSP served but not enforced (the probe image was not blocked)");
+  violations.splice(0, violations.length, ...violations.filter((v) => !v.includes("csp-probe.invalid")));
+  log("CSP served and enforced");
 }
 
 /** Step 1 (once): let the real app create an empty DB, so it carries the Rust migration ledger. */
@@ -199,6 +239,21 @@ async function expectZoom(page, percent) {
   if (label.trim() !== `${percent}%`) throw new Error(`zoom is ${label.trim()}, expected ${percent}%`);
 }
 
+/** Every block the note editor renders: heading, bold, list, tasks, links, quote. */
+const NOTE_MARKDOWN = [
+  "## Plan",
+  "",
+  "Ship **T34** today, then *rest*.",
+  "",
+  "- one item",
+  "- [ ] check the CSP",
+  "- [x] upgrade the editor",
+  "",
+  "See [Tauri](https://tauri.app) and https://v2.tauri.app",
+  "",
+  "> a quote",
+].join("\n");
+
 const CLOSE_EDITOR = "button[aria-label='Close editor']";
 
 /**
@@ -263,6 +318,21 @@ async function captureScenes(page, manifest, dir) {
     await settle(page);
     await shot(page, dir, name);
   }
+
+  // Last, because it edits the fixture: write a note in Markdown and render it (markdown-it +
+  // Tiptap), where a CSP style or script rule would bite first. Filling the Source tab is
+  // deterministic; typing into the rich editor depended on where the click left the cursor.
+  await openHomeAt(page, manifest.editorActivityId, manifest.date);
+  await page.locator(".activity-row", { hasText: "Deep work" }).click();
+  await page.locator(".note-tab", { hasText: "Source" }).click();
+  const source = page.locator(".note-panel--source");
+  await source.scrollIntoViewIfNeeded();
+  await source.fill(NOTE_MARKDOWN);
+  await page.locator(".note-tab", { hasText: "Write" }).click();
+  await page.evaluate(() => document.activeElement?.blur()); // no blinking caret in the shot
+  await shot(page, dir, "editor-note");
+  await page.locator(".note-tab", { hasText: "Source" }).click();
+  await shot(page, dir, "editor-note-source");
 }
 
 function compare(currentDir) {
@@ -313,9 +383,16 @@ async function main() {
   try {
     await waitForCdp(app);
     const { browser, page } = await connect();
+    const violations = await watchCsp(page);
+    await page.goto(`${DEV_URL}/`);
     await page.waitForSelector("#app *", { timeout: 60_000 });
+    await expectCspEnforced(page, violations);
     await captureScenes(page, fixture.manifest, outDir);
     await browser.close();
+    if (violations.length > 0) {
+      throw new Error(`Content Security Policy violations (${violations.length}):\n  ${[...new Set(violations)].join("\n  ")}`);
+    }
+    log("no CSP violations");
   } finally {
     stopApp(app);
   }

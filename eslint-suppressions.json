@@ -80,9 +80,6 @@
   "src/lib/timeline/doingPaint/charge.ts": {
     "sonarjs/cognitive-complexity": {
       "count": 1
-    },
-    "sonarjs/pseudo-random": {
-      "count": 2
     }
   },
   "src/lib/timeline/inertialCoast.ts": {

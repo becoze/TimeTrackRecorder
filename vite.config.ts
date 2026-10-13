@@ -1,8 +1,15 @@
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
+import tauriConf from "./src-tauri/tauri.conf.json";
 
 // @ts-expect-error process is a nodejs global
 const host = process.env.TAURI_DEV_HOST;
+
+// The CSP lives once, in tauri.conf.json. Tauri applies it to release builds only; the dev
+// server sends the same header so `tauri dev` (and the parity capture) run under it too (V3.3 T34).
+const csp = Object.entries(tauriConf.app.security.csp)
+  .map(([directive, sources]) => `${directive} ${sources}`)
+  .join("; ");
 
 // https://vite.dev/config/
 export default defineConfig(async () => ({
@@ -16,6 +23,7 @@ export default defineConfig(async () => ({
   server: {
     port: 1420,
     strictPort: true,
+    headers: { "Content-Security-Policy": csp },
     host: host || false,
     hmr: host
       ? {

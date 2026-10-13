@@ -70,12 +70,14 @@ function fadeMixWhite(t: number): number {
   return 1 - damped;
 }
 
+// Reviewed (V3.3 T34, Sonar S2245): Math.random only varies the Doing animation's truck speed
+// and spacing. Nothing security-relevant depends on it, so a cryptographic source is not needed.
 function pickTruckSpeed(): number {
-  return TRUCK_SPEEDS[Math.floor(Math.random() * TRUCK_SPEEDS.length)]!;
+  return TRUCK_SPEEDS[Math.floor(Math.random() * TRUCK_SPEEDS.length)]!; // eslint-disable-line sonarjs/pseudo-random -- visual jitter only
 }
 
 function randGap(): number {
-  return TRUCK_GAP_MIN_MS + Math.random() * (TRUCK_GAP_MAX_MS - TRUCK_GAP_MIN_MS);
+  return TRUCK_GAP_MIN_MS + Math.random() * (TRUCK_GAP_MAX_MS - TRUCK_GAP_MIN_MS); // eslint-disable-line sonarjs/pseudo-random -- visual jitter only
 }
 
 function stepRun(
