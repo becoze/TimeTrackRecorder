@@ -205,19 +205,28 @@ const CLOSE_EDITOR = "button[aria-label='Close editor']";
  * Bring Home to the day and time of an activity, editor closed. The deep link is used only
  * to move the view: whether its editor stays open after the `?ao=` remount varied between
  * runs, so the editor is closed if present rather than relied on.
+ *
+ * Precondition: Home shows `date`. The deep link sometimes leaves Home on today (an app
+ * race, QA-N2), so a miss is retried once with a warning, then fails loudly — never a diff.
  */
-async function openHomeAt(page, activityId) {
-  await page.goto(`${DEV_URL}/?ao=${activityId}`);
-  await page.waitForURL(`${DEV_URL}/`);
-  await settle(page);
-  if ((await page.locator(CLOSE_EDITOR).count()) > 0) await page.click(CLOSE_EDITOR);
-  await page.locator(".activity-list").waitFor();
+async function openHomeAt(page, activityId, date) {
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    await page.goto(`${DEV_URL}/?ao=${activityId}`);
+    await page.waitForURL(`${DEV_URL}/`);
+    await settle(page);
+    if ((await page.locator(CLOSE_EDITOR).count()) > 0) await page.click(CLOSE_EDITOR);
+    await page.locator(".activity-list").waitFor();
+    const shown = (await page.locator(".date-label").innerText()).trim();
+    if (shown === date) return;
+    console.warn(`[capture] deep link left Home on ${shown}, not ${date} (QA-N2)${attempt === 1 ? "; retrying" : ""}`);
+  }
+  throw new Error(`Home did not open on the fixture day ${date}; re-run the capture (QA-N2)`);
 }
 
 /** Step 3: open each screen on the fixed date and screenshot it. */
 async function captureScenes(page, manifest, dir) {
   // Home + Review on the fixed day; editor opened from the Review list (a real user path).
-  await openHomeAt(page, manifest.editorActivityId);
+  await openHomeAt(page, manifest.editorActivityId, manifest.date);
   await page.locator(".activity-row", { hasText: "Deep work" }).click();
   await page.locator(CLOSE_EDITOR).waitFor();
   await shot(page, dir, "editor");
@@ -234,7 +243,7 @@ async function captureScenes(page, manifest, dir) {
   await shot(page, dir, "home-z200");
 
   // Evening of the same day: the plan (washed colour) and the overnight activity.
-  await openHomeAt(page, manifest.eveningActivityId);
+  await openHomeAt(page, manifest.eveningActivityId, manifest.date);
   await shot(page, dir, "home-evening");
 
   // Sandbox opens at 300% around noon; zoom out so every member (6h, 7–8h, 20h → Day 2) is on screen.

@@ -49,11 +49,6 @@
       "count": 1
     }
   },
-  "src/lib/sync/exportImport.ts": {
-    "sonarjs/cognitive-complexity": {
-      "count": 2
-    }
-  },
   "src/lib/timeline/canvasKit/hitTest.ts": {
     "sonarjs/cognitive-complexity": {
       "count": 2

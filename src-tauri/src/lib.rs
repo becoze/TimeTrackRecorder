@@ -1,3 +1,5 @@
+mod db_batch;
+
 use tauri_plugin_sql::{Migration, MigrationKind};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -146,6 +148,7 @@ pub fn run() {
                 .add_migrations("sqlite:timetrack.db", migrations)
                 .build(),
         )
+        .invoke_handler(tauri::generate_handler![db_batch::db_batch, db_batch::db_backup])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

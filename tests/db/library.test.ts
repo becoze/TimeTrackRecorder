@@ -33,6 +33,7 @@ import {
 } from "../../src/lib/db/planInstances";
 import { createActivity, listActivities, updateActivity } from "../../src/lib/db/activities";
 import { COLOUR_CYCLE } from "../../src/lib/timeline/colourCycle";
+import { failNextBatchAt } from "../support/tauriCore";
 
 beforeEach(freshDb);
 
@@ -70,6 +71,17 @@ describe("categories", () => {
     expect((await listAllCategories()).filter((r) => r.deleted_at).map((r) => r.name).sort()).toEqual(["Dev", "Work"]);
     expect((await listActivities())[0].category_ids).toEqual([keep.id]);
     expect((await listLiveTemplates())[0].category_ids).toEqual([keep.id]);
+  });
+
+  test("CQ-5.6a: deleting a tree is one transaction — a failure deletes nothing", async () => {
+    const work = await createCategory({ name: "Work" });
+    const dev = await createCategory({ name: "Dev", parent_id: work.id });
+    const ao = await createActivity({ start_at: "2026-01-01T00:00:00.000Z", end_at: "2026-01-01T01:00:00.000Z" });
+    await updateActivity(ao.id, { category_ids: [dev.id] });
+    failNextBatchAt(5);
+    await expect(softDeleteCategoryTree(work.id)).rejects.toThrow("injected failure");
+    expect((await listLiveCategories()).map((r) => r.name)).toEqual(["Work", "Dev"]);
+    expect((await listActivities())[0].category_ids).toEqual([dev.id]);
   });
 
   describe("delete bumps updated_at on every row that loses a tag (T32)", () => {

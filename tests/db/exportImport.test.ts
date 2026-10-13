@@ -4,7 +4,9 @@ import { freshDb } from "../support/db";
 import { applyImportBundle, buildExportBundle } from "../../src/lib/sync/exportImport";
 import { parseExportBundle, stringifyExportBundle } from "../../src/lib/sync/bundle";
 import { createActivity, listActivities, updateActivity } from "../../src/lib/db/activities";
-import { createCategory, listLiveCategories } from "../../src/lib/db/categories";
+import { createCategory, listAllCategories, listLiveCategories, moveCategory } from "../../src/lib/db/categories";
+import { buildCategoryTree, flattenTree } from "../../src/lib/categories/nest";
+import { failNextBackup, failNextBatchAt, invokeLog } from "../support/tauriCore";
 import { createTemplate, listLiveTemplates, updateTemplate } from "../../src/lib/db/templates";
 import { createGroup, createMemberFromBank, listLiveGroups, listLiveMembers } from "../../src/lib/db/groups";
 import { createPlanInstance, listLivePlanLinks } from "../../src/lib/db/planInstances";
@@ -79,5 +81,94 @@ describe("merge import", () => {
     bundle.plan_instances = [];
     await applyImportBundle(bundle, "merge");
     expect((await listActivities()).find((r) => r.uuid === a.uuid)?.category_ids).toEqual([work.id]);
+  });
+});
+
+/** Category tree as the user sees it: name, depth, in tree order. */
+async function tree() {
+  return flattenTree(buildCategoryTree(await listLiveCategories())).map((n) => `${"  ".repeat(n.depth)}${n.category.name}`);
+}
+
+describe("safe import (T33)", () => {
+  test("backup first, then one batch; a failed backup writes nothing", async () => {
+    await seed();
+    const bundle = await buildExportBundle();
+    bundle.activities[0] = { ...bundle.activities[0], topic: "Remote", updated_at: "2099-01-01T00:00:00.000Z" };
+    invokeLog.length = 0;
+    await applyImportBundle(bundle, "merge");
+    expect(invokeLog).toEqual(["db_backup", "db_batch"]);
+    const before = await snapshot();
+    invokeLog.length = 0;
+    failNextBackup("disk full");
+    await expect(applyImportBundle(bundle, "replace")).rejects.toThrow("disk full");
+    expect(invokeLog).toEqual(["db_backup"]);
+    expect(await snapshot()).toEqual(before);
+  });
+
+  test("replace import rolls back completely, wipe included, when a write fails midway", async () => {
+    await seed();
+    const before = await snapshot();
+    const bundle = await buildExportBundle();
+    failNextBatchAt(20); // after the wipe statements and some inserts
+    await expect(applyImportBundle(bundle, "replace")).rejects.toThrow("injected failure");
+    expect(await snapshot()).toEqual(before);
+  });
+
+  test("merge import rolls back completely when a write fails midway", async () => {
+    await seed();
+    const before = await snapshot();
+    const bundle = await buildExportBundle();
+    const newer = "2099-01-01T00:00:00.000Z";
+    bundle.activities = bundle.activities.map((a) => ({ ...a, topic: "Changed", updated_at: newer }));
+    failNextBatchAt(3);
+    await expect(applyImportBundle(bundle, "merge")).rejects.toThrow("injected failure");
+    expect(await snapshot()).toEqual(before);
+  });
+
+  test("replace import keeps sibling order and the file's category stamps", async () => {
+    const a = await createCategory({ name: "A" });
+    await createCategory({ name: "B" });
+    const c = await createCategory({ name: "C" });
+    await createCategory({ name: "A1", parent_id: a.id });
+    await createCategory({ name: "A2", parent_id: a.id });
+    await moveCategory(c.id, null, a.id); // C, A, B
+    const stamps = async () => (await listAllCategories()).map((r) => [r.name, r.updated_at]).sort();
+    const beforeTree = await tree();
+    const beforeStamps = await stamps();
+    const text = stringifyExportBundle(await buildExportBundle());
+    await freshDb();
+    await applyImportBundle(parseExportBundle(text), "replace");
+    expect(beforeTree).toEqual(["C", "A", "  A1", "  A2", "B"]);
+    expect(await tree()).toEqual(beforeTree);
+    expect(await stamps()).toEqual(beforeStamps);
+  });
+
+  test("an older file row does not move a local category; a newer one does", async () => {
+    const { dev } = await seed();
+    const home = await createCategory({ name: "Home" });
+    const bundle = await buildExportBundle();
+    const underHome = (updated_at: string) =>
+      bundle.categories.map((c) => (c.uuid === dev.uuid ? { ...c, parent_uuid: home.uuid, updated_at } : c));
+    await applyImportBundle({ ...bundle, categories: underHome("2000-01-01T00:00:00.000Z") }, "merge");
+    expect(await tree()).toEqual(["Work", "  Dev", "Home"]);
+    await applyImportBundle({ ...bundle, categories: underHome("2099-01-01T00:00:00.000Z") }, "merge");
+    expect(await tree()).toEqual(["Work", "Home", "  Dev"]);
+  });
+
+  test("a merge that would nest deeper than grandchild is rejected before any write", async () => {
+    const p = await createCategory({ name: "P" });
+    const q = await createCategory({ name: "Q", parent_id: p.id });
+    const r = await createCategory({ name: "R", parent_id: q.id });
+    const bundle = await buildExportBundle();
+    const old = "2000-01-01T00:00:00.000Z";
+    // In the file R is a root (older, so the local P › Q › R stays) and S hangs under R.
+    bundle.categories = [
+      ...bundle.categories.map((c) => (c.uuid === r.uuid ? { ...c, parent_uuid: null, updated_at: old } : c)),
+      { uuid: "s", name: "S", colour: null, parent_uuid: r.uuid, updated_at: "2099-01-01T00:00:00.000Z", deleted_at: null },
+    ];
+    invokeLog.length = 0;
+    await expect(applyImportBundle(bundle, "merge")).rejects.toThrow('category "S" would nest deeper than grandchild');
+    expect(invokeLog).toEqual([]);
+    expect(await tree()).toEqual(["P", "  Q", "    R"]);
   });
 });

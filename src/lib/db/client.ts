@@ -3,7 +3,7 @@ import { appConfigDir, join } from "@tauri-apps/api/path";
 import { runMigrations } from "./migrations";
 
 /** Relative to Tauri app_config_dir (plugin requirement). */
-const DB_URL = "sqlite:timetrack.db";
+export const DB_URL = "sqlite:timetrack.db";
 
 let dbInstance: Database | null = null;
 let dbPathCache: string | null = null;

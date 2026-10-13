@@ -86,6 +86,52 @@ describe("parseExportBundle", () => {
   });
 });
 
+describe("malformed input is rejected with the field named (T33)", () => {
+  test.each([
+    ["root not an object", "[]", "root must be an object"],
+    ["categories not an array", JSON.stringify({ ...valid(), categories: {} }), "categories must be an array"],
+    ["templates not an array", JSON.stringify({ ...valid(), templates: 1 }), "templates must be an array"],
+    ["activity not an object", JSON.stringify({ ...valid(), activities: [1] }), "activities[0] must be an object"],
+    ["category not an object", JSON.stringify({ ...valid(), categories: ["x"] }), "categories[0] must be an object"],
+    ["template not an object", JSON.stringify({ ...valid(), templates: [null] }), "templates[0] must be an object"],
+    ["group not an object", JSON.stringify({ ...valid(), group_templates: [1] }), "group_templates[0] must be an object"],
+    ["member not an object", JSON.stringify(withGroup({ members: [1] })), "group_templates[0].members[0] must be an object"],
+    ["members not an array", JSON.stringify(withGroup({ members: {} })), "group_templates[0].members must be an array"],
+    ["plan not an object", JSON.stringify({ ...valid(), plan_instances: [1] }), "plan_instances[0] must be an object"],
+    ["uuid not a string", JSON.stringify(withRow("activities", { uuid: 5 })), "activities[0].uuid must be a string"],
+    ["note not a string", JSON.stringify(withRow("activities", { note: 5 })), "activities[0].note must be a string or null"],
+    ["tags not an array", JSON.stringify(withRow("activities", { category_uuids: "c1" })), "activities[0].category_uuids must be an array"],
+    ["empty tag uuid", JSON.stringify(withRow("templates", { category_uuids: [""] })), "templates[0].category_uuids[0] must be a non-empty string"],
+    ["empty template colour", JSON.stringify(withRow("templates", { colour: " " })), "templates[0].colour must be a non-empty string"],
+    ["empty group name", JSON.stringify(withGroup({ name: " " })), "group_templates[0].name must be a non-empty string"],
+    ["empty member topic", JSON.stringify(withGroup({ members: [{ ...valid().group_templates[0].members[0], topic: "" }] })), "members[0].topic must be a non-empty string"],
+    ["empty member colour", JSON.stringify(withGroup({ members: [{ ...valid().group_templates[0].members[0], colour: "" }] })), "members[0].colour must be a non-empty string"],
+    ["member offset not a number", JSON.stringify(withGroup({ members: [{ ...valid().group_templates[0].members[0], offset_min: "0" }] })), "members[0].offset_min must be a number"],
+    ["negative member span", JSON.stringify(withGroup({ members: [{ ...valid().group_templates[0].members[0], duration_min: -1 }] })), "offset_min and duration_min must be >= 0"],
+    ["empty plan name", JSON.stringify(withRow("plan_instances", { name: " " })), "plan_instances[0].name must be a non-empty string"],
+  ])("%s", (_name, text, message) => {
+    expect(() => parseExportBundle(text)).toThrow(message);
+  });
+});
+
+describe("category tree (T33)", () => {
+  const cat = (uuid: string, parent_uuid: string | null) => ({ uuid, name: uuid.toUpperCase(), colour: null, parent_uuid, updated_at: T, deleted_at: null });
+  const withCats = (categories: ReturnType<typeof cat>[]) => ({ ...valid(), categories });
+
+  test("parents come first; siblings keep file order", () => {
+    const b = parse(withCats([cat("c3", "c1"), cat("c2", "c1"), cat("c1", null)]));
+    expect(b.categories.map((c) => c.uuid)).toEqual(["c1", "c3", "c2"]);
+  });
+
+  test.each([
+    ["missing parent", [cat("c1", null), cat("c2", "zz")], "categories[1].parent_uuid does not match any category"],
+    ["loop", [cat("c1", "c2"), cat("c2", "c1")], "categories[0] is its own ancestor"],
+    ["fourth tier", [cat("c1", null), cat("c2", "c1"), cat("c3", "c2"), cat("c4", "c3")], 'categories[3] ("C4") nests deeper than grandchild'],
+  ])("rejects: %s", (_name, categories, message) => {
+    expect(() => parse(withCats(categories))).toThrow(message);
+  });
+});
+
 describe("helpers", () => {
   test("isNewerTimestamp compares instants, not strings", () => {
     expect(isNewerTimestamp("2026-01-02T00:00:00Z", "2026-01-01T00:00:00Z")).toBe(true);

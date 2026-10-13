@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, test } from "vitest";
 import { freshDb } from "../support/db";
 import {
   createActivity,
-  getActivityByUuid,
   hardDeleteActivity,
   listActivities,
   listActivitiesByCategory,
@@ -16,6 +15,7 @@ import { createCategory } from "../../src/lib/db/categories";
 import { COLOUR_CYCLE } from "../../src/lib/timeline/colourCycle";
 import { getSetting, setSetting } from "../../src/lib/db/settings";
 import { getDb } from "../../src/lib/db/client";
+import { failNextBatchAt } from "../support/tauriCore";
 
 const S = "2026-01-01T00:00:00.000Z";
 const E = "2026-01-01T01:00:00.000Z";
@@ -47,7 +47,6 @@ describe("activities", () => {
     expect(u.category_ids).toEqual([home.id, work.id]); // pick order, de-duplicated
     expect((await listActivities()).map((r) => r.category_ids)).toEqual([[home.id, work.id], []]);
     expect((await listAllActivities()).find((r) => r.id === a.id)?.category_ids).toEqual([home.id, work.id]);
-    expect((await getActivityByUuid(a.uuid))?.category_ids).toEqual([home.id, work.id]);
     expect((await listActivitiesByCategory(work.id)).map((r) => [r.id, r.category_ids])).toEqual([[a.id, [home.id, work.id]]]);
     const joins = await listCategoryActivityJoins(); // unordered: used for counts
     expect(joins).toHaveLength(2);
@@ -60,6 +59,16 @@ describe("activities", () => {
     expect((await updateActivity(a.id, { topic: "Keep tags" })).category_ids).toEqual([home.id, work.id]);
     expect((await updateActivity(a.id, { category_ids: [] })).category_ids).toEqual([]);
     expect(other.category_ids).toEqual([]);
+  });
+
+  test("CQ-5.6a: an edit with tags is one transaction — a failure keeps the old row and tags", async () => {
+    const work = await createCategory({ name: "Work" });
+    const home = await createCategory({ name: "Home" });
+    const a = await createActivity({ start_at: S, end_at: E, topic: "Old" });
+    await updateActivity(a.id, { category_ids: [home.id] });
+    failNextBatchAt(2);
+    await expect(updateActivity(a.id, { topic: "New", category_ids: [work.id, home.id] })).rejects.toThrow("injected failure");
+    expect((await listActivities())[0]).toMatchObject({ topic: "Old", category_ids: [home.id] });
   });
 
   test("soft delete hides from live lists; hard delete removes the row and its tags", async () => {

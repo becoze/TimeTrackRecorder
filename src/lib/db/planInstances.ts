@@ -1,5 +1,6 @@
 import { getDb } from "./client";
 import { attachCategoryIds, softDeleteActivity } from "./activities";
+import { idOf, type RowRef, type Statement } from "./batch";
 import type { ActivityObject } from "../models/types";
 
 export interface PlanInstance {
@@ -35,17 +36,6 @@ export async function listAllPlanInstances(): Promise<PlanInstance[]> {
   return db.select<PlanInstance[]>(
     `SELECT ${INSTANCE_COLS} FROM plan_instances ORDER BY id ASC`,
   );
-}
-
-export async function getPlanInstanceByUuid(
-  uuid: string,
-): Promise<PlanInstance | null> {
-  const db = getDb();
-  const rows = await db.select<PlanInstance[]>(
-    `SELECT ${INSTANCE_COLS} FROM plan_instances WHERE uuid = $1`,
-    [uuid],
-  );
-  return rows[0] ?? null;
 }
 
 export async function memberActivityIds(
@@ -196,73 +186,56 @@ export async function deleteWholePlanInstance(instanceId: number): Promise<void>
   await ungroupPlanInstance(instanceId);
 }
 
-export async function wipePlanInstances(): Promise<void> {
-  const db = getDb();
-  await db.execute(`DELETE FROM plan_instance_members`);
-  await db.execute(`DELETE FROM plan_instances`);
-}
+/** Replace import: delete all plan instances and their member links. */
+export const WIPE_PLAN_INSTANCES: Statement[] = [
+  { sql: `DELETE FROM plan_instance_members`, args: [] },
+  { sql: `DELETE FROM plan_instances`, args: [] },
+];
 
-export async function insertPlanInstanceFromExport(input: {
-  uuid: string;
-  name: string;
-  origin_at: string;
-  updated_at: string;
-  deleted_at: string | null;
-  activityIds: number[];
-}): Promise<void> {
-  const db = getDb();
-  const result = await db.execute(
-    `INSERT INTO plan_instances (uuid, name, origin_at, updated_at, deleted_at)
+/**
+ * Import: insert the plan (or replace it when `exists`) and link its members in
+ * order; keyed by uuid. A deleted plan keeps no members.
+ */
+export function planImportStatements(
+  input: {
+    uuid: string;
+    name: string;
+    origin_at: string;
+    updated_at: string;
+    deleted_at: string | null;
+    /** Activity ids, or uuids of activities in the same batch. */
+    members: RowRef[];
+  },
+  exists: boolean,
+): Statement[] {
+  const plan = `(SELECT id FROM plan_instances WHERE uuid = $1)`;
+  const head: Statement[] = exists
+    ? [
+        {
+          sql: `DELETE FROM plan_instance_members WHERE instance_id = ${plan}`,
+          args: [input.uuid],
+        },
+        {
+          sql: `UPDATE plan_instances
+     SET name = $2, origin_at = $3, updated_at = $4, deleted_at = $5
+     WHERE uuid = $1`,
+          args: [input.uuid, input.name, input.origin_at, input.updated_at, input.deleted_at],
+        },
+      ]
+    : [
+        {
+          sql: `INSERT INTO plan_instances (uuid, name, origin_at, updated_at, deleted_at)
      VALUES ($1, $2, $3, $4, $5)`,
-    [
-      input.uuid,
-      input.name,
-      input.origin_at,
-      input.updated_at,
-      input.deleted_at,
-    ],
-  );
-  const id = result.lastInsertId;
-  if (id == null) throw new Error("insertPlanInstanceFromExport: missing id");
-  if (input.deleted_at) return;
-  for (let i = 0; i < input.activityIds.length; i++) {
-    await db.execute(
-      `INSERT INTO plan_instance_members (instance_id, activity_id, sort_order)
-       VALUES ($1, $2, $3)`,
-      [id, input.activityIds[i], i + 1],
-    );
-  }
-}
-
-export async function replacePlanInstanceByUuid(input: {
-  uuid: string;
-  name: string;
-  origin_at: string;
-  updated_at: string;
-  deleted_at: string | null;
-  activityIds: number[];
-}): Promise<void> {
-  const current = await getPlanInstanceByUuid(input.uuid);
-  if (!current) {
-    await insertPlanInstanceFromExport(input);
-    return;
-  }
-  const db = getDb();
-  await db.execute(`DELETE FROM plan_instance_members WHERE instance_id = $1`, [
-    current.id,
-  ]);
-  await db.execute(
-    `UPDATE plan_instances
-     SET name = $1, origin_at = $2, updated_at = $3, deleted_at = $4
-     WHERE id = $5`,
-    [input.name, input.origin_at, input.updated_at, input.deleted_at, current.id],
-  );
-  if (input.deleted_at) return;
-  for (let i = 0; i < input.activityIds.length; i++) {
-    await db.execute(
-      `INSERT INTO plan_instance_members (instance_id, activity_id, sort_order)
-       VALUES ($1, $2, $3)`,
-      [current.id, input.activityIds[i], i + 1],
-    );
-  }
+          args: [input.uuid, input.name, input.origin_at, input.updated_at, input.deleted_at],
+        },
+      ];
+  const members = input.deleted_at ? [] : input.members;
+  return [
+    ...head,
+    ...members.map((activity, i) => ({
+      sql: `INSERT INTO plan_instance_members (instance_id, activity_id, sort_order)
+       VALUES (${plan}, ${idOf("activity_objects", activity, "$2")}, $3)`,
+      args: [input.uuid, activity, i + 1],
+    })),
+  ];
 }

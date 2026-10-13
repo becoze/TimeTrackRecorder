@@ -39,6 +39,38 @@ function named(args: unknown[]): Record<string, SqlValue> {
   return Object.fromEntries(args.map((v, i) => [`$${i + 1}`, (v ?? null) as SqlValue]));
 }
 
+export interface BatchStatement {
+  sql: string;
+  args: unknown[];
+}
+
+/**
+ * Same contract as the Rust `db_batch`: one transaction, all statements or none.
+ * `failAt` (tests only) throws before statement `failAt`, after the earlier ones ran.
+ */
+export function batchSqlite(statements: BatchStatement[], failAt: number | null = null): void {
+  const db = open();
+  db.exec("BEGIN");
+  try {
+    statements.forEach((s, i) => {
+      if (i === failAt) throw new Error(`injected failure at statement ${i}`);
+      const stmt = db.prepare(s.sql);
+      try {
+        stmt.bind(named(s.args));
+        while (stmt.step()) {
+          /* drain */
+        }
+      } finally {
+        stmt.free();
+      }
+    });
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+}
+
 export default class Database {
   static async load(_url: string): Promise<Database> {
     if (!current) await resetSqlite();

@@ -1,43 +1,43 @@
 import {
-  getActivityByUuid,
-  insertActivityFromExport,
+  activityImportStatements,
   listAllActivities,
-  replaceActivityByUuid,
-  wipeActivities,
-  type UpsertActivityInput,
+  WIPE_ACTIVITIES,
 } from "../db/activities";
 import {
-  getCategoryByUuid,
-  insertCategory,
+  categoryWriteStatement,
   listAllCategories,
-  replaceCategoryByUuid,
-  setCategoryParentId,
-  wipeCategories,
+  WIPE_CATEGORIES,
 } from "../db/categories";
 import {
-  getTemplateByUuid,
-  insertTemplate,
   listAllTemplates,
-  replaceTemplateByUuid,
-  wipeTemplates,
+  templateWriteStatements,
+  WIPE_TEMPLATES,
 } from "../db/templates";
 import {
-  getGroupByUuid,
-  insertGroupFromExport,
+  groupImportStatements,
   listAllGroups,
   listLiveMembers,
-  replaceGroupByUuid,
-  wipeGroups,
-  type UpsertGroupInput,
+  WIPE_GROUPS,
 } from "../db/groups";
 import {
-  getPlanInstanceByUuid,
-  insertPlanInstanceFromExport,
   listAllPlanInstances,
   memberActivityIds,
-  replacePlanInstanceByUuid,
-  wipePlanInstances,
+  planImportStatements,
+  WIPE_PLAN_INSTANCES,
+  type PlanInstance,
 } from "../db/planInstances";
+import { backupDb, runBatch, type Statement } from "../db/batch";
+import {
+  buildCategoryTree,
+  flattenTree,
+  MAX_CATEGORY_DEPTH,
+} from "../categories/nest";
+import type {
+  ActivityObject,
+  Category,
+  GroupTemplate,
+  Template,
+} from "../models/types";
 import {
   defaultExportFilename,
   isNewerTimestamp,
@@ -84,22 +84,13 @@ function categoryUuidsOf(ids: number[], categories: CategoryRows): string[] {
     .filter((u): u is string => u != null);
 }
 
-/** Tag uuids → local ids, keeping pick order; links to deleted categories are skipped. */
-async function resolveCategoryIds(
-  uuids: string[],
-  owner: string,
-): Promise<number[]> {
-  const ids: number[] = [];
-  for (const u of uuids) {
-    const cat = await getCategoryByUuid(u);
-    if (!cat) {
-      throw new Error(
-        `Invalid bundle: ${owner} category_uuids does not match any category`,
-      );
-    }
-    if (!cat.deleted_at) ids.push(cat.id);
-  }
-  return ids;
+/** Parent-first, siblings in their order, so an import gives siblings the same order back. */
+function inTreeOrder(categories: CategoryRows): CategoryRows {
+  const ids = new Set(categories.map((c) => c.id));
+  const rooted = categories.map((c) =>
+    c.parent_id != null && !ids.has(c.parent_id) ? { ...c, parent_id: null } : c,
+  );
+  return flattenTree(buildCategoryTree(rooted)).map((n) => n.category);
 }
 
 async function exportGroupRow(
@@ -153,7 +144,7 @@ export async function buildExportBundle(): Promise<ExportBundle> {
         deleted_at: a.deleted_at,
       }),
     ),
-    categories: categories.map((c): ExportCategory => {
+    categories: inTreeOrder(categories).map((c): ExportCategory => {
       const parent = c.parent_id
         ? categories.find((p) => p.id === c.parent_id)
         : undefined;
@@ -199,296 +190,315 @@ async function exportPlanInstances(): Promise<ExportPlanInstance[]> {
   return out;
 }
 
-async function applyCategoryParentLinks(
-  rows: ExportCategory[],
-): Promise<void> {
-  for (let pass = 0; pass < 3; pass++) {
-    for (const row of rows) {
-      if (!row.parent_uuid) continue;
-      const child = await getCategoryByUuid(row.uuid);
-      const parent = await getCategoryByUuid(row.parent_uuid);
-      if (!child || !parent) continue;
-      if (parent.id === child.id) continue;
-      if (child.parent_id === parent.id) continue;
-      try {
-        await setCategoryParentId(child.id, parent.id);
-      } catch {
-        // Depth/missing parent: leave as-is.
+// ── Import: read the DB once, decide every row, then write in one transaction ──
+
+type Decision = "insert" | "replace" | "skip";
+type StatKind = "activities" | "categories" | "templates" | "groups" | "plans";
+const STAT_SUFFIX = { insert: "Inserted", replace: "Updated", skip: "Skipped" } as const;
+
+/** Last-write-wins against the row already in the DB. */
+function decide(
+  updatedAt: string,
+  local: { updated_at: string } | undefined,
+): Decision {
+  if (!local) return "insert";
+  return isNewerTimestamp(updatedAt, local.updated_at) ? "replace" : "skip";
+}
+
+function count(stats: ImportStats, kind: StatKind, decision: Decision): void {
+  stats[`${kind}${STAT_SUFFIX[decision]}`] += 1;
+}
+
+/** What the DB holds before the import (empty for a replace import). */
+interface LocalState {
+  categories: Category[];
+  templates: Map<string, Template>;
+  groups: Map<string, GroupTemplate>;
+  activities: Map<string, ActivityObject>;
+  plans: Map<string, PlanInstance>;
+}
+
+function byUuid<T extends { uuid: string }>(rows: T[]): Map<string, T> {
+  return new Map(rows.map((r) => [r.uuid, r]));
+}
+
+async function readLocalState(): Promise<LocalState> {
+  const [categories, templates, groups, activities, plans] = await Promise.all([
+    listAllCategories(),
+    listAllTemplates(),
+    listAllGroups(),
+    listAllActivities(),
+    listAllPlanInstances(),
+  ]);
+  return {
+    categories,
+    templates: byUuid(templates),
+    groups: byUuid(groups),
+    activities: byUuid(activities),
+    plans: byUuid(plans),
+  };
+}
+
+function emptyLocalState(): LocalState {
+  return {
+    categories: [],
+    templates: new Map(),
+    groups: new Map(),
+    activities: new Map(),
+    plans: new Map(),
+  };
+}
+
+/** Highest list position among live rows (new rows append after it). */
+function lastSortOrder(
+  rows: Iterable<{ sort_order: number | null; deleted_at: string | null }>,
+): number {
+  let last = 0;
+  for (const r of rows) {
+    if (!r.deleted_at) last = Math.max(last, r.sort_order ?? 0);
+  }
+  return last;
+}
+
+interface CategoryNode {
+  name: string;
+  parent: string | null;
+  deleted: boolean;
+}
+
+/** The merged tree must stay legal: no loop, nothing deeper than grandchild. */
+function assertCategoryTree(nodes: Map<string, CategoryNode>): void {
+  for (const node of nodes.values()) {
+    if (node.deleted) continue;
+    let depth = 0;
+    const seen = new Set<string>();
+    for (let p = node.parent; p != null; p = nodes.get(p)?.parent ?? null) {
+      if (seen.has(p)) {
+        throw new Error(
+          `Invalid bundle: category "${node.name}" would become its own ancestor`,
+        );
       }
+      seen.add(p);
+      depth += 1;
+    }
+    if (depth > MAX_CATEGORY_DEPTH) {
+      throw new Error(
+        `Invalid bundle: category "${node.name}" would nest deeper than grandchild`,
+      );
     }
   }
 }
 
-async function activityPayload(
-  row: ExportActivity,
-): Promise<UpsertActivityInput> {
-  return {
-    uuid: row.uuid,
-    topic: row.topic,
-    colour: row.colour,
-    start_at: row.start_at,
-    end_at: row.end_at,
-    note: row.note,
-    category_ids: await resolveCategoryIds(
-      row.category_uuids,
-      `activity ${row.uuid}`,
-    ),
-    updated_at: row.updated_at,
-    deleted_at: row.deleted_at,
+/** Next position under each parent (uuid; null = root), after the live local children. */
+function siblingPositions(
+  local: Category[],
+  parentOf: (c: Category) => string | null,
+): (parent: string | null) => number {
+  const last = new Map<string | null, number>();
+  for (const c of local) {
+    if (c.deleted_at) continue;
+    const parent = parentOf(c);
+    last.set(parent, Math.max(last.get(parent) ?? 0, c.sort_order ?? 0));
+  }
+  return (parent) => {
+    const next = (last.get(parent) ?? 0) + 1;
+    last.set(parent, next);
+    return next;
   };
 }
 
-async function mergeActivity(
-  row: ExportActivity,
+/**
+ * Categories (parent-first, from the parser). A winning row brings its parent; the
+ * merged tree is checked before anything is written. Returns the writes and the
+ * uuids that end up deleted (tags pointing at them are skipped).
+ */
+function planCategories(
+  rows: ExportCategory[],
+  local: Category[],
   stats: ImportStats,
-): Promise<void> {
-  const local = await getActivityByUuid(row.uuid);
-  if (!local) {
-    await insertActivityFromExport(await activityPayload(row));
-    stats.activitiesInserted += 1;
-    return;
-  }
-  if (isNewerTimestamp(row.updated_at, local.updated_at)) {
-    await replaceActivityByUuid(await activityPayload(row));
-    stats.activitiesUpdated += 1;
-    return;
-  }
-  stats.activitiesSkipped += 1;
-}
-
-async function mergeCategory(
-  row: ExportCategory,
-  stats: ImportStats,
-): Promise<void> {
-  const local = await getCategoryByUuid(row.uuid);
-  const payload = {
-    uuid: row.uuid,
-    name: row.name,
-    colour: row.colour,
-    parent_id: null as number | null,
-    updated_at: row.updated_at,
-    deleted_at: row.deleted_at,
-  };
-  if (!local) {
-    await insertCategory(payload);
-    stats.categoriesInserted += 1;
-    return;
-  }
-  if (isNewerTimestamp(row.updated_at, local.updated_at)) {
-    await replaceCategoryByUuid(payload);
-    stats.categoriesUpdated += 1;
-    return;
-  }
-  stats.categoriesSkipped += 1;
-}
-
-async function templatePayload(row: ExportTemplate): Promise<{
-  uuid: string;
-  colour: string;
-  topic: string;
-  note: string | null;
-  category_ids: number[];
-  updated_at: string;
-  deleted_at: string | null;
-}> {
-  return {
-    uuid: row.uuid,
-    colour: row.colour,
-    topic: row.topic,
-    note: row.note,
-    category_ids: await resolveCategoryIds(
-      row.category_uuids,
-      `template ${row.uuid}`,
-    ),
-    updated_at: row.updated_at,
-    deleted_at: row.deleted_at,
-  };
-}
-
-async function mergeTemplate(
-  row: ExportTemplate,
-  stats: ImportStats,
-): Promise<void> {
-  const payload = await templatePayload(row);
-  const local = await getTemplateByUuid(row.uuid);
-  if (!local) {
-    await insertTemplate(payload);
-    stats.templatesInserted += 1;
-    return;
-  }
-  if (isNewerTimestamp(row.updated_at, local.updated_at)) {
-    await replaceTemplateByUuid(payload);
-    stats.templatesUpdated += 1;
-    return;
-  }
-  stats.templatesSkipped += 1;
-}
-
-async function groupPayload(row: ExportGroup): Promise<UpsertGroupInput> {
-  const members: UpsertGroupInput["members"] = [];
-  for (const m of row.members) {
-    members.push({
-      uuid: m.uuid,
-      topic: m.topic,
-      colour: m.colour,
-      note: m.note,
-      category_ids: await resolveCategoryIds(
-        m.category_uuids,
-        `group ${row.uuid} member ${m.uuid}`,
-      ),
-      offset_min: m.offset_min,
-      duration_min: m.duration_min,
+): { statements: Statement[]; deleted: Set<string> } {
+  const uuidById = new Map(local.map((c) => [c.id, c.uuid]));
+  const parentOf = (c: Category) =>
+    c.parent_id == null ? null : (uuidById.get(c.parent_id) ?? null);
+  const localByUuid = byUuid(local);
+  const merged = new Map<string, CategoryNode>(
+    local.map((c) => [
+      c.uuid,
+      { name: c.name, parent: parentOf(c), deleted: c.deleted_at != null },
+    ]),
+  );
+  const winners: { row: ExportCategory; before: Category | undefined }[] = [];
+  for (const row of rows) {
+    const before = localByUuid.get(row.uuid);
+    const decision = decide(row.updated_at, before);
+    count(stats, "categories", decision);
+    if (decision === "skip") continue;
+    winners.push({ row, before });
+    merged.set(row.uuid, {
+      name: row.name,
+      parent: row.parent_uuid,
+      deleted: row.deleted_at != null,
     });
   }
-  return {
-    uuid: row.uuid,
-    name: row.name,
-    updated_at: row.updated_at,
-    deleted_at: row.deleted_at,
-    members,
-  };
+  assertCategoryTree(merged);
+  const nextPosition = siblingPositions(local, parentOf);
+  const statements = winners.map(({ row, before }) => {
+    const stays = before !== undefined && parentOf(before) === row.parent_uuid;
+    const sort_order =
+      stays && before.sort_order != null
+        ? before.sort_order
+        : nextPosition(row.parent_uuid);
+    return categoryWriteStatement(
+      {
+        uuid: row.uuid,
+        name: row.name,
+        colour: row.colour,
+        parent: row.parent_uuid,
+        sort_order,
+        updated_at: row.updated_at,
+        deleted_at: row.deleted_at,
+      },
+      before !== undefined,
+    );
+  });
+  const deleted = new Set(
+    [...merged].filter(([, node]) => node.deleted).map(([uuid]) => uuid),
+  );
+  return { statements, deleted };
 }
 
-async function mergeGroup(
-  row: ExportGroup,
+type LiveTags = (uuids: string[]) => string[];
+
+/** Decide each row against the DB (last-write-wins), count it, and write the winners. */
+function planRows<R extends { uuid: string; updated_at: string }>(
+  rows: R[],
+  local: Map<string, { updated_at: string }>,
+  kind: StatKind,
   stats: ImportStats,
-): Promise<void> {
-  const payload = await groupPayload(row);
-  const local = await getGroupByUuid(row.uuid);
-  if (!local) {
-    await insertGroupFromExport(payload);
-    stats.groupsInserted += 1;
-    return;
-  }
-  if (isNewerTimestamp(row.updated_at, local.updated_at)) {
-    await replaceGroupByUuid(payload);
-    stats.groupsUpdated += 1;
-    return;
-  }
-  stats.groupsSkipped += 1;
-}
-
-async function resolvePlanActivityIds(
-  memberUuids: string[],
-): Promise<number[]> {
-  const ids: number[] = [];
-  for (const uuid of memberUuids) {
-    const ao = await getActivityByUuid(uuid);
-    if (!ao) {
-      throw new Error(`Plan member missing after import: ${uuid}`);
-    }
-    ids.push(ao.id);
-  }
-  return ids;
-}
-
-async function insertPlanFromBundle(row: ExportPlanInstance): Promise<void> {
-  const activityIds = row.deleted_at
-    ? []
-    : await resolvePlanActivityIds(row.member_uuids);
-  await insertPlanInstanceFromExport({
-    uuid: row.uuid,
-    name: row.name,
-    origin_at: row.origin_at,
-    updated_at: row.updated_at,
-    deleted_at: row.deleted_at,
-    activityIds,
+  write: (row: R, exists: boolean) => Statement[],
+): Statement[] {
+  return rows.flatMap((row) => {
+    const decision = decide(row.updated_at, local.get(row.uuid));
+    count(stats, kind, decision);
+    return decision === "skip" ? [] : write(row, decision === "replace");
   });
 }
 
-async function mergePlan(
-  row: ExportPlanInstance,
-  stats: ImportStats,
-): Promise<void> {
-  const local = await getPlanInstanceByUuid(row.uuid);
-  if (!local) {
-    await insertPlanFromBundle(row);
-    stats.plansInserted += 1;
-    return;
-  }
-  if (isNewerTimestamp(row.updated_at, local.updated_at)) {
-    const activityIds = row.deleted_at
-      ? []
-      : await resolvePlanActivityIds(row.member_uuids);
-    await replacePlanInstanceByUuid({
-      uuid: row.uuid,
-      name: row.name,
-      origin_at: row.origin_at,
-      updated_at: row.updated_at,
-      deleted_at: row.deleted_at,
-      activityIds,
-    });
-    stats.plansUpdated += 1;
-    return;
-  }
-  stats.plansSkipped += 1;
+/** New list rows (templates, groups) append after the live local rows, in file order. */
+function appendPositions(
+  local: Map<string, { sort_order: number | null; deleted_at: string | null }>,
+): () => number {
+  let last = lastSortOrder(local.values());
+  return () => {
+    last += 1;
+    return last;
+  };
 }
 
-/** Apply bundle: merge (LWW by updated_at) or replace (wipe entities, keep settings). */
+/** Every write the import makes, keyed by uuid so rows can refer to rows written before them. */
+function planImport(
+  bundle: ExportBundle,
+  local: LocalState,
+  stats: ImportStats,
+): Statement[] {
+  const categories = planCategories(bundle.categories, local.categories, stats);
+  const liveTags: LiveTags = (uuids) =>
+    uuids.filter((u) => !categories.deleted.has(u));
+  const nextTemplate = appendPositions(local.templates);
+  const nextGroup = appendPositions(local.groups);
+  return [
+    ...categories.statements,
+    ...planRows(bundle.templates, local.templates, "templates", stats, (row, exists) =>
+      templateWriteStatements(
+        {
+          uuid: row.uuid,
+          colour: row.colour,
+          topic: row.topic,
+          note: row.note,
+          category_ids: liveTags(row.category_uuids),
+          updated_at: row.updated_at,
+          deleted_at: row.deleted_at,
+        },
+        exists,
+        exists ? 0 : nextTemplate(),
+      ),
+    ),
+    ...planRows(bundle.group_templates, local.groups, "groups", stats, (row, exists) =>
+      groupImportStatements(
+        {
+          uuid: row.uuid,
+          name: row.name,
+          updated_at: row.updated_at,
+          deleted_at: row.deleted_at,
+          members: row.members.map((m) => ({
+            uuid: m.uuid,
+            topic: m.topic,
+            colour: m.colour,
+            note: m.note,
+            category_ids: liveTags(m.category_uuids),
+            offset_min: m.offset_min,
+            duration_min: m.duration_min,
+          })),
+        },
+        exists,
+        exists ? 0 : nextGroup(),
+      ),
+    ),
+    ...planRows(bundle.activities, local.activities, "activities", stats, (row, exists) =>
+      activityImportStatements(
+        {
+          uuid: row.uuid,
+          topic: row.topic,
+          colour: row.colour,
+          start_at: row.start_at,
+          end_at: row.end_at,
+          note: row.note,
+          category_ids: liveTags(row.category_uuids),
+          updated_at: row.updated_at,
+          deleted_at: row.deleted_at,
+        },
+        exists,
+      ),
+    ),
+    ...planRows(bundle.plan_instances, local.plans, "plans", stats, (row, exists) =>
+      planImportStatements(
+        {
+          uuid: row.uuid,
+          name: row.name,
+          origin_at: row.origin_at,
+          updated_at: row.updated_at,
+          deleted_at: row.deleted_at,
+          members: row.member_uuids,
+        },
+        exists,
+      ),
+    ),
+  ];
+}
+
+/** Replace import wipes every entity (settings stay); FK-safe order. */
+const WIPE_ALL: Statement[] = [
+  ...WIPE_PLAN_INSTANCES,
+  ...WIPE_ACTIVITIES,
+  ...WIPE_TEMPLATES,
+  ...WIPE_GROUPS,
+  ...WIPE_CATEGORIES,
+];
+
+/**
+ * Apply a bundle: merge (last-write-wins by updated_at), or replace (wipe, then the
+ * same merge into the empty DB). Every write is planned first, the DB is backed up,
+ * then all writes run in one transaction: on any failure the DB stays as it was.
+ */
 export async function applyImportBundle(
   bundle: ExportBundle,
   mode: ImportMode,
 ): Promise<ImportStats> {
   const stats = emptyStats();
-
-  if (mode === "replace") {
-    await wipePlanInstances();
-    // FK-safe order: activities + templates before categories.
-    await wipeActivities();
-    await wipeTemplates();
-    await wipeGroups();
-    await wipeCategories();
-
-    for (const row of bundle.categories) {
-      await insertCategory({
-        uuid: row.uuid,
-        name: row.name,
-        colour: row.colour,
-        parent_id: null,
-        updated_at: row.updated_at,
-        deleted_at: row.deleted_at,
-      });
-      stats.categoriesInserted += 1;
-    }
-    await applyCategoryParentLinks(bundle.categories);
-    for (let i = 0; i < bundle.templates.length; i++) {
-      const payload = await templatePayload(bundle.templates[i]);
-      await insertTemplate({ ...payload, sort_order: i + 1 });
-      stats.templatesInserted += 1;
-    }
-    for (let i = 0; i < bundle.group_templates.length; i++) {
-      const payload = await groupPayload(bundle.group_templates[i]);
-      await insertGroupFromExport({ ...payload, sort_order: i + 1 });
-      stats.groupsInserted += 1;
-    }
-    for (const row of bundle.activities) {
-      await insertActivityFromExport(await activityPayload(row));
-      stats.activitiesInserted += 1;
-    }
-    for (const row of bundle.plan_instances) {
-      await insertPlanFromBundle(row);
-      stats.plansInserted += 1;
-    }
-    return stats;
-  }
-
-  // Categories first so future linkage can resolve; templates next; activities last.
-  for (const row of bundle.categories) {
-    await mergeCategory(row, stats);
-  }
-  await applyCategoryParentLinks(bundle.categories);
-  for (const row of bundle.templates) {
-    await mergeTemplate(row, stats);
-  }
-  for (const row of bundle.group_templates) {
-    await mergeGroup(row, stats);
-  }
-  for (const row of bundle.activities) {
-    await mergeActivity(row, stats);
-  }
-  for (const row of bundle.plan_instances) {
-    await mergePlan(row, stats);
-  }
+  const local = mode === "replace" ? emptyLocalState() : await readLocalState();
+  const writes = planImport(bundle, local, stats);
+  await backupDb();
+  await runBatch(mode === "replace" ? [...WIPE_ALL, ...writes] : writes);
   return stats;
 }
 

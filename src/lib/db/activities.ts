@@ -1,4 +1,5 @@
 import { getDb } from "./client";
+import { idOf, runBatch, type RowRef, type Statement } from "./batch";
 import type { ActivityObject } from "../models/types";
 import { nextColour } from "../timeline/colourCycle";
 
@@ -66,29 +67,42 @@ export async function listActivitiesByCategory(
   return attachCategoryIds(rows);
 }
 
-/** Replace AO tags (pick order); stamps updated_at (default now). */
+/** Statements that replace an AO's tags (pick order) and stamp it. */
+export function activityTagStatements(
+  activity: RowRef,
+  categories: RowRef[],
+  stamp: string,
+): Statement[] {
+  const a = idOf("activity_objects", activity, "$1");
+  return [
+    {
+      sql: `DELETE FROM activity_object_categories WHERE activity_id = ${a}`,
+      args: [activity],
+    },
+    ...[...new Set(categories)].map((category, i) => ({
+      sql: `INSERT INTO activity_object_categories (activity_id, category_id, sort_order)
+            VALUES (${a}, ${idOf("categories", category, "$2")}, $3)`,
+      args: [activity, category, i + 1],
+    })),
+    {
+      sql: `UPDATE activity_objects SET updated_at = $2 WHERE id = ${a} AND deleted_at IS NULL`,
+      args: [activity, stamp],
+    },
+  ];
+}
+
+/** Replace AO tags (pick order); stamps updated_at (default now). One transaction. */
 export async function setActivityCategories(
   activityId: number,
   categoryIds: number[],
   updatedAt?: string,
 ): Promise<void> {
-  const db = getDb();
-  const ids = [...new Set(categoryIds)];
-  await db.execute(
-    `DELETE FROM activity_object_categories WHERE activity_id = $1`,
-    [activityId],
-  );
-  for (let i = 0; i < ids.length; i++) {
-    await db.execute(
-      `INSERT INTO activity_object_categories (activity_id, category_id, sort_order)
-       VALUES ($1, $2, $3)`,
-      [activityId, ids[i], i + 1],
-    );
-  }
-  const stamp = updatedAt ?? new Date().toISOString();
-  await db.execute(
-    `UPDATE activity_objects SET updated_at = $1 WHERE id = $2 AND deleted_at IS NULL`,
-    [stamp, activityId],
+  await runBatch(
+    activityTagStatements(
+      activityId,
+      categoryIds,
+      updatedAt ?? new Date().toISOString(),
+    ),
   );
 }
 
@@ -176,7 +190,7 @@ async function fetchById(id: number): Promise<ActivityObject> {
   return row;
 }
 
-/** Patch fields; bumps updated_at. */
+/** Patch fields; bumps updated_at. Row and tags change in one transaction. */
 export async function updateActivity(
   id: number,
   patch: UpdateActivityInput,
@@ -190,17 +204,18 @@ export async function updateActivity(
   const note = patch.note !== undefined ? patch.note : current.note;
   const now = new Date().toISOString();
 
-  const db = getDb();
-  await db.execute(
-    `UPDATE activity_objects
+  await runBatch([
+    {
+      sql: `UPDATE activity_objects
      SET topic = $1, colour = $2, start_at = $3, end_at = $4,
          note = $5, updated_at = $6
      WHERE id = $7 AND deleted_at IS NULL`,
-    [topic, colour, start, end, note, now, id],
-  );
-  if (patch.category_ids !== undefined) {
-    await setActivityCategories(id, patch.category_ids);
-  }
+      args: [topic, colour, start, end, note, now, id],
+    },
+    ...(patch.category_ids === undefined
+      ? []
+      : activityTagStatements(id, patch.category_ids, now)),
+  ]);
   return fetchById(id);
 }
 
@@ -235,20 +250,6 @@ export async function listAllActivities(): Promise<ActivityObject[]> {
   return attachCategoryIds(rows);
 }
 
-export async function getActivityByUuid(
-  uuid: string,
-): Promise<ActivityObject | null> {
-  const db = getDb();
-  const rows = await db.select<ActivityRow[]>(
-    `SELECT ${SELECT_COLS}
-     FROM activity_objects WHERE uuid = $1`,
-    [uuid],
-  );
-  if (rows.length === 0) return null;
-  const [row] = await attachCategoryIds(rows);
-  return row;
-}
-
 export interface UpsertActivityInput {
   uuid: string;
   topic: string;
@@ -256,71 +257,61 @@ export interface UpsertActivityInput {
   start_at: string;
   end_at: string;
   note: string | null;
-  /** Tags in pick order; written with the row's updated_at. */
-  category_ids: number[];
+  /** Tags in pick order (ids, or uuids of categories in the same batch); written with the row's updated_at. */
+  category_ids: RowRef[];
   updated_at: string;
   deleted_at: string | null;
   /** Used only on insert; defaults to updated_at. */
   created_at?: string;
 }
 
-export async function insertActivityFromExport(
+/** Import: insert the row (or replace it when `exists`), then its tags; keyed by uuid. */
+export function activityImportStatements(
   input: UpsertActivityInput,
-): Promise<void> {
-  const db = getDb();
-  const created = input.created_at ?? input.updated_at;
-  const result = await db.execute(
-    `INSERT INTO activity_objects
-      (uuid, topic, colour, start_at, end_at, note,
-       parent_id, created_at, updated_at, deleted_at)
-     VALUES ($1, $2, $3, $4, $5, $6, NULL, $7, $8, $9)`,
-    [
-      input.uuid,
-      input.topic,
-      input.colour,
-      input.start_at,
-      input.end_at,
-      input.note,
-      created,
-      input.updated_at,
-      input.deleted_at,
-    ],
-  );
-  const id = result.lastInsertId;
-  if (id == null) {
-    throw new Error("insertActivityFromExport: missing lastInsertId");
-  }
-  await setActivityCategories(id, input.category_ids, input.updated_at);
-}
-
-export async function replaceActivityByUuid(
-  input: UpsertActivityInput,
-): Promise<void> {
-  const db = getDb();
-  await db.execute(
-    `UPDATE activity_objects
+  exists: boolean,
+): Statement[] {
+  const row: Statement = exists
+    ? {
+        sql: `UPDATE activity_objects
      SET topic = $1, colour = $2, start_at = $3, end_at = $4,
          note = $5, updated_at = $6, deleted_at = $7, parent_id = NULL
      WHERE uuid = $8`,
-    [
-      input.topic,
-      input.colour,
-      input.start_at,
-      input.end_at,
-      input.note,
-      input.updated_at,
-      input.deleted_at,
-      input.uuid,
-    ],
-  );
-  const row = await getActivityByUuid(input.uuid);
-  if (!row) throw new Error("replaceActivityByUuid: row missing");
-  await setActivityCategories(row.id, input.category_ids, input.updated_at);
+        args: [
+          input.topic,
+          input.colour,
+          input.start_at,
+          input.end_at,
+          input.note,
+          input.updated_at,
+          input.deleted_at,
+          input.uuid,
+        ],
+      }
+    : {
+        sql: `INSERT INTO activity_objects
+      (uuid, topic, colour, start_at, end_at, note,
+       parent_id, created_at, updated_at, deleted_at)
+     VALUES ($1, $2, $3, $4, $5, $6, NULL, $7, $8, $9)`,
+        args: [
+          input.uuid,
+          input.topic,
+          input.colour,
+          input.start_at,
+          input.end_at,
+          input.note,
+          input.created_at ?? input.updated_at,
+          input.updated_at,
+          input.deleted_at,
+        ],
+      };
+  return [
+    row,
+    ...activityTagStatements(input.uuid, input.category_ids, input.updated_at),
+  ];
 }
 
-/** Hard-delete all AOs (replace import). Keeps app_settings. */
-export async function wipeActivities(): Promise<void> {
-  const db = getDb();
-  await db.execute(`DELETE FROM activity_object_categories`);
-  await db.execute(`DELETE FROM activity_objects`);
-}
+/** Replace import: delete all AOs and their tags. Keeps app_settings. */
+export const WIPE_ACTIVITIES: Statement[] = [
+  { sql: `DELETE FROM activity_object_categories`, args: [] },
+  { sql: `DELETE FROM activity_objects`, args: [] },
+];

@@ -1,4 +1,5 @@
 import { getDb } from "./client";
+import { idOf, runBatch, type RowRef, type Statement } from "./batch";
 import type { Category } from "../models/types";
 import { COLOUR_CYCLE } from "../timeline/colourCycle";
 import {
@@ -55,8 +56,9 @@ export interface UpsertCategoryInput {
   uuid: string;
   name: string;
   colour: string | null;
-  parent_id: number | null;
-  sort_order?: number | null;
+  /** Parent id, or uuid of a parent written earlier in the same batch; null = root. */
+  parent: RowRef | null;
+  sort_order: number;
   updated_at: string;
   deleted_at: string | null;
 }
@@ -71,45 +73,35 @@ async function nextSortOrder(parentId: number | null): Promise<number> {
   return (rows[0]?.m ?? 0) + 1;
 }
 
-export async function insertCategory(
+/** Insert a category (or replace it when `exists`), parent and position included; keyed by uuid. */
+export function categoryWriteStatement(
   input: UpsertCategoryInput,
-): Promise<void> {
-  const db = getDb();
-  const sort =
-    input.sort_order ?? (await nextSortOrder(input.parent_id));
-  await db.execute(
-    `INSERT INTO categories (uuid, name, colour, parent_id, sort_order, updated_at, deleted_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-    [
-      input.uuid,
-      input.name,
-      input.colour,
-      input.parent_id,
-      sort,
-      input.updated_at,
-      input.deleted_at,
-    ],
-  );
-}
-
-export async function replaceCategoryByUuid(
-  input: UpsertCategoryInput,
-): Promise<void> {
-  const db = getDb();
-  await db.execute(
-    `UPDATE categories
-     SET name = $1, colour = $2, parent_id = $3,
-         updated_at = $4, deleted_at = $5
-     WHERE uuid = $6`,
-    [
-      input.name,
-      input.colour,
-      input.parent_id,
-      input.updated_at,
-      input.deleted_at,
-      input.uuid,
-    ],
-  );
+  exists: boolean,
+): Statement {
+  const parent =
+    input.parent == null ? "NULL" : idOf("categories", input.parent, "$4");
+  const args = [
+    input.uuid,
+    input.name,
+    input.colour,
+    input.parent,
+    input.sort_order,
+    input.updated_at,
+    input.deleted_at,
+  ];
+  return exists
+    ? {
+        sql: `UPDATE categories
+     SET name = $2, colour = $3, parent_id = ${parent}, sort_order = $5,
+         updated_at = $6, deleted_at = $7
+     WHERE uuid = $1`,
+        args,
+      }
+    : {
+        sql: `INSERT INTO categories (uuid, name, colour, parent_id, sort_order, updated_at, deleted_at)
+     VALUES ($1, $2, $3, ${parent}, $5, $6, $7)`,
+        args,
+      };
 }
 
 export async function createCategory(input: {
@@ -140,14 +132,20 @@ export async function createCategory(input: {
   const uuid = crypto.randomUUID();
   const name = input.name.trim() || "untitled";
   const colour = input.colour ?? DEFAULT_CATEGORY_COLOUR;
-  await insertCategory({
-    uuid,
-    name,
-    colour,
-    parent_id: parentId,
-    updated_at: now,
-    deleted_at: null,
-  });
+  await runBatch([
+    categoryWriteStatement(
+      {
+        uuid,
+        name,
+        colour,
+        parent: parentId,
+        sort_order: await nextSortOrder(parentId),
+        updated_at: now,
+        deleted_at: null,
+      },
+      false,
+    ),
+  ]);
   const row = await getCategoryByUuid(uuid);
   if (!row) throw new Error("createCategory: row missing after insert");
   return row;
@@ -176,27 +174,6 @@ export async function updateCategory(
   const row = await getCategoryById(id);
   if (!row) throw new Error(`category ${id} missing after update`);
   return row;
-}
-
-export async function setCategoryParentId(
-  id: number,
-  parentId: number | null,
-  sortOrder?: number,
-): Promise<void> {
-  if (parentId === id) return;
-  const live = await listLiveCategories();
-  if (parentId != null && !canAttachAsChild(live, id, parentId)) {
-    throw new Error("Categories nest at most grandchild depth");
-  }
-  const sort = sortOrder ?? (await nextSortOrder(parentId));
-  const now = new Date().toISOString();
-  const db = getDb();
-  await db.execute(
-    `UPDATE categories
-     SET parent_id = $1, sort_order = $2, updated_at = $3
-     WHERE id = $4`,
-    [parentId, sort, now, id],
-  );
 }
 
 /** Reparent and/or reorder. `beforeId` = insert before that sibling (same new parent). */
@@ -234,48 +211,50 @@ export async function softDeleteCategoryTree(id: number): Promise<void> {
   if (!target) return;
   const ids = [id, ...descendantIds(live, id)];
   const now = new Date().toISOString();
-  const db = getDb();
-  for (const cid of ids) {
-    await db.execute(
-      `UPDATE categories
+  // One transaction for the whole tree.
+  await runBatch(
+    ids.flatMap((cid) => [
+      {
+        sql: `UPDATE categories
        SET deleted_at = $1, updated_at = $1
        WHERE id = $2 AND deleted_at IS NULL`,
-      [now, cid],
-    );
-    // Every row that loses the tag is a change (last-write-wins sync).
-    await db.execute(
-      `UPDATE activity_objects SET updated_at = $1
+        args: [now, cid],
+      },
+      // Every row that loses the tag is a change (last-write-wins sync).
+      {
+        sql: `UPDATE activity_objects SET updated_at = $1
        WHERE deleted_at IS NULL AND id IN (
          SELECT activity_id FROM activity_object_categories WHERE category_id = $2
        )`,
-      [now, cid],
-    );
-    await db.execute(
-      `DELETE FROM activity_object_categories WHERE category_id = $1`,
-      [cid],
-    );
-    await db.execute(
-      `UPDATE templates SET updated_at = $1
+        args: [now, cid],
+      },
+      {
+        sql: `DELETE FROM activity_object_categories WHERE category_id = $1`,
+        args: [cid],
+      },
+      {
+        sql: `UPDATE templates SET updated_at = $1
        WHERE deleted_at IS NULL AND id IN (
          SELECT template_id FROM template_categories WHERE category_id = $2
        )`,
-      [now, cid],
-    );
-    await db.execute(
-      `DELETE FROM template_categories WHERE category_id = $1`,
-      [cid],
-    );
-    await db.execute(
-      `DELETE FROM group_template_member_categories WHERE category_id = $1`,
-      [cid],
-    );
-  }
+        args: [now, cid],
+      },
+      {
+        sql: `DELETE FROM template_categories WHERE category_id = $1`,
+        args: [cid],
+      },
+      {
+        sql: `DELETE FROM group_template_member_categories WHERE category_id = $1`,
+        args: [cid],
+      },
+    ]),
+  );
 }
 
-export async function wipeCategories(): Promise<void> {
-  const db = getDb();
-  await db.execute(`DELETE FROM activity_object_categories`);
-  await db.execute(`DELETE FROM template_categories`);
-  await db.execute(`DELETE FROM group_template_member_categories`);
-  await db.execute(`DELETE FROM categories`);
-}
+/** Replace import: delete all categories and every tag link. */
+export const WIPE_CATEGORIES: Statement[] = [
+  { sql: `DELETE FROM activity_object_categories`, args: [] },
+  { sql: `DELETE FROM template_categories`, args: [] },
+  { sql: `DELETE FROM group_template_member_categories`, args: [] },
+  { sql: `DELETE FROM categories`, args: [] },
+];

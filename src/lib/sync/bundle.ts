@@ -9,6 +9,7 @@ import type {
 } from "./types";
 import { assertAoEndAt, assertAoStartAt, isUtcIsoInstant } from "../timeline/doing";
 import { GROUP_MAX_ABS_MIN } from "../timeline/groupSpan";
+import { MAX_CATEGORY_DEPTH } from "../categories/nest";
 
 const SUPPORTED_VERSION = 3;
 
@@ -282,6 +283,45 @@ function parseGroup(raw: unknown, index: number): ExportGroup {
   };
 }
 
+/**
+ * Parent-first order (a stable sort by depth, so siblings keep file order). Rejects a
+ * parent that isn't in the bundle, a loop, and nesting deeper than grandchild.
+ */
+function sortCategoriesParentFirst(categories: ExportCategory[]): ExportCategory[] {
+  const index = new Map(categories.map((c, i) => [c.uuid, i]));
+  const depths = new Map<string, number>();
+  const depthOf = (i: number, trail: Set<number>): number => {
+    const row = categories[i];
+    const known = depths.get(row.uuid);
+    if (known !== undefined) return known;
+    if (trail.has(i)) {
+      throw new Error(`Invalid bundle: categories[${i}] is its own ancestor`);
+    }
+    let depth = 0;
+    if (row.parent_uuid != null) {
+      const parent = index.get(row.parent_uuid);
+      if (parent === undefined) {
+        throw new Error(
+          `Invalid bundle: categories[${i}].parent_uuid does not match any category`,
+        );
+      }
+      depth = depthOf(parent, trail.add(i)) + 1;
+    }
+    depths.set(row.uuid, depth);
+    return depth;
+  };
+  categories.forEach((row, i) => {
+    if (depthOf(i, new Set()) > MAX_CATEGORY_DEPTH) {
+      throw new Error(
+        `Invalid bundle: categories[${i}] ("${row.name}") nests deeper than grandchild`,
+      );
+    }
+  });
+  return [...categories].sort(
+    (a, b) => (depths.get(a.uuid) ?? 0) - (depths.get(b.uuid) ?? 0),
+  );
+}
+
 /** Every tag uuid on `rows` names a category in the bundle. */
 function assertCategoryUuids(
   rows: { category_uuids: string[] }[],
@@ -382,7 +422,7 @@ export function parseExportBundle(jsonText: string): ExportBundle {
     throw new Error("Invalid bundle: plan_instances must be an array");
   }
 
-  const categories = parsed.categories.map(parseCategory);
+  const categories = sortCategoriesParentFirst(parsed.categories.map(parseCategory));
   const categoryUuids = new Set(categories.map((c) => c.uuid));
   const templates = parsed.templates.map(parseTemplate);
   const group_templates = parsed.group_templates.map(parseGroup);

@@ -1,5 +1,8 @@
 import type { Category } from "../models/types";
 
+/** Deepest legal tier, counted from root = 0: grandchild (T17). */
+export const MAX_CATEGORY_DEPTH = 2;
+
 export function childrenOf(
   cats: Category[],
   parentId: number | null,
@@ -54,7 +57,7 @@ export function canAttachAsChild(
   if (isDescendant(cats, moverId, targetId)) return false;
   const cost =
     depthFromRoot(cats, targetId) + 1 + subtreeDepth(cats, moverId);
-  return cost <= 2;
+  return cost <= MAX_CATEGORY_DEPTH;
 }
 
 export function canLiftToRoot(cats: Category[], moverId: number): boolean {

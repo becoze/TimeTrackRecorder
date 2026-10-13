@@ -1,4 +1,5 @@
 import { getDb } from "./client";
+import { idOf, runBatch, type RowRef, type Statement } from "./batch";
 import type { GroupTemplate, GroupTemplateMember } from "../models/types";
 import { nextColour } from "../timeline/colourCycle";
 
@@ -166,37 +167,51 @@ async function lastLiveMemberColour(groupId: number): Promise<string | null> {
   return rows[0]?.colour ?? null;
 }
 
+/** Statements that replace a member's tags (pick order) and stamp it. */
+function memberTagStatements(
+  member: RowRef,
+  categories: RowRef[],
+  stamp: string,
+): Statement[] {
+  const m = idOf("group_template_members", member, "$1");
+  return [
+    {
+      sql: `DELETE FROM group_template_member_categories WHERE member_id = ${m}`,
+      args: [member],
+    },
+    ...[...new Set(categories)].map((category, i) => ({
+      sql: `INSERT INTO group_template_member_categories (member_id, category_id, sort_order)
+            VALUES (${m}, ${idOf("categories", category, "$2")}, $3)`,
+      args: [member, category, i + 1],
+    })),
+    {
+      sql: `UPDATE group_template_members SET updated_at = $2 WHERE id = ${m}`,
+      args: [member, stamp],
+    },
+  ];
+}
+
+/** Replace a member's tags (pick order); stamps updated_at (default now). One transaction. */
 export async function setMemberCategories(
   memberId: number,
   categoryIds: number[],
   updatedAt?: string,
 ): Promise<void> {
-  const db = getDb();
-  const ids = [...new Set(categoryIds)];
-  await db.execute(
-    `DELETE FROM group_template_member_categories WHERE member_id = $1`,
-    [memberId],
-  );
-  for (let i = 0; i < ids.length; i++) {
-    await db.execute(
-      `INSERT INTO group_template_member_categories (member_id, category_id, sort_order)
-       VALUES ($1, $2, $3)`,
-      [memberId, ids[i], i + 1],
-    );
-  }
-  const stamp = updatedAt ?? new Date().toISOString();
-  await db.execute(
-    `UPDATE group_template_members SET updated_at = $1 WHERE id = $2`,
-    [stamp, memberId],
+  await runBatch(
+    memberTagStatements(
+      memberId,
+      categoryIds,
+      updatedAt ?? new Date().toISOString(),
+    ),
   );
 }
 
-export async function wipeGroups(): Promise<void> {
-  const db = getDb();
-  await db.execute(`DELETE FROM group_template_member_categories`);
-  await db.execute(`DELETE FROM group_template_members`);
-  await db.execute(`DELETE FROM group_templates`);
-}
+/** Replace import: delete all groups, their members and member tags. */
+export const WIPE_GROUPS: Statement[] = [
+  { sql: `DELETE FROM group_template_member_categories`, args: [] },
+  { sql: `DELETE FROM group_template_members`, args: [] },
+  { sql: `DELETE FROM group_templates`, args: [] },
+];
 
 export async function createMember(
   groupId: number,
@@ -267,114 +282,92 @@ export interface UpsertGroupInput {
   name: string;
   updated_at: string;
   deleted_at: string | null;
-  sort_order?: number | null;
   members: {
     uuid: string;
     topic: string;
     colour: string;
     note: string | null;
-    category_ids: number[];
+    /** Ids, or uuids of categories in the same batch. */
+    category_ids: RowRef[];
     offset_min: number;
     duration_min: number;
   }[];
 }
 
-async function deleteMembersForGroup(groupId: number): Promise<void> {
-  const db = getDb();
-  const rows = await db.select<{ id: number }[]>(
-    `SELECT id FROM group_template_members WHERE group_id = $1`,
-    [groupId],
-  );
-  for (const row of rows) {
-    await db.execute(
-      `DELETE FROM group_template_member_categories WHERE member_id = $1`,
-      [row.id],
-    );
-  }
-  await db.execute(
-    `DELETE FROM group_template_members WHERE group_id = $1`,
-    [groupId],
-  );
-}
-
-async function insertMembers(
-  groupId: number,
-  members: UpsertGroupInput["members"],
+/** One imported member: drop any row with its uuid, insert it under the group, then its tags. */
+function memberImportStatements(
+  groupUuid: string,
+  member: UpsertGroupInput["members"][number],
+  sortOrder: number,
   stamp: string,
-): Promise<void> {
-  const db = getDb();
-  for (let i = 0; i < members.length; i++) {
-    const m = members[i];
-    await db.execute(
-      `DELETE FROM group_template_member_categories WHERE member_id IN
+): Statement[] {
+  return [
+    {
+      sql: `DELETE FROM group_template_member_categories WHERE member_id IN
         (SELECT id FROM group_template_members WHERE uuid = $1)`,
-      [m.uuid],
-    );
-    await db.execute(`DELETE FROM group_template_members WHERE uuid = $1`, [
-      m.uuid,
-    ]);
-    await db.execute(
-      `INSERT INTO group_template_members
+      args: [member.uuid],
+    },
+    { sql: `DELETE FROM group_template_members WHERE uuid = $1`, args: [member.uuid] },
+    {
+      sql: `INSERT INTO group_template_members
         (uuid, group_id, topic, colour, note, offset_min, duration_min, sort_order, updated_at, deleted_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULL)`,
-      [
-        m.uuid,
-        groupId,
-        m.topic.trim() || "untitled",
-        m.colour,
-        m.note,
-        m.offset_min,
-        m.duration_min,
-        i + 1,
+       VALUES ($1, (SELECT id FROM group_templates WHERE uuid = $2), $3, $4, $5, $6, $7, $8, $9, NULL)`,
+      args: [
+        member.uuid,
+        groupUuid,
+        member.topic.trim() || "untitled",
+        member.colour,
+        member.note,
+        member.offset_min,
+        member.duration_min,
+        sortOrder,
         stamp,
       ],
-    );
-    const inserted = await db.select<{ id: number }[]>(
-      `SELECT id FROM group_template_members WHERE uuid = $1`,
-      [m.uuid],
-    );
-    const id = inserted[0]?.id ?? 0;
-    if (m.category_ids.length > 0) {
-      await setMemberCategories(id, m.category_ids, stamp);
-    }
-  }
+    },
+    ...memberTagStatements(member.uuid, member.category_ids, stamp),
+  ];
 }
 
-export async function insertGroupFromExport(
+/**
+ * Import: insert the group (or replace it when `exists`, keeping its list position)
+ * with all its members; keyed by uuid. `sortOrder` is used on insert only.
+ */
+export function groupImportStatements(
   input: UpsertGroupInput,
-): Promise<void> {
-  const db = getDb();
-  const sort = input.sort_order ?? (await nextGroupSortOrder());
+  exists: boolean,
+  sortOrder: number,
+): Statement[] {
   const name = input.name.trim() || "untitled";
-  await db.execute(
-    `INSERT INTO group_templates (uuid, name, sort_order, updated_at, deleted_at)
+  const group = `(SELECT id FROM group_templates WHERE uuid = $1)`;
+  const head: Statement[] = exists
+    ? [
+        {
+          sql: `UPDATE group_templates SET name = $2, updated_at = $3, deleted_at = $4 WHERE uuid = $1`,
+          args: [input.uuid, name, input.updated_at, input.deleted_at],
+        },
+        {
+          sql: `DELETE FROM group_template_member_categories WHERE member_id IN
+            (SELECT id FROM group_template_members WHERE group_id = ${group})`,
+          args: [input.uuid],
+        },
+        {
+          sql: `DELETE FROM group_template_members WHERE group_id = ${group}`,
+          args: [input.uuid],
+        },
+      ]
+    : [
+        {
+          sql: `INSERT INTO group_templates (uuid, name, sort_order, updated_at, deleted_at)
      VALUES ($1, $2, $3, $4, $5)`,
-    [input.uuid, name, sort, input.updated_at, input.deleted_at],
-  );
-  const row = await getGroupByUuid(input.uuid);
-  if (!row) throw new Error("insertGroupFromExport: row missing");
-  await insertMembers(row.id, input.members, input.updated_at);
-}
-
-export async function replaceGroupByUuid(
-  input: UpsertGroupInput,
-): Promise<void> {
-  const current = await getGroupByUuid(input.uuid);
-  if (!current) {
-    await insertGroupFromExport(input);
-    return;
-  }
-  const db = getDb();
-  const sort = input.sort_order ?? current.sort_order ?? (await nextGroupSortOrder());
-  const name = input.name.trim() || "untitled";
-  await db.execute(
-    `UPDATE group_templates
-     SET name = $1, sort_order = $2, updated_at = $3, deleted_at = $4
-     WHERE uuid = $5`,
-    [name, sort, input.updated_at, input.deleted_at, input.uuid],
-  );
-  await deleteMembersForGroup(current.id);
-  await insertMembers(current.id, input.members, input.updated_at);
+          args: [input.uuid, name, sortOrder, input.updated_at, input.deleted_at],
+        },
+      ];
+  return [
+    ...head,
+    ...input.members.flatMap((m, i) =>
+      memberImportStatements(input.uuid, m, i + 1, input.updated_at),
+    ),
+  ];
 }
 
 export async function updateMember(
