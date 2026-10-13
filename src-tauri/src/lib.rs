@@ -2,142 +2,52 @@ mod db_batch;
 
 use tauri_plugin_sql::{Migration, MigrationKind};
 
+fn migration(version: i64, description: &'static str, sql: &'static str) -> Migration {
+    Migration {
+        version,
+        description,
+        sql,
+        kind: MigrationKind::Up,
+    }
+}
+
+/// The schema's only home: one SQL file per version in `../migrations` (V3.3 T35).
+/// sqlx stores a SHA-384 of each file in the database and refuses to start if a shipped
+/// file changes, so never edit one: add a new version. `tests/db/migrations.test.ts` pins them.
+pub fn migrations() -> Vec<Migration> {
+    vec![
+        migration(1, "create_categories", include_str!("../migrations/0001_create_categories.sql")),
+        migration(2, "create_activity_objects", include_str!("../migrations/0002_create_activity_objects.sql")),
+        migration(3, "create_templates", include_str!("../migrations/0003_create_templates.sql")),
+        migration(4, "create_app_settings", include_str!("../migrations/0004_create_app_settings.sql")),
+        migration(5, "idx_activity_objects_uuid", include_str!("../migrations/0005_idx_activity_objects_uuid.sql")),
+        migration(6, "idx_activity_objects_date", include_str!("../migrations/0006_idx_activity_objects_date.sql")),
+        migration(7, "idx_categories_uuid", include_str!("../migrations/0007_idx_categories_uuid.sql")),
+        migration(8, "idx_templates_uuid", include_str!("../migrations/0008_idx_templates_uuid.sql")),
+        migration(9, "drop_idx_activity_objects_date", include_str!("../migrations/0009_drop_idx_activity_objects_date.sql")),
+        migration(10, "drop_activity_objects_for_utc_cutover", include_str!("../migrations/0010_drop_activity_objects_for_utc_cutover.sql")),
+        migration(11, "create_activity_objects_start_at_end_at", include_str!("../migrations/0011_create_activity_objects_start_at_end_at.sql")),
+        migration(12, "idx_activity_objects_uuid_v2", include_str!("../migrations/0012_idx_activity_objects_uuid_v2.sql")),
+        migration(13, "idx_activity_objects_start_at", include_str!("../migrations/0013_idx_activity_objects_start_at.sql")),
+        migration(14, "categories_parent_id", include_str!("../migrations/0014_categories_parent_id.sql")),
+        migration(15, "categories_sort_order", include_str!("../migrations/0015_categories_sort_order.sql")),
+        migration(16, "drop_idx_templates_uuid_for_t05", include_str!("../migrations/0016_drop_idx_templates_uuid_for_t05.sql")),
+        migration(17, "drop_templates_for_t05", include_str!("../migrations/0017_drop_templates_for_t05.sql")),
+        migration(18, "create_templates_t05", include_str!("../migrations/0018_create_templates_t05.sql")),
+        migration(19, "idx_templates_uuid_t05", include_str!("../migrations/0019_idx_templates_uuid_t05.sql")),
+        migration(20, "create_template_categories", include_str!("../migrations/0020_create_template_categories.sql")),
+        migration(21, "idx_template_categories_category", include_str!("../migrations/0021_idx_template_categories_category.sql")),
+        migration(22, "activity_object_categories", include_str!("../migrations/0022_activity_object_categories.sql")),
+        migration(23, "group_templates", include_str!("../migrations/0023_group_templates.sql")),
+        migration(24, "plan_instances", include_str!("../migrations/0024_plan_instances.sql")),
+        migration(25, "retire_category_id", include_str!("../migrations/0025_retire_category_id.sql")),
+        migration(26, "drop_schema_migrations", include_str!("../migrations/0026_drop_schema_migrations.sql")),
+    ]
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // One statement per Migration — sqlx runs a single statement per version.
-    // Keep aligned with ../../src/lib/db/schema.sql
-    let migrations = vec![
-        Migration {
-            version: 1,
-            description: "create_categories",
-            sql: "CREATE TABLE categories (id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL UNIQUE, name TEXT NOT NULL, colour TEXT, updated_at TEXT NOT NULL, deleted_at TEXT);",
-            kind: MigrationKind::Up,
-        },
-        Migration {
-            version: 2,
-            description: "create_activity_objects",
-            sql: "CREATE TABLE activity_objects (id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL UNIQUE, date TEXT NOT NULL, topic TEXT NOT NULL DEFAULT 'untitled', category_id INTEGER, colour TEXT, start_time TEXT NOT NULL, end_time TEXT NOT NULL, note TEXT, parent_id INTEGER, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT, FOREIGN KEY (category_id) REFERENCES categories(id), FOREIGN KEY (parent_id) REFERENCES activity_objects(id));",
-            kind: MigrationKind::Up,
-        },
-        Migration {
-            version: 3,
-            description: "create_templates",
-            sql: "CREATE TABLE templates (id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL UNIQUE, name TEXT NOT NULL, category_id INTEGER, colour TEXT, topic TEXT, note TEXT, updated_at TEXT NOT NULL, deleted_at TEXT, FOREIGN KEY (category_id) REFERENCES categories(id));",
-            kind: MigrationKind::Up,
-        },
-        Migration {
-            version: 4,
-            description: "create_app_settings",
-            sql: "CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
-            kind: MigrationKind::Up,
-        },
-        Migration {
-            version: 5,
-            description: "idx_activity_objects_uuid",
-            sql: "CREATE INDEX idx_activity_objects_uuid ON activity_objects(uuid);",
-            kind: MigrationKind::Up,
-        },
-        Migration {
-            version: 6,
-            description: "idx_activity_objects_date",
-            sql: "CREATE INDEX idx_activity_objects_date ON activity_objects(date);",
-            kind: MigrationKind::Up,
-        },
-        Migration {
-            version: 7,
-            description: "idx_categories_uuid",
-            sql: "CREATE INDEX idx_categories_uuid ON categories(uuid);",
-            kind: MigrationKind::Up,
-        },
-        Migration {
-            version: 8,
-            description: "idx_templates_uuid",
-            sql: "CREATE INDEX idx_templates_uuid ON templates(uuid);",
-            kind: MigrationKind::Up,
-        },
-        // V2.2 T03: wipe-recreate AOs as UTC start_at/end_at (no row migration).
-        // One statement per Migration (sqlx).
-        Migration {
-            version: 9,
-            description: "drop_idx_activity_objects_date",
-            sql: "DROP INDEX IF EXISTS idx_activity_objects_date;",
-            kind: MigrationKind::Up,
-        },
-        Migration {
-            version: 10,
-            description: "drop_activity_objects_for_utc_cutover",
-            sql: "DROP TABLE IF EXISTS activity_objects;",
-            kind: MigrationKind::Up,
-        },
-        Migration {
-            version: 11,
-            description: "create_activity_objects_start_at_end_at",
-            sql: "CREATE TABLE activity_objects (id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL UNIQUE, topic TEXT NOT NULL DEFAULT 'untitled', category_id INTEGER, colour TEXT, start_at TEXT NOT NULL, end_at TEXT NOT NULL, note TEXT, parent_id INTEGER, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT, FOREIGN KEY (category_id) REFERENCES categories(id), FOREIGN KEY (parent_id) REFERENCES activity_objects(id));",
-            kind: MigrationKind::Up,
-        },
-        Migration {
-            version: 12,
-            description: "idx_activity_objects_uuid_v2",
-            sql: "CREATE INDEX IF NOT EXISTS idx_activity_objects_uuid ON activity_objects(uuid);",
-            kind: MigrationKind::Up,
-        },
-        Migration {
-            version: 13,
-            description: "idx_activity_objects_start_at",
-            sql: "CREATE INDEX IF NOT EXISTS idx_activity_objects_start_at ON activity_objects(start_at);",
-            kind: MigrationKind::Up,
-        },
-        // V3 T04: two-level category nest. NULL parent_id = root.
-        Migration {
-            version: 14,
-            description: "categories_parent_id",
-            sql: "ALTER TABLE categories ADD COLUMN parent_id INTEGER;",
-            kind: MigrationKind::Up,
-        },
-        Migration {
-            version: 15,
-            description: "categories_sort_order",
-            sql: "ALTER TABLE categories ADD COLUMN sort_order INTEGER;",
-            kind: MigrationKind::Up,
-        },
-        // V3 T05: wipe-recreate templates (drop name; topic/colour required; sort_order).
-        Migration {
-            version: 16,
-            description: "drop_idx_templates_uuid_for_t05",
-            sql: "DROP INDEX IF EXISTS idx_templates_uuid;",
-            kind: MigrationKind::Up,
-        },
-        Migration {
-            version: 17,
-            description: "drop_templates_for_t05",
-            sql: "DROP TABLE IF EXISTS templates;",
-            kind: MigrationKind::Up,
-        },
-        Migration {
-            version: 18,
-            description: "create_templates_t05",
-            sql: "CREATE TABLE templates (id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL UNIQUE, category_id INTEGER, colour TEXT NOT NULL, topic TEXT NOT NULL DEFAULT 'untitled', note TEXT, sort_order INTEGER, updated_at TEXT NOT NULL, deleted_at TEXT, FOREIGN KEY (category_id) REFERENCES categories(id));",
-            kind: MigrationKind::Up,
-        },
-        Migration {
-            version: 19,
-            description: "idx_templates_uuid_t05",
-            sql: "CREATE INDEX IF NOT EXISTS idx_templates_uuid ON templates(uuid);",
-            kind: MigrationKind::Up,
-        },
-        Migration {
-            version: 20,
-            description: "create_template_categories",
-            sql: "CREATE TABLE IF NOT EXISTS template_categories (template_id INTEGER NOT NULL, category_id INTEGER NOT NULL, sort_order INTEGER NOT NULL, PRIMARY KEY (template_id, category_id), FOREIGN KEY (template_id) REFERENCES templates(id), FOREIGN KEY (category_id) REFERENCES categories(id));",
-            kind: MigrationKind::Up,
-        },
-        Migration {
-            version: 21,
-            description: "idx_template_categories_category",
-            sql: "CREATE INDEX IF NOT EXISTS idx_template_categories_category ON template_categories(category_id);",
-            kind: MigrationKind::Up,
-        },
-    ];
+    let migrations = migrations();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -151,4 +61,68 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![db_batch::db_batch, db_batch::db_backup])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::migrations;
+    use sqlx::migrate::{Migration as SqlxMigration, MigrationType, Migrator};
+    use sqlx::sqlite::SqlitePoolOptions;
+    use std::borrow::Cow;
+
+    /// The same list through sqlx's migrator, as tauri-plugin-sql runs it on load.
+    fn migrator() -> Migrator {
+        let list = migrations()
+            .into_iter()
+            .map(|m| {
+                SqlxMigration::new(
+                    m.version,
+                    m.description.into(),
+                    MigrationType::ReversibleUp,
+                    m.sql.into(),
+                    false,
+                )
+            })
+            .collect::<Vec<_>>();
+        Migrator {
+            migrations: Cow::Owned(list),
+            ignore_missing: false,
+            locking: true,
+            no_tx: false,
+        }
+    }
+
+    #[tokio::test]
+    async fn every_migration_applies_to_a_fresh_database_once() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        migrator().run(&pool).await.unwrap();
+        let tables: Vec<String> = sqlx::query_scalar(
+            "SELECT name FROM sqlite_master WHERE type = 'table'
+             AND name NOT LIKE 'sqlite_%' AND name != '_sqlx_migrations' ORDER BY name",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            tables,
+            [
+                "activity_object_categories",
+                "activity_objects",
+                "app_settings",
+                "categories",
+                "group_template_member_categories",
+                "group_template_members",
+                "group_templates",
+                "plan_instance_members",
+                "plan_instances",
+                "template_categories",
+                "templates",
+            ]
+        );
+        migrator().run(&pool).await.unwrap(); // already applied: a no-op
+    }
 }

@@ -1,0 +1,1 @@
+CREATE INDEX idx_activity_objects_uuid ON activity_objects(uuid);

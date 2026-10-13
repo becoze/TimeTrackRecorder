@@ -1,0 +1,1 @@
+CREATE INDEX IF NOT EXISTS idx_template_categories_category ON template_categories(category_id);

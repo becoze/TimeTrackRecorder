@@ -1,8 +1,16 @@
 {
-  "path": ["src"],
-  "format": ["typescript", "vue"],
-  "threshold": 5.71,
-  "reporters": ["console"],
+  "path": [
+    "src"
+  ],
+  "format": [
+    "typescript",
+    "vue"
+  ],
+  "reporters": [
+    "console",
+    "json"
+  ],
   "silent": true,
-  "gitignore": true
+  "gitignore": true,
+  "output": ".reports/jscpd"
 }

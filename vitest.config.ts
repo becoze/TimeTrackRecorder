@@ -13,15 +13,8 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       include: ["src/lib/**/*.ts", "src/composables/**/*.ts"],
-      reporter: ["text-summary"],
-      // Ratchet: autoUpdate raises these floors when coverage improves; they never drop.
-      thresholds: {
-        autoUpdate: true,
-        lines: 43.22,
-        functions: 52.78,
-        branches: 45.73,
-        statements: 43.27,
-      },
+      // json-summary feeds scripts/ratchet.mjs, which holds the floors (ratchet.json).
+      reporter: ["text-summary", "json-summary"],
     },
   },
 });

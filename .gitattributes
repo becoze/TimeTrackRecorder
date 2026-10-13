@@ -1,0 +1,3 @@
+# Migration SQL is embedded with include_str! and checksummed by sqlx (SHA-384 of the bytes).
+# A changed line ending would make the app refuse to open existing databases, so pin LF.
+src-tauri/migrations/*.sql text eol=lf

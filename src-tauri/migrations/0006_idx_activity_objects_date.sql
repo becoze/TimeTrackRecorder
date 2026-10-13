@@ -1,0 +1,1 @@
+CREATE INDEX idx_activity_objects_date ON activity_objects(date);

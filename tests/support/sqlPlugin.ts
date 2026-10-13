@@ -30,6 +30,11 @@ export function exportSqlite(): Uint8Array {
   return open().export();
 }
 
+/** Run a whole SQL script (several statements), as sqlx runs one migration file. */
+export function execSqlite(sql: string): void {
+  open().exec(sql);
+}
+
 function open(): SqlJsDatabase {
   if (!current) throw new Error("sqlPlugin: call resetSqlite() before using the DB");
   return current;

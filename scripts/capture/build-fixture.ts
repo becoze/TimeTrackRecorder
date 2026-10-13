@@ -9,7 +9,6 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { exportSqlite, resetSqlite } from "../../tests/support/sqlPlugin";
 import { initDb } from "../../src/lib/db/client";
-import { runMigrations } from "../../src/lib/db/migrations";
 import { setSetting } from "../../src/lib/db/settings";
 import { createCategory } from "../../src/lib/db/categories";
 import { createActivity, updateActivity } from "../../src/lib/db/activities";
@@ -33,7 +32,7 @@ test("build capture fixture", async () => {
   if (!base || !out || !manifest) throw new Error("CAPTURE_BASE, CAPTURE_OUT and CAPTURE_MANIFEST are required");
 
   await resetSqlite(new Uint8Array(readFileSync(base)));
-  await runMigrations(await initDb()); // same frontend runner the app runs at boot
+  await initDb(); // the base DB was created by the app, so its schema is already there
 
   // Settings: instant motion so springs and load-ins don't vary between runs.
   await setSetting("reduce_animation", "on");

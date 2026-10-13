@@ -1,0 +1,1 @@
+CREATE TABLE templates (id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL UNIQUE, category_id INTEGER, colour TEXT NOT NULL, topic TEXT NOT NULL DEFAULT 'untitled', note TEXT, sort_order INTEGER, updated_at TEXT NOT NULL, deleted_at TEXT, FOREIGN KEY (category_id) REFERENCES categories(id));

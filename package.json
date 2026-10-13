@@ -13,9 +13,10 @@
     "lint": "eslint src tests scripts",
     "dup": "jscpd",
     "audit:deps": "npm audit --omit=dev --audit-level=critical",
-    "check": "vue-tsc --noEmit && npm run lint && npm run dup && npm run coverage && npm run audit:deps",
+    "check": "vue-tsc --noEmit && npm run lint && npm run dup && npm run coverage && npm run ratchet && npm run audit:deps",
     "capture": "node scripts/capture/capture.mjs",
-    "capture:diff": "node scripts/capture/capture.mjs --diff"
+    "capture:diff": "node scripts/capture/capture.mjs --diff",
+    "ratchet": "node scripts/ratchet.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

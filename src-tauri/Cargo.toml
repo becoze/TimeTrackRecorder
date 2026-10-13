@@ -26,7 +26,7 @@ tauri-plugin-sql = { version = "2.4.0", features = ["sqlite"] }
 tauri-plugin-dialog = "2.7.1"
 tauri-plugin-fs = "2.5.1"
 # Same sqlx as tauri-plugin-sql: db_batch borrows its pool (V3.3 T33).
-sqlx = { version = "0.8", default-features = false, features = ["sqlite", "runtime-tokio", "json"] }
+sqlx = { version = "0.8", default-features = false, features = ["sqlite", "runtime-tokio", "json", "migrate"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt"] }

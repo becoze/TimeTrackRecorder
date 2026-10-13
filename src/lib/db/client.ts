@@ -1,6 +1,5 @@
 import Database from "@tauri-apps/plugin-sql";
 import { appConfigDir, join } from "@tauri-apps/api/path";
-import { runMigrations } from "./migrations";
 
 /** Relative to Tauri app_config_dir (plugin requirement). */
 export const DB_URL = "sqlite:timetrack.db";
@@ -25,8 +24,8 @@ export function getDb(): Database {
  * File lands at {appConfigDir}/timetrack.db
  * (Windows: %AppData%\TimeTrackRecorder\timetrack.db — matches platform-notes.md).
  *
- * Schema is applied by Rust migrations on load/preload; frontend runner is
- * idempotent (IF NOT EXISTS) for safety and schema_migrations bookkeeping.
+ * The schema comes only from the Rust migrations (src-tauri/migrations), which the
+ * plugin applies when the database is loaded.
  */
 export async function initDb(): Promise<Database> {
   if (dbInstance) {
@@ -37,6 +36,5 @@ export async function initDb(): Promise<Database> {
   dbPathCache = await join(configDir, "timetrack.db");
 
   dbInstance = await Database.load(DB_URL);
-  await runMigrations(dbInstance);
   return dbInstance;
 }

@@ -1,0 +1,1 @@
+CREATE TABLE categories (id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL UNIQUE, name TEXT NOT NULL, colour TEXT, updated_at TEXT NOT NULL, deleted_at TEXT);

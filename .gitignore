@@ -27,3 +27,4 @@ dist-ssr
 # QA tooling (V3.3 T31)
 coverage
 .capture
+.reports

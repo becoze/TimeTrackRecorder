@@ -1,0 +1,1 @@
+CREATE INDEX IF NOT EXISTS idx_activity_objects_start_at ON activity_objects(start_at);
