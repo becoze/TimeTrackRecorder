@@ -7,6 +7,7 @@
  * matches how the plugin (sqlx) numbers them.
  */
 import initSqlJs, { type Database as SqlJsDatabase, type SqlValue } from "sql.js";
+import { ipcLog } from "./ipcLog";
 
 type SqlJs = Awaited<ReturnType<typeof initSqlJs>>;
 
@@ -83,6 +84,7 @@ export default class Database {
   }
 
   async select<T>(sql: string, args: unknown[] = []): Promise<T> {
+    ipcLog.push("sql.select");
     const stmt = open().prepare(sql);
     try {
       stmt.bind(named(args));
@@ -95,6 +97,7 @@ export default class Database {
   }
 
   async execute(sql: string, args: unknown[] = []): Promise<{ rowsAffected: number; lastInsertId: number }> {
+    ipcLog.push("sql.execute");
     const db = open();
     const stmt = db.prepare(sql);
     try {

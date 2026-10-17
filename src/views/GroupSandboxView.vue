@@ -28,7 +28,7 @@ import {
   updateGroupName,
   softDeleteGroup,
   countLiveMembers,
-  createMemberFromBank,
+  insertMember,
 } from "../lib/db/groups";
 import {
   buildPomodoroRows,
@@ -240,16 +240,14 @@ async function onPomodoroCreate(draft: PomodoroDraft) {
     let firstId: number | null = null;
     let firstOffset = 0;
     for (const row of rows) {
-      const created = await createMemberFromBank(
-        group.value.id,
-        {
-          topic: row.topic,
-          colour: row.colour,
-          note: null,
-          category_ids: [],
-        },
-        { offset_min: row.offset_min, duration_min: row.duration_min },
-      );
+      const created = await insertMember(group.value.id, {
+        topic: row.topic,
+        colour: row.colour,
+        note: null,
+        category_ids: [],
+        offset_min: row.offset_min,
+        duration_min: row.duration_min,
+      });
       if (firstId == null) {
         firstId = created.id;
         firstOffset = created.offset_min;
@@ -284,16 +282,14 @@ async function onImportPick(templateId: number) {
   stampError.value = null;
   try {
     const offset = importStampOffset(members.value);
-    const row = await createMemberFromBank(
-      group.value.id,
-      {
-        topic: tpl.topic,
-        colour: tpl.colour,
-        note: tpl.note,
-        category_ids: tpl.category_ids,
-      },
-      { offset_min: offset, duration_min: GROUP_IMPORT_DURATION_MIN },
-    );
+    const row = await insertMember(group.value.id, {
+      topic: tpl.topic,
+      colour: tpl.colour,
+      note: tpl.note,
+      category_ids: tpl.category_ids,
+      offset_min: offset,
+      duration_min: GROUP_IMPORT_DURATION_MIN,
+    });
     await reloadMembers();
     selectedId.value = row.id;
     jumpToAbs(row.offset_min);

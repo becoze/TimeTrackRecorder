@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { DB_URL } from "./client";
+import { DB_URL, getDb } from "./client";
 
 /** One SQL write; `args` bind to `$1…$n` (as with `getDb().execute`). */
 export interface Statement {
@@ -27,6 +27,60 @@ export function idOf(table: string, ref: RowRef, param: string): string {
 export async function runBatch(statements: Statement[]): Promise<void> {
   if (statements.length === 0) return;
   await invoke("db_batch", { db: DB_URL, statements });
+}
+
+/**
+ * `UPDATE` of the live row `id` that sets only the patched `columns` (undefined = untouched,
+ * null = NULL) and stamps `updated_at`. `columns` is the allow-list of patchable names.
+ */
+export function patchStatement(
+  table: string,
+  columns: readonly string[],
+  id: number,
+  patch: Record<string, unknown>,
+  stamp: string,
+): Statement {
+  const keys = columns.filter((c) => patch[c] !== undefined);
+  const set = [...keys, "updated_at"].map((k, i) => `${k} = $${i + 1}`);
+  return {
+    sql: `UPDATE ${table} SET ${set.join(", ")}
+     WHERE id = $${keys.length + 2} AND deleted_at IS NULL`,
+    args: [...keys.map((k) => patch[k]), stamp, id],
+  };
+}
+
+/**
+ * Runs `update` and returns the live row as `cols`: one call (`UPDATE … RETURNING`), or, when
+ * `more` statements must commit with it, one batch plus one read. Throws
+ * "`kind` `id` not found" when the row is missing or deleted.
+ */
+export async function updateReturning<R>(
+  kind: string,
+  table: string,
+  cols: string,
+  id: number,
+  update: Statement,
+  more: Statement[],
+): Promise<R> {
+  const db = getDb();
+  let rows: R[];
+  if (more.length === 0) {
+    rows = await db.select<R[]>(`${update.sql} RETURNING ${cols}`, update.args);
+  } else {
+    await runBatch([update, ...more]);
+    rows = await db.select<R[]>(
+      `SELECT ${cols} FROM ${table} WHERE id = $1 AND deleted_at IS NULL`,
+      [id],
+    );
+  }
+  if (rows.length === 0) throw new Error(`${kind} ${id} not found`);
+  return rows[0];
+}
+
+/** `INSERT … RETURNING cols`: the new row in the same call. */
+export async function insertReturning<R>(insert: Statement, cols: string): Promise<R> {
+  const [row] = await getDb().select<R[]>(`${insert.sql} RETURNING ${cols}`, insert.args);
+  return row;
 }
 
 /** `YYYYMMDD-HHMMSS` in local time. */

@@ -1,5 +1,5 @@
 import {
-  activityImportStatements,
+  activityWriteStatements,
   listAllActivities,
   WIPE_ACTIVITIES,
 } from "../db/activities";
@@ -16,13 +16,13 @@ import {
 import {
   groupImportStatements,
   listAllGroups,
-  listLiveMembers,
+  listAllLiveMembers,
   WIPE_GROUPS,
 } from "../db/groups";
 import {
   listAllPlanInstances,
-  memberActivityIds,
-  planImportStatements,
+  listAllPlanMemberUuids,
+  planWriteStatements,
   WIPE_PLAN_INSTANCES,
   type PlanInstance,
 } from "../db/planInstances";
@@ -78,9 +78,9 @@ function emptyStats(): ImportStats {
 type CategoryRows = Awaited<ReturnType<typeof listAllCategories>>;
 
 /** Tag ids → uuids, keeping pick order. */
-function categoryUuidsOf(ids: number[], categories: CategoryRows): string[] {
+function categoryUuidsOf(ids: number[], uuidOf: Map<number, string>): string[] {
   return ids
-    .map((id) => categories.find((c) => c.id === id)?.uuid)
+    .map((id) => uuidOf.get(id))
     .filter((u): u is string => u != null);
 }
 
@@ -93,40 +93,40 @@ function inTreeOrder(categories: CategoryRows): CategoryRows {
   return flattenTree(buildCategoryTree(rooted)).map((n) => n.category);
 }
 
-async function exportGroupRow(
+function exportGroupRow(
   group: Awaited<ReturnType<typeof listAllGroups>>[number],
-  categories: CategoryRows,
-): Promise<ExportGroup> {
-  const members = await listLiveMembers(group.id);
+  members: Awaited<ReturnType<typeof listAllLiveMembers>>,
+  uuidOf: Map<number, string>,
+): ExportGroup {
   return {
     uuid: group.uuid,
     name: group.name,
-    members: members.map((m) => ({
-      uuid: m.uuid,
-      colour: m.colour,
-      topic: m.topic,
-      note: m.note,
-      category_uuids: categoryUuidsOf(m.category_ids, categories),
-      offset_min: m.offset_min,
-      duration_min: m.duration_min,
-    })),
+    members: members
+      .filter((m) => m.group_id === group.id)
+      .map((m) => ({
+        uuid: m.uuid,
+        colour: m.colour,
+        topic: m.topic,
+        note: m.note,
+        category_uuids: categoryUuidsOf(m.category_ids, uuidOf),
+        offset_min: m.offset_min,
+        duration_min: m.duration_min,
+      })),
     updated_at: group.updated_at,
     deleted_at: group.deleted_at,
   };
 }
 
 export async function buildExportBundle(): Promise<ExportBundle> {
-  const [activities, categories, templates, groups] = await Promise.all([
+  const [activities, categories, templates, groups, members, plans] = await Promise.all([
     listAllActivities(),
     listAllCategories(),
     listAllTemplates(),
     listAllGroups(),
+    listAllLiveMembers(),
+    exportPlanInstances(),
   ]);
-
-  const group_templates: ExportGroup[] = [];
-  for (const group of groups) {
-    group_templates.push(await exportGroupRow(group, categories));
-  }
+  const uuidOf = new Map(categories.map((c) => [c.id, c.uuid]));
 
   return {
     format_version: 3,
@@ -139,55 +139,52 @@ export async function buildExportBundle(): Promise<ExportBundle> {
         start_at: a.start_at,
         end_at: a.end_at,
         note: a.note,
-        category_uuids: categoryUuidsOf(a.category_ids, categories),
+        category_uuids: categoryUuidsOf(a.category_ids, uuidOf),
         updated_at: a.updated_at,
         deleted_at: a.deleted_at,
       }),
     ),
-    categories: inTreeOrder(categories).map((c): ExportCategory => {
-      const parent = c.parent_id
-        ? categories.find((p) => p.id === c.parent_id)
-        : undefined;
-      return {
+    categories: inTreeOrder(categories).map(
+      (c): ExportCategory => ({
         uuid: c.uuid,
         name: c.name,
         colour: c.colour,
-        parent_uuid: parent?.uuid ?? null,
+        parent_uuid: c.parent_id ? (uuidOf.get(c.parent_id) ?? null) : null,
         updated_at: c.updated_at,
         deleted_at: c.deleted_at,
-      };
-    }),
+      }),
+    ),
     templates: templates.map(
       (t): ExportTemplate => ({
         uuid: t.uuid,
         colour: t.colour,
         topic: t.topic,
         note: t.note,
-        category_uuids: categoryUuidsOf(t.category_ids, categories),
+        category_uuids: categoryUuidsOf(t.category_ids, uuidOf),
         updated_at: t.updated_at,
         deleted_at: t.deleted_at,
       }),
     ),
-    group_templates,
-    plan_instances: await exportPlanInstances(),
+    group_templates: groups.map((g) => exportGroupRow(g, members, uuidOf)),
+    plan_instances: plans,
   };
 }
 
 async function exportPlanInstances(): Promise<ExportPlanInstance[]> {
-  const instances = await listAllPlanInstances();
-  const out: ExportPlanInstance[] = [];
-  for (const row of instances) {
-    const members = await memberActivityIds(row.id);
-    out.push({
-      uuid: row.uuid,
-      name: row.name,
-      origin_at: row.origin_at,
-      member_uuids: members.map((m) => m.uuid),
-      updated_at: row.updated_at,
-      deleted_at: row.deleted_at,
-    });
-  }
-  return out;
+  const [instances, links] = await Promise.all([
+    listAllPlanInstances(),
+    listAllPlanMemberUuids(),
+  ]);
+  return instances.map((row) => ({
+    uuid: row.uuid,
+    name: row.name,
+    origin_at: row.origin_at,
+    member_uuids: links
+      .filter((l) => l.instance_id === row.id)
+      .map((l) => l.uuid),
+    updated_at: row.updated_at,
+    deleted_at: row.deleted_at,
+  }));
 }
 
 // ── Import: read the DB once, decide every row, then write in one transaction ──
@@ -445,7 +442,7 @@ function planImport(
       ),
     ),
     ...planRows(bundle.activities, local.activities, "activities", stats, (row, exists) =>
-      activityImportStatements(
+      activityWriteStatements(
         {
           uuid: row.uuid,
           topic: row.topic,
@@ -461,7 +458,7 @@ function planImport(
       ),
     ),
     ...planRows(bundle.plan_instances, local.plans, "plans", stats, (row, exists) =>
-      planImportStatements(
+      planWriteStatements(
         {
           uuid: row.uuid,
           name: row.name,

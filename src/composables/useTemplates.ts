@@ -38,8 +38,8 @@ export function useTemplates() {
 
   async function create(): Promise<Template> {
     const row = await createTemplate();
-    await refresh();
-    return templates.value.find((t) => t.id === row.id) ?? row;
+    templates.value = [...templates.value, row]; // new rows sort last
+    return row;
   }
 
   async function update(

@@ -13,8 +13,8 @@ import { setSetting } from "../../src/lib/db/settings";
 import { createCategory } from "../../src/lib/db/categories";
 import { createActivity, updateActivity } from "../../src/lib/db/activities";
 import { createTemplate, updateTemplate } from "../../src/lib/db/templates";
-import { createGroup, createMemberFromBank, updateGroupName } from "../../src/lib/db/groups";
-import { createPlanInstance } from "../../src/lib/db/planInstances";
+import { createGroup, insertMember, updateGroupName } from "../../src/lib/db/groups";
+import { createPlan } from "../../tests/support/plans";
 import { localDateMinutesToUtcIso } from "../../src/lib/timeline/aoInterval";
 
 /** Fixed past day every capture shows (no now-line, no "today"). */
@@ -60,7 +60,7 @@ test("build capture fixture", async () => {
   await add("Late reading", "#C540B5", at(FIXTURE_DATE, "21:00"), at(NEXT_DATE, "01:00"));
   const p1 = await add("Stretch", "#62E0C5", at(FIXTURE_DATE, "18:00"), at(FIXTURE_DATE, "18:30"));
   const p2 = await add("Cool down", "#84E2AE", at(FIXTURE_DATE, "18:30"), at(FIXTURE_DATE, "19:00"));
-  await createPlanInstance({ name: "Evening routine", origin_at: at(FIXTURE_DATE, "18:00"), activityIds: [p1.id, p2.id] });
+  await createPlan("Evening routine", at(FIXTURE_DATE, "18:00"), [p1.id, p2.id]);
 
   // Templates.
   const t1 = await createTemplate();
@@ -71,9 +71,9 @@ test("build capture fixture", async () => {
   // A group with a Dot, a Line and a multi-day member.
   const group = await createGroup();
   await updateGroupName(group.id, "Morning routine");
-  await createMemberFromBank(group.id, { topic: "Wake", colour: "#F4B357", note: null, category_ids: [] }, { offset_min: 6 * 60, duration_min: 0 });
-  await createMemberFromBank(group.id, { topic: "Run", colour: "#A0CE62", note: null, category_ids: [health.id] }, { offset_min: 7 * 60, duration_min: 60 });
-  await createMemberFromBank(group.id, { topic: "Retreat", colour: "#768BFD", note: null, category_ids: [] }, { offset_min: 20 * 60, duration_min: 14 * 60 });
+  await insertMember(group.id, { topic: "Wake", colour: "#F4B357", note: null, category_ids: [], offset_min: 6 * 60, duration_min: 0 });
+  await insertMember(group.id, { topic: "Run", colour: "#A0CE62", note: null, category_ids: [health.id], offset_min: 7 * 60, duration_min: 60 });
+  await insertMember(group.id, { topic: "Retreat", colour: "#768BFD", note: null, category_ids: [], offset_min: 20 * 60, duration_min: 14 * 60 });
 
   writeFileSync(out, exportSqlite());
   writeFileSync(

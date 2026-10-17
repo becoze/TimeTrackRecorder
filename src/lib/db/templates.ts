@@ -1,27 +1,26 @@
 import { getDb } from "./client";
-import { idOf, runBatch, type RowRef, type Statement } from "./batch";
+import {
+  insertReturning,
+  patchStatement,
+  runBatch,
+  updateReturning,
+  type RowRef,
+  type Statement,
+} from "./batch";
+import {
+  TEMPLATE_TAGS,
+  tagStatements,
+  tagsColumn,
+  withTags,
+  type TaggedRow,
+} from "./tags";
 import type { Template } from "../models/types";
 import { nextColour } from "../timeline/colourCycle";
 
-const SELECT_COLS = `id, uuid, colour, topic, note, sort_order, updated_at, deleted_at`;
+const SELECT_COLS = `id, uuid, colour, topic, note, sort_order, updated_at, deleted_at,
+  ${tagsColumn(TEMPLATE_TAGS)}`;
 
-type TemplateRow = Omit<Template, "category_ids">;
-
-async function attachCategoryIds(rows: TemplateRow[]): Promise<Template[]> {
-  if (rows.length === 0) return [];
-  const db = getDb();
-  const joins = await db.select<{ template_id: number; category_id: number }[]>(
-    `SELECT template_id, category_id FROM template_categories
-     ORDER BY template_id ASC, sort_order ASC, category_id ASC`,
-  );
-  const map = new Map<number, number[]>();
-  for (const j of joins) {
-    const list = map.get(j.template_id) ?? [];
-    list.push(j.category_id);
-    map.set(j.template_id, list);
-  }
-  return rows.map((r) => ({ ...r, category_ids: map.get(r.id) ?? [] }));
-}
+type TemplateRow = TaggedRow<Template>;
 
 export async function listCategoryIdsForTemplate(
   templateId: number,
@@ -36,30 +35,6 @@ export async function listCategoryIdsForTemplate(
   return rows.map((r) => r.category_id);
 }
 
-/** Statements that replace a template's tags (pick order) and stamp it. */
-function templateTagStatements(
-  template: RowRef,
-  categories: RowRef[],
-  stamp: string,
-): Statement[] {
-  const t = idOf("templates", template, "$1");
-  return [
-    {
-      sql: `DELETE FROM template_categories WHERE template_id = ${t}`,
-      args: [template],
-    },
-    ...[...new Set(categories)].map((category, i) => ({
-      sql: `INSERT INTO template_categories (template_id, category_id, sort_order)
-            VALUES (${t}, ${idOf("categories", category, "$2")}, $3)`,
-      args: [template, category, i + 1],
-    })),
-    {
-      sql: `UPDATE templates SET updated_at = $2 WHERE id = ${t}`,
-      args: [template, stamp],
-    },
-  ];
-}
-
 export async function listAllTemplates(): Promise<Template[]> {
   const db = getDb();
   const rows = await db.select<TemplateRow[]>(
@@ -67,7 +42,7 @@ export async function listAllTemplates(): Promise<Template[]> {
      FROM templates
      ORDER BY COALESCE(sort_order, id) ASC, id ASC`,
   );
-  return attachCategoryIds(rows);
+  return withTags(rows);
 }
 
 export async function listLiveTemplates(): Promise<Template[]> {
@@ -78,29 +53,7 @@ export async function listLiveTemplates(): Promise<Template[]> {
      WHERE deleted_at IS NULL
      ORDER BY COALESCE(sort_order, id) ASC, id ASC`,
   );
-  return attachCategoryIds(rows);
-}
-
-export async function getTemplateByUuid(
-  uuid: string,
-): Promise<Template | null> {
-  const db = getDb();
-  const rows = await db.select<TemplateRow[]>(
-    `SELECT ${SELECT_COLS} FROM templates WHERE uuid = $1`,
-    [uuid],
-  );
-  const hydrated = await attachCategoryIds(rows);
-  return hydrated[0] ?? null;
-}
-
-export async function getTemplateById(id: number): Promise<Template | null> {
-  const db = getDb();
-  const rows = await db.select<TemplateRow[]>(
-    `SELECT ${SELECT_COLS} FROM templates WHERE id = $1`,
-    [id],
-  );
-  const hydrated = await attachCategoryIds(rows);
-  return hydrated[0] ?? null;
+  return withTags(rows);
 }
 
 async function nextSortOrder(): Promise<number> {
@@ -133,6 +86,24 @@ export interface UpsertTemplateInput {
   deleted_at: string | null;
 }
 
+/** Insert a new template row (no tags) at list position `sortOrder`; keyed by uuid. */
+function templateInsertStatement(input: UpsertTemplateInput, sortOrder: number): Statement {
+  return {
+    sql: `INSERT INTO templates
+      (uuid, colour, topic, note, sort_order, updated_at, deleted_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    args: [
+      input.uuid,
+      input.colour,
+      input.topic,
+      input.note,
+      sortOrder,
+      input.updated_at,
+      input.deleted_at,
+    ],
+  };
+}
+
 /**
  * Insert a template row (or replace it when `exists`, keeping its list position),
  * then its tags; keyed by uuid. `sortOrder` is used on insert only.
@@ -156,23 +127,10 @@ export function templateWriteStatements(
           input.uuid,
         ],
       }
-    : {
-        sql: `INSERT INTO templates
-      (uuid, colour, topic, note, sort_order, updated_at, deleted_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        args: [
-          input.uuid,
-          input.colour,
-          input.topic,
-          input.note,
-          sortOrder,
-          input.updated_at,
-          input.deleted_at,
-        ],
-      };
+    : templateInsertStatement(input, sortOrder);
   return [
     row,
-    ...templateTagStatements(input.uuid, input.category_ids, input.updated_at),
+    ...tagStatements(TEMPLATE_TAGS, input.uuid, input.category_ids, input.updated_at),
   ];
 }
 
@@ -182,22 +140,26 @@ export async function insertTemplate(input: UpsertTemplateInput): Promise<void> 
 }
 
 export async function createTemplate(): Promise<Template> {
-  const now = new Date().toISOString();
-  const uuid = crypto.randomUUID();
   const colour = nextColour(await lastLiveColour());
-  await insertTemplate({
-    uuid,
-    colour,
-    topic: "untitled",
-    note: null,
-    category_ids: [],
-    updated_at: now,
-    deleted_at: null,
-  });
-  const row = await getTemplateByUuid(uuid);
-  if (!row) throw new Error("createTemplate: row missing after insert");
-  return row;
+  const row = await insertReturning<TemplateRow>(
+    templateInsertStatement(
+      {
+        uuid: crypto.randomUUID(),
+        colour,
+        topic: "untitled",
+        note: null,
+        category_ids: [],
+        updated_at: new Date().toISOString(),
+        deleted_at: null,
+      },
+      await nextSortOrder(),
+    ),
+    SELECT_COLS,
+  );
+  return withTags([row])[0];
 }
+
+const PATCHABLE = ["topic", "colour", "note"] as const;
 
 export async function updateTemplate(
   id: number,
@@ -208,31 +170,20 @@ export async function updateTemplate(
     note?: string | null;
   },
 ): Promise<Template> {
-  const current = await getTemplateById(id);
-  if (!current || current.deleted_at) {
-    throw new Error(`template ${id} not found`);
-  }
-  const topic =
-    patch.topic !== undefined
-      ? patch.topic.trim() || "untitled"
-      : current.topic;
-  const colour = patch.colour !== undefined ? patch.colour : current.colour;
-  const note = patch.note !== undefined ? patch.note : current.note;
   const now = new Date().toISOString();
-  await runBatch([
-    {
-      sql: `UPDATE templates
-     SET topic = $1, colour = $2, note = $3, updated_at = $4
-     WHERE id = $5 AND deleted_at IS NULL`,
-      args: [topic, colour, note, now, id],
-    },
-    ...(patch.category_ids === undefined
+  const topic =
+    patch.topic === undefined ? undefined : patch.topic.trim() || "untitled";
+  const row = await updateReturning<TemplateRow>(
+    "template",
+    "templates",
+    SELECT_COLS,
+    id,
+    patchStatement("templates", PATCHABLE, id, { ...patch, topic }, now),
+    patch.category_ids === undefined
       ? []
-      : templateTagStatements(id, patch.category_ids, now)),
-  ]);
-  const row = await getTemplateById(id);
-  if (!row) throw new Error(`template ${id} missing after update`);
-  return row;
+      : tagStatements(TEMPLATE_TAGS, id, patch.category_ids, now),
+  );
+  return withTags([row])[0];
 }
 
 export async function softDeleteTemplate(id: number): Promise<void> {

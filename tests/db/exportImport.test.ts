@@ -6,10 +6,12 @@ import { parseExportBundle, stringifyExportBundle } from "../../src/lib/sync/bun
 import { createActivity, listActivities, updateActivity } from "../../src/lib/db/activities";
 import { createCategory, listAllCategories, listLiveCategories, moveCategory } from "../../src/lib/db/categories";
 import { buildCategoryTree, flattenTree } from "../../src/lib/categories/nest";
-import { failNextBackup, failNextBatchAt, invokeLog } from "../support/tauriCore";
+import { failNextBackup, failNextBatchAt } from "../support/tauriCore";
+import { commandLog, ipcLog } from "../support/ipcLog";
 import { createTemplate, listLiveTemplates, updateTemplate } from "../../src/lib/db/templates";
-import { createGroup, createMemberFromBank, listLiveGroups, listLiveMembers } from "../../src/lib/db/groups";
-import { createPlanInstance, listLivePlanLinks } from "../../src/lib/db/planInstances";
+import { createGroup, insertMember, listLiveGroups, listLiveMembers } from "../../src/lib/db/groups";
+import { listLivePlanLinks } from "../../src/lib/db/planInstances";
+import { createPlan } from "../support/plans";
 
 beforeEach(freshDb);
 
@@ -22,8 +24,8 @@ async function seed() {
   const t = await createTemplate();
   await updateTemplate(t.id, { topic: "Tpl", category_ids: [work.id] });
   const g = await createGroup();
-  await createMemberFromBank(g.id, { topic: "Run", colour: "#123456", note: null, category_ids: [dev.id] }, { offset_min: 0, duration_min: 30 });
-  await createPlanInstance({ name: "Plan", origin_at: "2026-01-01T00:00:00.000Z", activityIds: [a.id, b.id] });
+  await insertMember(g.id, { topic: "Run", colour: "#123456", note: null, category_ids: [dev.id], offset_min: 0, duration_min: 30 });
+  await createPlan("Plan", "2026-01-01T00:00:00.000Z", [a.id, b.id]);
   return { a, work, dev };
 }
 
@@ -94,14 +96,14 @@ describe("safe import (T33)", () => {
     await seed();
     const bundle = await buildExportBundle();
     bundle.activities[0] = { ...bundle.activities[0], topic: "Remote", updated_at: "2099-01-01T00:00:00.000Z" };
-    invokeLog.length = 0;
+    ipcLog.length = 0;
     await applyImportBundle(bundle, "merge");
-    expect(invokeLog).toEqual(["db_backup", "db_batch"]);
+    expect(commandLog()).toEqual(["db_backup", "db_batch"]);
     const before = await snapshot();
-    invokeLog.length = 0;
+    ipcLog.length = 0;
     failNextBackup("disk full");
     await expect(applyImportBundle(bundle, "replace")).rejects.toThrow("disk full");
-    expect(invokeLog).toEqual(["db_backup"]);
+    expect(commandLog()).toEqual(["db_backup"]);
     expect(await snapshot()).toEqual(before);
   });
 
@@ -166,9 +168,9 @@ describe("safe import (T33)", () => {
       ...bundle.categories.map((c) => (c.uuid === r.uuid ? { ...c, parent_uuid: null, updated_at: old } : c)),
       { uuid: "s", name: "S", colour: null, parent_uuid: r.uuid, updated_at: "2099-01-01T00:00:00.000Z", deleted_at: null },
     ];
-    invokeLog.length = 0;
+    ipcLog.length = 0;
     await expect(applyImportBundle(bundle, "merge")).rejects.toThrow('category "S" would nest deeper than grandchild');
-    expect(invokeLog).toEqual([]);
+    expect(commandLog()).toEqual([]);
     expect(await tree()).toEqual(["P", "  Q", "    R"]);
   });
 });

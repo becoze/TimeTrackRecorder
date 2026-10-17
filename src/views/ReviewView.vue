@@ -4,7 +4,7 @@ import { useActivities } from "../composables/useActivities";
 import { useCategories } from "../composables/useCategories";
 import { useReduceMotion } from "../composables/useReduceMotion";
 import { useTimelineViewport } from "../composables/useTimelineViewport";
-import { listLiveGroups, listLiveMembers } from "../lib/db/groups";
+import { listAllLiveMembers, listLiveGroups } from "../lib/db/groups";
 import { insertGroupOnHome } from "../lib/timeline/insertPlan";
 import { groupSpanMinutes } from "../lib/timeline/planMath";
 import { formatRelStamp } from "../lib/timeline/relAxis";
@@ -64,18 +64,12 @@ const insertOpen = ref(false);
 const inserting = ref(false);
 
 async function loadGroups() {
-  const rows = await listLiveGroups();
-  const next: { id: number; name: string; span: string }[] = [];
-  for (const g of rows) {
-    const members = await listLiveMembers(g.id);
-    if (members.length === 0) continue;
-    next.push({
-      id: g.id,
-      name: g.name,
-      span: formatRelStamp(groupSpanMinutes(members)),
-    });
-  }
-  groups.value = next;
+  const [rows, members] = await Promise.all([listLiveGroups(), listAllLiveMembers()]);
+  groups.value = rows.flatMap((g) => {
+    const own = members.filter((m) => m.group_id === g.id);
+    if (own.length === 0) return [];
+    return [{ id: g.id, name: g.name, span: formatRelStamp(groupSpanMinutes(own)) }];
+  });
 }
 
 async function onInsert(id: number) {
@@ -83,13 +77,13 @@ async function onInsert(id: number) {
   inserting.value = true;
   insertOpen.value = false;
   try {
-    const activityId = await insertGroupOnHome(id);
+    const uuid = await insertGroupOnHome(id);
     await refresh();
-    const ao = activities.value.find((a) => a.id === activityId);
+    const ao = activities.value.find((a) => a.uuid === uuid);
     if (ao) {
       const parts = utcIsoToLocalParts(ao.start_at);
       animateJumpToDate(parts.date, parts.minutes);
-      await select(activityId);
+      await select(ao.id);
     }
   } finally {
     inserting.value = false;

@@ -1,5 +1,13 @@
 import { getDb } from "./client";
-import { idOf, runBatch, type RowRef, type Statement } from "./batch";
+import {
+  idOf,
+  insertReturning,
+  patchStatement,
+  runBatch,
+  updateReturning,
+  type RowRef,
+  type Statement,
+} from "./batch";
 import type { Category } from "../models/types";
 import { COLOUR_CYCLE } from "../timeline/colourCycle";
 import {
@@ -28,28 +36,6 @@ export async function listLiveCategories(): Promise<Category[]> {
      WHERE deleted_at IS NULL
      ORDER BY COALESCE(sort_order, id) ASC, id ASC`,
   );
-}
-
-export async function getCategoryByUuid(
-  uuid: string,
-): Promise<Category | null> {
-  const db = getDb();
-  const rows = await db.select<Category[]>(
-    `SELECT ${SELECT_COLS}
-     FROM categories WHERE uuid = $1`,
-    [uuid],
-  );
-  return rows[0] ?? null;
-}
-
-export async function getCategoryById(id: number): Promise<Category | null> {
-  const db = getDb();
-  const rows = await db.select<Category[]>(
-    `SELECT ${SELECT_COLS}
-     FROM categories WHERE id = $1`,
-    [id],
-  );
-  return rows[0] ?? null;
 }
 
 export interface UpsertCategoryInput {
@@ -132,7 +118,7 @@ export async function createCategory(input: {
   const uuid = crypto.randomUUID();
   const name = input.name.trim() || "untitled";
   const colour = input.colour ?? DEFAULT_CATEGORY_COLOUR;
-  await runBatch([
+  return insertReturning<Category>(
     categoryWriteStatement(
       {
         uuid,
@@ -145,35 +131,25 @@ export async function createCategory(input: {
       },
       false,
     ),
-  ]);
-  const row = await getCategoryByUuid(uuid);
-  if (!row) throw new Error("createCategory: row missing after insert");
-  return row;
+    SELECT_COLS,
+  );
 }
 
 export async function updateCategory(
   id: number,
   patch: { name?: string; colour?: string | null },
 ): Promise<Category> {
-  const current = await getCategoryById(id);
-  if (!current || current.deleted_at) {
-    throw new Error(`category ${id} not found`);
-  }
-  const name =
-    patch.name !== undefined ? patch.name.trim() || "untitled" : current.name;
-  const colour =
-    patch.colour !== undefined ? patch.colour : current.colour;
   const now = new Date().toISOString();
-  const db = getDb();
-  await db.execute(
-    `UPDATE categories
-     SET name = $1, colour = $2, updated_at = $3
-     WHERE id = $4 AND deleted_at IS NULL`,
-    [name, colour, now, id],
+  const name =
+    patch.name === undefined ? undefined : patch.name.trim() || "untitled";
+  return updateReturning<Category>(
+    "category",
+    "categories",
+    SELECT_COLS,
+    id,
+    patchStatement("categories", ["name", "colour"], id, { ...patch, name }, now),
+    [],
   );
-  const row = await getCategoryById(id);
-  if (!row) throw new Error(`category ${id} missing after update`);
-  return row;
 }
 
 /** Reparent and/or reorder. `beforeId` = insert before that sibling (same new parent). */
@@ -193,62 +169,60 @@ export async function moveCategory(
   const at = beforeId != null ? ids.indexOf(beforeId) : -1;
   if (at >= 0) ids.splice(at, 0, id);
   else ids.push(id);
-  const now = new Date().toISOString();
-  const db = getDb();
-  for (let i = 0; i < ids.length; i++) {
-    await db.execute(
-      `UPDATE categories
-       SET parent_id = $1, sort_order = $2, updated_at = $3
-       WHERE id = $4`,
-      [parentId, i + 1, now, ids[i]],
-    );
-  }
+  // One statement: each sibling's position is its index in the new order.
+  await runBatch([
+    {
+      sql: `UPDATE categories
+       SET parent_id = $1, updated_at = $3,
+           sort_order = (SELECT key + 1 FROM json_each($2) WHERE value = categories.id)
+       WHERE id IN (SELECT value FROM json_each($2))`,
+      args: [parentId, JSON.stringify(ids), new Date().toISOString()],
+    },
+  ]);
 }
 
 export async function softDeleteCategoryTree(id: number): Promise<void> {
   const live = await listLiveCategories();
   const target = live.find((c) => c.id === id);
   if (!target) return;
-  const ids = [id, ...descendantIds(live, id)];
+  const ids = JSON.stringify([id, ...descendantIds(live, id)]);
   const now = new Date().toISOString();
-  // One transaction for the whole tree.
-  await runBatch(
-    ids.flatMap((cid) => [
-      {
-        sql: `UPDATE categories
-       SET deleted_at = $1, updated_at = $1
-       WHERE id = $2 AND deleted_at IS NULL`,
-        args: [now, cid],
-      },
-      // Every row that loses the tag is a change (last-write-wins sync).
-      {
-        sql: `UPDATE activity_objects SET updated_at = $1
+  const inTree = `IN (SELECT value FROM json_each($2))`;
+  // One transaction for the whole tree; each statement covers every category in it.
+  await runBatch([
+    {
+      sql: `UPDATE categories SET deleted_at = $1, updated_at = $1
+       WHERE id ${inTree} AND deleted_at IS NULL`,
+      args: [now, ids],
+    },
+    // Every row that loses a tag is a change (last-write-wins sync).
+    {
+      sql: `UPDATE activity_objects SET updated_at = $1
        WHERE deleted_at IS NULL AND id IN (
-         SELECT activity_id FROM activity_object_categories WHERE category_id = $2
+         SELECT activity_id FROM activity_object_categories WHERE category_id ${inTree}
        )`,
-        args: [now, cid],
-      },
-      {
-        sql: `DELETE FROM activity_object_categories WHERE category_id = $1`,
-        args: [cid],
-      },
-      {
-        sql: `UPDATE templates SET updated_at = $1
+      args: [now, ids],
+    },
+    {
+      sql: `DELETE FROM activity_object_categories WHERE category_id ${inTree}`,
+      args: [now, ids],
+    },
+    {
+      sql: `UPDATE templates SET updated_at = $1
        WHERE deleted_at IS NULL AND id IN (
-         SELECT template_id FROM template_categories WHERE category_id = $2
+         SELECT template_id FROM template_categories WHERE category_id ${inTree}
        )`,
-        args: [now, cid],
-      },
-      {
-        sql: `DELETE FROM template_categories WHERE category_id = $1`,
-        args: [cid],
-      },
-      {
-        sql: `DELETE FROM group_template_member_categories WHERE category_id = $1`,
-        args: [cid],
-      },
-    ]),
-  );
+      args: [now, ids],
+    },
+    {
+      sql: `DELETE FROM template_categories WHERE category_id ${inTree}`,
+      args: [now, ids],
+    },
+    {
+      sql: `DELETE FROM group_template_member_categories WHERE category_id ${inTree}`,
+      args: [now, ids],
+    },
+  ]);
 }
 
 /** Replace import: delete all categories and every tag link. */

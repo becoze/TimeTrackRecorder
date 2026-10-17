@@ -14,7 +14,7 @@ import {
   countLiveMembers,
   createGroup,
   createMember,
-  createMemberFromBank,
+  insertMember,
   listLiveGroups,
   listLiveMembers,
   softDeleteMember,
@@ -22,7 +22,6 @@ import {
   updateMember,
 } from "../../src/lib/db/groups";
 import {
-  createPlanInstance,
   deleteWholePlanInstance,
   getLiveInstanceForActivity,
   listInstanceActivities,
@@ -34,6 +33,7 @@ import {
 import { createActivity, listActivities, updateActivity } from "../../src/lib/db/activities";
 import { COLOUR_CYCLE } from "../../src/lib/timeline/colourCycle";
 import { failNextBatchAt } from "../support/tauriCore";
+import { createPlan } from "../support/plans";
 
 beforeEach(freshDb);
 
@@ -132,7 +132,7 @@ describe("groups", () => {
     const tag = await createCategory({ name: "Tag" });
     const m1 = await createMember(g.id, { offset_min: -10, duration_min: 30 });
     expect(m1).toMatchObject({ topic: "untitled", offset_min: 0, duration_min: 30, colour: COLOUR_CYCLE[0], sort_order: 1 });
-    const m2 = await createMemberFromBank(g.id, { topic: " Run ", colour: "#123456", note: null, category_ids: [tag.id] }, { offset_min: 30, duration_min: 0 });
+    const m2 = await insertMember(g.id, { topic: " Run ", colour: "#123456", note: null, category_ids: [tag.id], offset_min: 30, duration_min: 0 });
     expect(m2).toMatchObject({ topic: "Run", colour: "#123456", category_ids: [tag.id], sort_order: 2 });
     expect(await updateMember(m1.id, { duration_min: -5, topic: "Warm" })).toMatchObject({ duration_min: 0, topic: "Warm" });
     await softDeleteMember(m2.id);
@@ -146,13 +146,12 @@ describe("plan instances", () => {
   async function plan() {
     const a = await createActivity({ start_at: "2026-01-01T00:00:00.000Z", end_at: "2026-01-01T01:00:00.000Z" });
     const b = await createActivity({ start_at: "2026-01-01T01:00:00.000Z", end_at: "open" });
-    const p = await createPlanInstance({ name: " ", origin_at: "2026-01-01T00:00:00.000Z", activityIds: [a.id, b.id] });
+    const p = await createPlan("Plan", "2026-01-01T00:00:00.000Z", [a.id, b.id]);
     return { a, b, p };
   }
 
   test("create links members in order; shift moves origin and members, keeps Doing open", async () => {
     const { a, b, p } = await plan();
-    expect(p.name).toBe("untitled");
     expect(await listLivePlanLinks()).toEqual([
       { activity_id: a.id, instance_id: p.id },
       { activity_id: b.id, instance_id: p.id },

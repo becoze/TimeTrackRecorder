@@ -4,11 +4,9 @@
  * with the same contract: a batch applies every statement or none.
  */
 import { batchSqlite, type BatchStatement } from "./sqlPlugin";
+import { ipcLog } from "./ipcLog";
 
 const DB_URL = "sqlite:timetrack.db";
-
-/** Commands invoked, in order (tests assert the backup comes before any write). */
-export const invokeLog: string[] = [];
 
 let failBatchAt: number | null = null;
 let backupError: string | null = null;
@@ -24,13 +22,13 @@ export function failNextBackup(message: string): void {
 }
 
 export function resetInvoke(): void {
-  invokeLog.length = 0;
+  ipcLog.length = 0;
   failBatchAt = null;
   backupError = null;
 }
 
 export async function invoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
-  invokeLog.push(cmd);
+  ipcLog.push(cmd);
   if (args.db !== DB_URL) throw new Error(`database not loaded: ${String(args.db)}`);
   if (cmd === "db_batch") {
     const failAt = failBatchAt;

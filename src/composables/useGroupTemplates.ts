@@ -38,8 +38,8 @@ export function useGroupTemplates() {
 
   async function create(): Promise<GroupTemplate> {
     const row = await createGroup();
-    await refresh();
-    return groups.value.find((g) => g.id === row.id) ?? row;
+    groups.value = [...groups.value, row]; // new rows sort last
+    return row;
   }
 
   async function rename(id: number, name: string): Promise<GroupTemplate> {
