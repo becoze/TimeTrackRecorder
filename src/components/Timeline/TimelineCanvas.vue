@@ -4,6 +4,7 @@ import { useRoute } from "vue-router";
 import NowCluster from "./NowCluster.vue";
 import { useActivities } from "../../composables/useActivities";
 import { useCreateMethod } from "../../composables/useCreateMethod";
+import { usePlans } from "../../composables/usePlans";
 import { useCanvasGestures } from "../../composables/useCanvasGestures";
 import { useCanvasMotion, type YSettleState } from "../../composables/useCanvasMotion";
 import { useNowCluster } from "../../composables/useNowCluster";
@@ -25,6 +26,7 @@ import {
   drawRoundedRect,
   hitTestSpans,
   laneSpineX,
+  HOME_LANES_KEY,
   loadLanePrefs,
   paintAoBlock,
   paintHandles,
@@ -69,10 +71,6 @@ import {
   type DoingMetrics,
 } from "../../lib/timeline/doingPaint";
 import { assignLanes } from "../../lib/timeline/laneLayout";
-import {
-  listLivePlanLinks,
-  shiftPlanInstance,
-} from "../../lib/db/planInstances";
 import {
   createScrollCoast,
   wheelDeltaPixels,
@@ -148,7 +146,6 @@ const {
   activities,
   selectedId,
   load,
-  refresh,
   create,
   select,
   dismiss,
@@ -157,6 +154,7 @@ const {
   stopDoing,
   showSaveError,
 } = useActivities();
+const { linkOf, shift: shiftPlan } = usePlans();
 
 const { createMethod, precisionBusy } =
   useCreateMethod();
@@ -198,16 +196,8 @@ type EndArm = { kind: "play" | "pause"; id: number };
 let endArm: EndArm | null = null;
 const playHit = { x: 0, y: 0, r: 12, id: 0, live: false };
 /** uuid → preferred column (survives reload; not forced by start-time queue). */
-const LANE_PREF_STORAGE_KEY = "ttr.v21.lanePrefs";
 const lanePrefsByUuid = new Map<string, number>();
 const lanePrefsById = new Map<number, number>();
-const planByActivity = new Map<number, number>();
-
-async function refreshPlanLinks() {
-  const rows = await listLivePlanLinks();
-  planByActivity.clear();
-  for (const row of rows) planByActivity.set(row.activity_id, row.instance_id);
-}
 /** id → preferred column for live packing (synced from uuid map + manip). */
 
 const {
@@ -309,11 +299,11 @@ const {
     return false;
   },
   blockEndDrag: (id) => {
-    if (planByActivity.has(id)) return true;
+    if (linkOf(id) != null) return true;
     const ao = activities.value.find((a) => a.id === id);
     return !!(ao && isDoingEnd(ao.end_at));
   },
-  blockStartDrag: (id) => planByActivity.has(id),
+  blockStartDrag: (id) => linkOf(id) != null,
   setHoverCursor: (zone) => setHoverCursor(zone),
   onEdgeScroll: () => {
     const el = scrollEl.value;
@@ -332,13 +322,13 @@ const motion = useCanvasMotion({
 
 function loadLanePrefsFromStorage() {
   lanePrefsByUuid.clear();
-  for (const [uuid, lane] of loadLanePrefs(LANE_PREF_STORAGE_KEY)) {
+  for (const [uuid, lane] of loadLanePrefs(HOME_LANES_KEY)) {
     lanePrefsByUuid.set(uuid, lane);
   }
 }
 
 function saveLanePrefsToStorage() {
-  saveLanePrefs(LANE_PREF_STORAGE_KEY, lanePrefsByUuid);
+  saveLanePrefs(HOME_LANES_KEY, lanePrefsByUuid);
 }
 
 function syncLanePrefsFromActivities() {
@@ -411,7 +401,7 @@ async function persistYSettle(settled: YSettleState) {
   ) {
     return;
   }
-  const instanceId = planByActivity.get(settled.id);
+  const instanceId = linkOf(settled.id);
   if (instanceId != null) {
     const deltaMin =
       Math.round(
@@ -419,8 +409,7 @@ async function persistYSettle(settled: YSettleState) {
       ) * SNAP_MINUTES;
     if (deltaMin === 0) return;
     try {
-      await shiftPlanInstance(instanceId, deltaMin * 60_000);
-      await refresh();
+      await shiftPlan(instanceId, deltaMin * 60_000);
     } catch (err) {
       showSaveError(err, "Plan shift failed");
     }
@@ -1848,7 +1837,7 @@ async function commitManip(m: ManipState) {
     motion.beginSettleToLane(id, previewSpineX, snapLane);
   }
 
-  if (planByActivity.has(id)) {
+  if (linkOf(id) != null) {
     if (mode === "move" || mode === "dot") {
       const deltaMin =
         Math.round((previewStartAbs - originStartAbs) / SNAP_MINUTES) *
@@ -1958,12 +1947,13 @@ watch(viewportHeight, () => {
   requestAnimationFrame(() => applyPendingScroll());
 });
 watch(originDate, () => invalidate());
+// Shallow: the store replaces the array on every change. Lane prefs are re-read
+// because insert-group copies lanes into storage (local read, no IPC).
 watch(activities, () => {
   loadLanePrefsFromStorage();
   syncLanePrefsFromActivities();
-  void refreshPlanLinks();
   invalidate();
-}, { deep: true });
+});
 watch(selectedId, () => invalidate());
 watch(createMethod, () => {
   if (precision.value.phase !== "idle") abortPrecision();
@@ -1975,7 +1965,6 @@ onMounted(async () => {
   if (!el) return;
 
   loadLanePrefsFromStorage();
-  void refreshPlanLinks();
   syncLanePrefsFromActivities();
 
   setViewportHeight(el.clientHeight);

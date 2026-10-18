@@ -21,6 +21,25 @@ export function addMinutesIso(iso: string, minutes: number): string {
   return new Date(t + minutes * 60_000).toISOString();
 }
 
+/**
+ * A plan shift as the DB applies it (`shiftPlanInstance`): start and end move by `ms`,
+ * an open (Doing) end stays open, and the row takes `stamp`. Same text as SQLite's
+ * `strftime('%Y-%m-%dT%H:%M:%fZ', …)` (pinned by a test).
+ */
+export function shiftedRow<T extends { start_at: string; end_at: string; updated_at: string }>(
+  row: T,
+  ms: number,
+  stamp: string,
+): T {
+  const by = (iso: string) => new Date(Date.parse(iso) + ms).toISOString();
+  return {
+    ...row,
+    start_at: by(row.start_at),
+    end_at: isDoingEnd(row.end_at) ? row.end_at : by(row.end_at),
+    updated_at: stamp,
+  };
+}
+
 export function groupSpanMinutes(
   members: { offset_min: number; duration_min: number }[],
 ): number {

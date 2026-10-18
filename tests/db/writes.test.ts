@@ -1,7 +1,7 @@
 // Writes return rows, patch only what changed, and stay atomic (V3.3 T36).
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { freshDb } from "../support/db";
-import { createPlan } from "../support/plans";
+import { createPlan, livePlanOf, planActivities } from "../support/plans";
 import { failNextBatchAt } from "../support/tauriCore";
 import { getDb } from "../../src/lib/db/client";
 import { createActivity, listActivities, listAllActivities, softDeleteActivity, updateActivity } from "../../src/lib/db/activities";
@@ -19,13 +19,11 @@ import {
 } from "../../src/lib/db/groups";
 import {
   deleteWholePlanInstance,
-  getLiveInstanceForActivity,
   listAllPlanInstances,
-  listInstanceActivities,
   shiftPlanInstance,
   ungroupAndDeleteMember,
 } from "../../src/lib/db/planInstances";
-import { insertGroupOnHome } from "../../src/lib/timeline/insertPlan";
+import { usePlans } from "../../src/composables/usePlans";
 
 const S = "2026-01-01T00:00:00.000Z";
 const E = "2026-01-01T01:00:00.000Z";
@@ -125,11 +123,11 @@ describe("plan shift in SQL matches the JS maths (T36 D10)", () => {
     const p = await createPlan("Plan", start, [a.id, b.id]);
     await shiftPlanInstance(p.id, delta);
     const js = new Date(Date.parse(start) + delta).toISOString();
-    expect((await listInstanceActivities(p.id)).map((r) => [r.start_at, r.end_at])).toEqual([
+    expect((await planActivities(p.id)).map((r) => [r.start_at, r.end_at])).toEqual([
       [js, js],
       [new Date(Date.parse(E) + delta).toISOString(), "open"],
     ]);
-    expect((await getLiveInstanceForActivity(a.id))?.origin_at).toBe(js);
+    expect((await livePlanOf(a.id))?.origin_at).toBe(js);
   });
 
   test("a dissolved plan does not move", async () => {
@@ -149,7 +147,7 @@ describe("plan writes are one transaction (CQ-5.6d)", () => {
     failNextBatchAt(2);
     await expect(deleteWholePlanInstance(p.id)).rejects.toThrow("injected failure");
     expect(await listActivities()).toHaveLength(2);
-    expect((await getLiveInstanceForActivity(a.id))?.id).toBe(p.id);
+    expect((await livePlanOf(a.id))?.id).toBe(p.id);
   });
 
   test("insert group: activities with tags and the plan, in member order; name trimmed; earliest selected", async () => {
@@ -158,12 +156,12 @@ describe("plan writes are one transaction (CQ-5.6d)", () => {
     await updateGroupName(g.id, "Morning");
     await insertMember(g.id, { topic: "Run", colour: "#111111", note: "n", category_ids: [tag.id], offset_min: 30, duration_min: 30 });
     await insertMember(g.id, { topic: "Wake", colour: "#222222", note: null, category_ids: [], offset_min: 0, duration_min: 0 });
-    const uuid = await insertGroupOnHome(g.id);
+    const uuid = (await usePlans().insertGroup(g.id)).uuid;
     const rows = await listActivities();
     expect(rows.find((r) => r.uuid === uuid)?.topic).toBe("Wake");
     const [plan] = await listAllPlanInstances();
     expect(plan.name).toBe("Morning");
-    expect((await listInstanceActivities(plan.id)).map((r) => [r.topic, r.note, r.category_ids])).toEqual([
+    expect((await planActivities(plan.id)).map((r) => [r.topic, r.note, r.category_ids])).toEqual([
       ["Run", "n", [tag.id]],
       ["Wake", null, []],
     ]);
@@ -173,7 +171,7 @@ describe("plan writes are one transaction (CQ-5.6d)", () => {
     const g = await createGroup();
     await insertMember(g.id, { topic: "Run", colour: "#111111", note: null, category_ids: [], offset_min: 0, duration_min: 30 });
     failNextBatchAt(2);
-    await expect(insertGroupOnHome(g.id)).rejects.toThrow("injected failure");
+    await expect(usePlans().insertGroup(g.id)).rejects.toThrow("injected failure");
     expect(await listAllActivities()).toEqual([]);
     expect(await listAllPlanInstances()).toEqual([]);
   });

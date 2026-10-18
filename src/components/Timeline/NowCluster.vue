@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useActivities } from "../../composables/useActivities";
-import { loadLanePrefs } from "../../lib/timeline/canvasKit/lanePrefs";
+import { HOME_LANES_KEY, loadLanePrefs } from "../../lib/timeline/canvasKit/lanePrefs";
 import { countdownFace } from "../../lib/timeline/planMath";
 import type { NowMarkOffset } from "../../lib/timeline/nowCluster";
 import CountdownClock from "./CountdownClock.vue";
@@ -25,7 +25,7 @@ let tickTimer: ReturnType<typeof setInterval> | null = null;
 
 const face = computed(() => {
   void now.value;
-  const lanes = loadLanePrefs("ttr.v21.lanePrefs");
+  const lanes = loadLanePrefs(HOME_LANES_KEY);
   return countdownFace(activities.value, (id) => {
     const ao = activities.value.find((a) => a.id === id);
     return ao ? lanes.get(ao.uuid) : undefined;

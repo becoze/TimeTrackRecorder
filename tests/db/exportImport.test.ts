@@ -10,7 +10,7 @@ import { failNextBackup, failNextBatchAt } from "../support/tauriCore";
 import { commandLog, ipcLog } from "../support/ipcLog";
 import { createTemplate, listLiveTemplates, updateTemplate } from "../../src/lib/db/templates";
 import { createGroup, insertMember, listLiveGroups, listLiveMembers } from "../../src/lib/db/groups";
-import { listLivePlanLinks } from "../../src/lib/db/planInstances";
+import { listLivePlans } from "../../src/lib/db/planInstances";
 import { createPlan } from "../support/plans";
 
 beforeEach(freshDb);
@@ -38,7 +38,7 @@ async function snapshot() {
     categories: cats.map((c) => [c.name, c.parent_id != null]),
     templates: (await listLiveTemplates()).map((t) => [t.topic, names(t.category_ids)]),
     members: (await Promise.all((await listLiveGroups()).map((g) => listLiveMembers(g.id)))).flat().map((m) => [m.topic, names(m.category_ids)]),
-    planLinks: (await listLivePlanLinks()).length,
+    planLinks: (await listLivePlans()).flatMap((p) => p.member_ids).length,
   };
 }
 

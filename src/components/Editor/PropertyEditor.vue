@@ -18,20 +18,12 @@ import {
 } from "../../lib/timeline/aoInterval";
 import { parseTimeToMinutes, snapMinutes } from "../../lib/timeline/timeMath";
 import { DOING_END, isDoingEnd } from "../../lib/timeline/doing";
-import {
-  deleteWholePlanInstance,
-  getLiveInstanceForActivity,
-  listInstanceActivities,
-  shiftPlanInstance,
-  ungroupAndDeleteMember,
-  ungroupPlanInstance,
-  type PlanInstance,
-} from "../../lib/db/planInstances";
 import type { ActivityObject } from "../../lib/models/types";
 import AoNoteEditor from "./AoNoteEditor.vue";
 import CategoryTag from "../Library/CategoryTag.vue";
 import { useCategories } from "../../composables/useCategories";
 import { useTemplates } from "../../composables/useTemplates";
+import { usePlans } from "../../composables/usePlans";
 
 const router = useRouter();
 const {
@@ -41,7 +33,6 @@ const {
   startDoing,
   stopDoing,
   remove,
-  refresh,
   select,
   saveError,
   showSaveError,
@@ -69,10 +60,30 @@ const tagPopTop = ref(0);
 const pickExpanded = ref<Record<number, boolean>>({});
 const confirmDelete = ref(false);
 const confirmUngroup = ref(false);
-const plan = ref<PlanInstance | null>(null);
-const planMembers = ref<ActivityObject[]>([]);
+const {
+  planOf,
+  membersOf,
+  shift: shiftPlan,
+  ungroup,
+  deleteOne,
+  deleteAll,
+} = usePlans();
+const plan = computed(() => (selected.value ? planOf(selected.value.id) : null));
+const planMembers = computed(() => (plan.value ? membersOf(plan.value.id) : []));
 const groupStartDate = ref("");
 const groupStartTime = ref("");
+
+// Group start fields follow the plan: on selection change and after a shift.
+watch(
+  () => [selected.value?.id, plan.value?.origin_at] as const,
+  ([, origin]) => {
+    if (!origin) return;
+    const parts = utcIsoToLocalParts(origin);
+    groupStartDate.value = parts.date;
+    groupStartTime.value = formatMinutes(parts.minutes);
+  },
+  { immediate: true },
+);
 const confirmSwap = ref(false);
 const pendingSwap = ref<{
   startDate: string;
@@ -160,7 +171,6 @@ watch(
     confirmDelete.value = false;
     confirmUngroup.value = false;
     void hydrateFromSelected();
-    void loadPlan();
   },
   { immediate: true },
 );
@@ -198,24 +208,6 @@ async function saving(write: Promise<unknown>) {
   }
 }
 
-async function loadPlan() {
-  const ao = selected.value;
-  const id = ao?.id;
-  plan.value = null;
-  planMembers.value = [];
-  if (!ao || id == null) return;
-  const inst = await getLiveInstanceForActivity(id);
-  if (selected.value?.id !== id) return;
-  plan.value = inst;
-  if (!inst) return;
-  const members = await listInstanceActivities(inst.id);
-  if (selected.value?.id !== id) return;
-  planMembers.value = members;
-  const parts = utcIsoToLocalParts(inst.origin_at);
-  groupStartDate.value = parts.date;
-  groupStartTime.value = formatMinutes(parts.minutes);
-}
-
 function formatMinutes(minutes: number): string {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
@@ -242,19 +234,24 @@ async function onGroupStartCommit() {
   const next = localDateMinutesToUtcIso(groupStartDate.value, mins === 1440 ? 0 : mins);
   const delta = Date.parse(next) - Date.parse(plan.value.origin_at);
   if (!Number.isFinite(delta) || delta === 0) return;
-  await shiftPlanInstance(plan.value.id, delta);
-  await refresh();
-  await loadPlan();
+  try {
+    await shiftPlan(plan.value.id, delta);
+  } catch (e) {
+    showSaveError(e, "Plan shift failed");
+    return;
+  }
+  // The field still has focus, so the selection watch would skip the shifted times.
   await hydrateFromSelected();
 }
 
 async function confirmUngroupAction() {
   if (!plan.value) return;
   confirmUngroup.value = false;
-  await ungroupPlanInstance(plan.value.id);
-  plan.value = null;
-  planMembers.value = [];
-  await refresh();
+  try {
+    await ungroup(plan.value.id);
+  } catch (e) {
+    showSaveError(e, "Ungroup failed");
+  }
 }
 
 function jumpMember(ao: ActivityObject) {
@@ -565,23 +562,10 @@ async function confirmDeleteAction(mode: "one" | "all" | "plain" = "plain") {
   clearTimers();
   confirmDelete.value = false;
   try {
-    if (plan.value && mode === "all") {
-      await deleteWholePlanInstance(plan.value.id);
-      plan.value = null;
-      planMembers.value = [];
-      await refresh();
-      await dismiss();
-      return;
-    }
-    if (plan.value) {
-      await ungroupAndDeleteMember(ao.id);
-      plan.value = null;
-      planMembers.value = [];
-      await refresh();
-      await dismiss();
-      return;
-    }
-    await remove(ao.id);
+    // All three end the same way: rows leave the store, the selection clears.
+    if (plan.value && mode === "all") await deleteAll(plan.value.id);
+    else if (plan.value) await deleteOne(ao.id);
+    else await remove(ao.id);
   } catch (e) {
     showSaveError(e, "Delete failed");
   }

@@ -5,7 +5,7 @@ import { useCategories } from "../composables/useCategories";
 import { useReduceMotion } from "../composables/useReduceMotion";
 import { useTimelineViewport } from "../composables/useTimelineViewport";
 import { listAllLiveMembers, listLiveGroups } from "../lib/db/groups";
-import { insertGroupOnHome } from "../lib/timeline/insertPlan";
+import { usePlans } from "../composables/usePlans";
 import { groupSpanMinutes } from "../lib/timeline/planMath";
 import { formatRelStamp } from "../lib/timeline/relAxis";
 import { utcIsoToLocalParts } from "../lib/timeline/aoInterval";
@@ -22,7 +22,8 @@ const REVIEW_TRAVEL_PX = 20;
 const REVIEW_ENTER_MS = 240;
 const REVIEW_LEAVE_MS = 160;
 
-const { activities, loading, refresh, select } = useActivities();
+const { activities, loading, select } = useActivities();
+const { insertGroup } = usePlans();
 const { categories, load: loadCategories } = useCategories();
 const { focusedDate, animateJumpToDate } = useTimelineViewport();
 const { effectiveReduce } = useReduceMotion();
@@ -76,14 +77,13 @@ async function onInsert(id: number) {
   inserting.value = true;
   insertOpen.value = false;
   try {
-    const uuid = await insertGroupOnHome(id);
-    await refresh();
-    const ao = activities.value.find((a) => a.uuid === uuid);
-    if (ao) {
-      const parts = utcIsoToLocalParts(ao.start_at);
-      animateJumpToDate(parts.date, parts.minutes);
-      await select(ao.id);
-    }
+    const ao = await insertGroup(id);
+    const parts = utcIsoToLocalParts(ao.start_at);
+    animateJumpToDate(parts.date, parts.minutes);
+    await select(ao.id);
+  } catch (e) {
+    // Nothing was selected, so there is no editor to show it in (as for a failed create).
+    console.error("Insert group failed", e);
   } finally {
     inserting.value = false;
   }

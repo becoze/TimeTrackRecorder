@@ -23,9 +23,7 @@ import {
 } from "../../src/lib/db/groups";
 import {
   deleteWholePlanInstance,
-  getLiveInstanceForActivity,
-  listInstanceActivities,
-  listLivePlanLinks,
+  listLivePlans,
   shiftPlanInstance,
   ungroupAndDeleteMember,
   ungroupPlanInstance,
@@ -33,7 +31,7 @@ import {
 import { createActivity, listActivities, updateActivity } from "../../src/lib/db/activities";
 import { COLOUR_CYCLE } from "../../src/lib/timeline/colourCycle";
 import { failNextBatchAt } from "../support/tauriCore";
-import { createPlan } from "../support/plans";
+import { createPlan, livePlanOf, planActivities } from "../support/plans";
 
 beforeEach(freshDb);
 
@@ -152,27 +150,24 @@ describe("plan instances", () => {
 
   test("create links members in order; shift moves origin and members, keeps Doing open", async () => {
     const { a, b, p } = await plan();
-    expect(await listLivePlanLinks()).toEqual([
-      { activity_id: a.id, instance_id: p.id },
-      { activity_id: b.id, instance_id: p.id },
-    ]);
+    expect((await listLivePlans()).map((x) => [x.id, x.member_ids])).toEqual([[p.id, [a.id, b.id]]]);
     await shiftPlanInstance(p.id, 30 * 60_000);
-    expect((await listInstanceActivities(p.id)).map((r) => [r.start_at, r.end_at])).toEqual([
+    expect((await planActivities(p.id)).map((r) => [r.start_at, r.end_at])).toEqual([
       ["2026-01-01T00:30:00.000Z", "2026-01-01T01:30:00.000Z"],
       ["2026-01-01T01:30:00.000Z", "open"],
     ]);
-    expect((await getLiveInstanceForActivity(a.id))?.origin_at).toBe("2026-01-01T00:30:00.000Z");
+    expect((await livePlanOf(a.id))?.origin_at).toBe("2026-01-01T00:30:00.000Z");
   });
 
   test("ungroup keeps activities; delete-one dissolves then deletes one; delete-all deletes every member", async () => {
     const first = await plan();
     await ungroupPlanInstance(first.p.id);
-    expect(await getLiveInstanceForActivity(first.a.id)).toBeNull();
+    expect(await livePlanOf(first.a.id)).toBeNull();
     expect(await listActivities()).toHaveLength(2);
 
     const second = await plan();
     await ungroupAndDeleteMember(second.a.id);
-    expect(await getLiveInstanceForActivity(second.b.id)).toBeNull();
+    expect(await livePlanOf(second.b.id)).toBeNull();
     expect(await listActivities()).toHaveLength(3);
 
     const third = await plan();

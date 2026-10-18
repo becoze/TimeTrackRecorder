@@ -43,58 +43,66 @@ export async function listAllPlanMemberUuids(): Promise<
   );
 }
 
-export async function listLivePlanLinks(): Promise<
-  { activity_id: number; instance_id: number }[]
-> {
-  const db = getDb();
-  return db.select(
-    `SELECT m.activity_id, m.instance_id
-     FROM plan_instance_members m
-     INNER JOIN plan_instances i ON i.id = m.instance_id
-     WHERE i.deleted_at IS NULL`,
-  );
+/** A live plan with its member activity ids in member order (deleted activities included). */
+export interface LivePlan extends PlanInstance {
+  member_ids: number[];
 }
 
-/** Live stick that contains this activity, or null. */
-export async function getLiveInstanceForActivity(
-  activityId: number,
-): Promise<PlanInstance | null> {
+/** Every live plan with its members: two queries for the whole app. */
+export async function listLivePlans(): Promise<LivePlan[]> {
   const db = getDb();
-  const rows = await db.select<PlanInstance[]>(
-    `SELECT i.id, i.uuid, i.name, i.origin_at, i.updated_at, i.deleted_at
-     FROM plan_instances i
-     INNER JOIN plan_instance_members m ON m.instance_id = i.id
-     WHERE m.activity_id = $1 AND i.deleted_at IS NULL`,
-    [activityId],
-  );
-  return rows[0] ?? null;
+  const [plans, links] = await Promise.all([
+    db.select<PlanInstance[]>(
+      `SELECT ${INSTANCE_COLS} FROM plan_instances WHERE deleted_at IS NULL ORDER BY id ASC`,
+    ),
+    db.select<{ instance_id: number; activity_id: number }[]>(
+      `SELECT m.instance_id, m.activity_id
+       FROM plan_instance_members m
+       INNER JOIN plan_instances i ON i.id = m.instance_id
+       WHERE i.deleted_at IS NULL
+       ORDER BY m.instance_id ASC, m.sort_order ASC, m.activity_id ASC`,
+    ),
+  ]);
+  return plans.map((plan) => ({
+    ...plan,
+    member_ids: links.filter((l) => l.instance_id === plan.id).map((l) => l.activity_id),
+  }));
 }
 
-export async function listInstanceActivities(
-  instanceId: number,
-): Promise<ActivityObject[]> {
+/** The live activities of the plan with this uuid, in member order, and the plan's id. */
+export async function listPlanActivities(
+  planUuid: string,
+): Promise<{ planId: number | null; rows: ActivityObject[] }> {
   const db = getDb();
-  const rows = await db.select<ActivityRow[]>(
-    `SELECT ${ACTIVITY_COLS}
+  const found = await db.select<(ActivityRow & { plan_id: number })[]>(
+    `SELECT ${ACTIVITY_COLS}, m.instance_id AS plan_id
      FROM activity_objects
      INNER JOIN plan_instance_members m ON m.activity_id = activity_objects.id
-     WHERE m.instance_id = $1 AND activity_objects.deleted_at IS NULL
+     WHERE m.instance_id = (SELECT id FROM plan_instances WHERE uuid = $1)
+       AND activity_objects.deleted_at IS NULL
      ORDER BY m.sort_order ASC, activity_objects.id ASC`,
-    [instanceId],
+    [planUuid],
   );
-  return withTags(rows);
+  return {
+    planId: found[0]?.plan_id ?? null,
+    rows: withTags(found.map(({ plan_id: _, ...row }) => row)),
+  };
 }
 
-/** Shift origin and every live member's start and end by the same delta, in SQL. */
+/**
+ * Shift origin and every live member's start and end by the same delta, in SQL.
+ * Returns the stamp written (null when there was nothing to shift).
+ */
 export async function shiftPlanInstance(
   instanceId: number,
   deltaMs: number,
-): Promise<void> {
-  if (deltaMs === 0) return;
+): Promise<string | null> {
+  if (deltaMs === 0) return null;
   // SQLite date maths gives the same text as JS toISOString (ms kept as decimals).
   const by = `${deltaMs > 0 ? "+" : ""}${deltaMs / 1000} seconds`;
   const shifted = (col: string) => `strftime('%Y-%m-%dT%H:%M:%fZ', ${col}, $1)`;
-  const args = [by, new Date().toISOString(), instanceId];
+  const stamp = new Date().toISOString();
+  const args = [by, stamp, instanceId];
   await runBatch([
     {
       sql: `UPDATE activity_objects
@@ -112,6 +120,7 @@ export async function shiftPlanInstance(
       args,
     },
   ]);
+  return stamp;
 }
 
 /** Dissolve plans: `instances` is SQL for their ids (args: $1 = stamp, $2 = key). */

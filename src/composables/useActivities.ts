@@ -121,12 +121,25 @@ function dropTags(ids: number[], stamp: string) {
   activities.value = withoutTags(activities.value, ids, stamp);
 }
 
+/** Rows another store wrote (plan insert / shift): replace by id or add. */
+function upsertRows(rows: ActivityObject[]) {
+  const next = new Map(rows.map((r) => [r.id, r]));
+  const kept = activities.value.filter((a) => !next.has(a.id));
+  activities.value = sortActivities([...kept, ...next.values()]);
+}
+
+/** Rows deleted elsewhere or here: drop them and any selection on them. */
+function dropRows(ids: number[]) {
+  const gone = new Set(ids);
+  activities.value = activities.value.filter((a) => !gone.has(a.id));
+  if (selectedId.value != null && gone.has(selectedId.value)) selectedId.value = null;
+  if (justCreatedId.value != null && gone.has(justCreatedId.value)) justCreatedId.value = null;
+}
+
 /** Confirmed delete — soft tombstone + drop from list + clear selection. */
 async function remove(id: number): Promise<void> {
   await softDeleteActivity(id);
-  activities.value = activities.value.filter((a) => a.id !== id);
-  if (selectedId.value === id) selectedId.value = null;
-  if (justCreatedId.value === id) justCreatedId.value = null;
+  dropRows([id]);
 }
 
 export function useActivities() {
@@ -149,5 +162,7 @@ export function useActivities() {
     stopDoing,
     remove,
     dropTags,
+    upsertRows,
+    dropRows,
   };
 }

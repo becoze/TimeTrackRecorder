@@ -9,7 +9,7 @@ import { createTemplate, updateTemplate } from "../../src/lib/db/templates";
 import { createGroup, insertMember, softDeleteMember, updateMember } from "../../src/lib/db/groups";
 import { deleteWholePlanInstance, shiftPlanInstance } from "../../src/lib/db/planInstances";
 import { createPlan } from "../support/plans";
-import { insertGroupOnHome } from "../../src/lib/timeline/insertPlan";
+import { usePlans } from "../../src/composables/usePlans";
 import { buildExportBundle } from "../../src/lib/sync/exportImport";
 
 const S = "2026-01-01T00:00:00.000Z";
@@ -89,7 +89,7 @@ describe("set-based writes", () => {
     const g = await createGroup();
     await member(g.id, [tag.id]);
     await member(g.id);
-    expect.soft(await callsOf(() => insertGroupOnHome(g.id))).toEqual(["select", "select", "db_batch"]);
+    expect.soft(await callsOf(() => usePlans().insertGroup(g.id))).toEqual(["select", "select", "db_batch", "select"]);
   });
 });
 

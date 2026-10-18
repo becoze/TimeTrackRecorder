@@ -11,6 +11,7 @@ import { useActivities } from "../composables/useActivities";
 import { useCategories } from "../composables/useCategories";
 import { useTemplates } from "../composables/useTemplates";
 import { useGroupTemplates } from "../composables/useGroupTemplates";
+import { usePlans } from "../composables/usePlans";
 import { exportToFile, importFromFile } from "../lib/sync/fileDialogs";
 import type { ImportMode } from "../lib/sync/types";
 
@@ -22,6 +23,7 @@ const { refresh, select } = useActivities();
 const { refresh: refreshCategories } = useCategories();
 const { refresh: refreshTemplates } = useTemplates();
 const { refresh: refreshGroups } = useGroupTemplates();
+const { refresh: refreshPlans } = usePlans();
 
 const busy = ref(false);
 const status = ref<string | null>(null);
@@ -59,6 +61,7 @@ async function reloadAfterImport() {
     refreshCategories(),
     refreshTemplates(),
     refreshGroups(),
+    refreshPlans(),
   ]);
 }
 

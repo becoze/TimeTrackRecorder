@@ -5,6 +5,7 @@ import TimelineView from "./TimelineView.vue";
 import ReviewView from "./ReviewView.vue";
 import PropertyEditor from "../components/Editor/PropertyEditor.vue";
 import { useActivities } from "../composables/useActivities";
+import { usePlans } from "../composables/usePlans";
 import { useTimelineViewport } from "../composables/useTimelineViewport";
 import { utcIsoToLocalParts } from "../lib/timeline/aoInterval";
 import { useReduceMotion } from "../composables/useReduceMotion";
@@ -24,8 +25,9 @@ const GUTTER_PX = 5;
 const route = useRoute();
 const router = useRouter();
 const { selectedId, dismiss, select, activities, load } = useActivities();
-// Home owns the activities load; the canvas and Review read the same rows.
+// Home owns the activities and plans loads; the canvas, editor and Review read them.
 void load();
+void usePlans().load();
 const { armCanvasFollow } = useTimelineViewport();
 const hasEditor = computed(() => selectedId.value != null);
 

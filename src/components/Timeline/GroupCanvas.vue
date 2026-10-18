@@ -17,6 +17,7 @@ import {
   drawRoundedRect,
   hitTestSpans,
   laneSpineX,
+  GROUP_LANES_KEY,
   loadLanePrefs,
   paintAoBlock,
   paintHandles,
@@ -70,7 +71,6 @@ import {
 } from "../../lib/db/groups";
 import type { GroupTemplateMember } from "../../lib/models/types";
 
-const LANE_PREF_STORAGE_KEY = "ttr.v31.groupLanePrefs";
 
 const props = defineProps<{
   groupId: number;
@@ -357,13 +357,13 @@ function laneInputs() {
 
 function loadLanePrefsFromStorage() {
   lanePrefsByUuid.clear();
-  for (const [uuid, lane] of loadLanePrefs(LANE_PREF_STORAGE_KEY)) {
+  for (const [uuid, lane] of loadLanePrefs(GROUP_LANES_KEY)) {
     lanePrefsByUuid.set(uuid, lane);
   }
 }
 
 function saveLanePrefsToStorage() {
-  saveLanePrefs(LANE_PREF_STORAGE_KEY, lanePrefsByUuid);
+  saveLanePrefs(GROUP_LANES_KEY, lanePrefsByUuid);
 }
 
 function syncLanePrefsFromMembers() {
