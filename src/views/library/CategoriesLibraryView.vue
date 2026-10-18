@@ -13,6 +13,7 @@ import CategoryBranch from "../../components/Library/CategoryBranch.vue";
 import CategoryPanel from "../../components/Library/CategoryPanel.vue";
 import CategoryTag from "../../components/Library/CategoryTag.vue";
 import { useCategories } from "../../composables/useCategories";
+import { useActivities } from "../../composables/useActivities";
 import {
   applyMoveInMemory,
   CATEGORY_DRAG_THRESHOLD_PX,
@@ -24,11 +25,8 @@ import {
   type HitZone,
   type RowBox,
 } from "../../lib/categories/drag";
-import { buildCategoryTree, type CategoryTreeNode } from "../../lib/categories/nest";
-import {
-  listActivitiesByCategory,
-  listCategoryActivityJoins,
-} from "../../lib/db/activities";
+import { buildCategoryTree } from "../../lib/categories/nest";
+import { tagUsage } from "../../lib/categories/usage";
 import {
   applyUsageFilter,
   defaultSelectedColours,
@@ -53,6 +51,7 @@ import type { Category } from "../../lib/models/types";
 const router = useRouter();
 const { load, tree, categories, create, update, remove, move, error } =
   useCategories();
+const { activities, load: loadActivities } = useActivities();
 
 const treeCardRef = ref<HTMLElement | null>(null);
 const cardBodyRef = ref<HTMLElement | null>(null);
@@ -63,9 +62,12 @@ const openId = ref<number | null>(null);
 const usageOpen = ref<Record<number, boolean>>({});
 const filterOpen = ref<number | null>(null);
 const filters = reactive<Record<number, UsageFilterState>>({});
-const usages = reactive<Record<number, ActivityObject[]>>({});
-const ownUse = ref<Record<number, number>>({});
-const familyUse = ref<Record<number, number>>({});
+/** Live activities on each tag, and with nested tags. */
+const usage = computed(() => tagUsage(activities.value, tree.value));
+
+function usageRows(id: number): ActivityObject[] {
+  return activities.value.filter((a) => a.category_ids.includes(id));
+}
 const skipAsk = ref(false);
 const askSkip = ref(false);
 const jumpAsk = ref<{ id: number; x: number; y: number } | null>(null);
@@ -110,7 +112,7 @@ function onDocColourDown(e: PointerEvent) {
 
 onMounted(() => {
   void load();
-  void loadTagCounts();
+  void loadActivities();
   window.addEventListener("pointermove", onWinMove);
   window.addEventListener("pointerup", onWinUp);
   window.addEventListener("pointercancel", onWinUp);
@@ -139,40 +141,12 @@ const displayTree = computed(() => {
   );
 });
 
-async function loadTagCounts() {
-  const joins = await listCategoryActivityJoins();
-  const own = new Map<number, Set<number>>();
-  for (const row of joins) {
-    let set = own.get(row.category_id);
-    if (!set) {
-      set = new Set();
-      own.set(row.category_id, set);
-    }
-    set.add(row.activity_id);
-  }
-  const ownOut: Record<number, number> = {};
-  const famOut: Record<number, number> = {};
-  function walk(node: CategoryTreeNode): Set<number> {
-    const set = new Set(own.get(node.category.id) ?? []);
-    for (const child of node.children) {
-      for (const id of walk(child)) set.add(id);
-    }
-    ownOut[node.category.id] = own.get(node.category.id)?.size ?? 0;
-    famOut[node.category.id] = set.size;
-    return set;
-  }
-  for (const node of tree.value) walk(node);
-  ownUse.value = ownOut;
-  familyUse.value = famOut;
-}
-
 function usageLabel(id: number): string {
-  const n = ownUse.value[id] ?? 0;
-  const nested = familyUse.value[id] ?? n;
+  const n = usage.value.own[id] ?? 0;
+  const nested = usage.value.family[id] ?? n;
   return `${n} on tag · ${nested} with nested`;
 }
 
-watch(tree, () => void loadTagCounts());
 
 function closeAsk() {
   jumpAsk.value = null;
@@ -259,14 +233,14 @@ async function togglePanel(cat: Category) {
     return;
   }
   openId.value = cat.id;
-  await loadUsage(cat);
+  initUsageFilter(cat);
   await nextTick();
   syncChrome();
 }
 
-async function loadUsage(cat: Category) {
-  const rows = await listActivitiesByCategory(cat.id);
-  usages[cat.id] = rows;
+/** First open of a tag's usage: default filter from the colours in use. */
+function initUsageFilter(cat: Category) {
+  const rows = usageRows(cat.id);
   if (!filters[cat.id]) {
     filters[cat.id] = {
       ...emptyUsageFilter(),
@@ -283,12 +257,12 @@ const filterDefaultColours = computed(() => {
   if (!cat) return [];
   return defaultSelectedColours(
     cat.colour,
-    (usages[cat.id] ?? []).map((r) => r.colour ?? ""),
+    usageRows(cat.id).map((r) => r.colour ?? ""),
   );
 });
 
 function filteredUsage(id: number): ActivityObject[] {
-  const rows = usages[id] ?? [];
+  const rows = usageRows(id);
   const f = filters[id];
   if (!f) return rows;
   return applyUsageFilter(rows, f);
@@ -334,7 +308,7 @@ function jumpAo(id: number) {
 function applyFilter(id: number) {
   filterOpen.value = null;
   const cat = categories.value.find((c) => c.id === id);
-  if (cat) void loadUsage(cat);
+  if (cat) initUsageFilter(cat);
 }
 
 function rowStyle(id: number): Record<string, string> {

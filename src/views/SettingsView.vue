@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { ref } from "vue";
 import { getDbPath } from "../lib/db/client";
 import {
   useCreateMethod,
@@ -15,17 +15,9 @@ import { exportToFile, importFromFile } from "../lib/sync/fileDialogs";
 import type { ImportMode } from "../lib/sync/types";
 
 const dbPath = getDbPath();
-const { createMethod, load, setCreateMethod } = useCreateMethod();
-const {
-  reduceMotion,
-  load: loadReduceMotion,
-  setReduceMotion,
-} = useReduceMotion();
-const {
-  rightClickExit,
-  load: loadRightClickExit,
-  setRightClickExit,
-} = useRightClickExit();
+const { createMethod, setCreateMethod } = useCreateMethod();
+const { reduceMotion, setReduceMotion } = useReduceMotion();
+const { rightClickExit, setRightClickExit } = useRightClickExit();
 const { refresh, select } = useActivities();
 const { refresh: refreshCategories } = useCategories();
 const { refresh: refreshTemplates } = useTemplates();
@@ -36,24 +28,23 @@ const status = ref<string | null>(null);
 const statusKind = ref<"ok" | "err">("ok");
 const confirmReplace = ref(false);
 
-onMounted(() => {
-  void load();
-  void loadReduceMotion();
-  void loadRightClickExit();
-});
+/** A failed save reverts the setting; say so in the status line. */
+function saveSetting(save: Promise<void>) {
+  save.catch((e) => setStatus(e instanceof Error ? e.message : String(e), "err"));
+}
 
 function onPick(method: CreateMethod) {
-  void setCreateMethod(method);
+  saveSetting(setCreateMethod(method));
 }
 
 function onReduceMotionChange(e: Event) {
   const checked = (e.target as HTMLInputElement).checked;
-  void setReduceMotion(checked);
+  saveSetting(setReduceMotion(checked));
 }
 
 function onRightClickExitChange(e: Event) {
   const checked = (e.target as HTMLInputElement).checked;
-  void setRightClickExit(checked);
+  saveSetting(setRightClickExit(checked));
 }
 
 function setStatus(message: string, kind: "ok" | "err") {

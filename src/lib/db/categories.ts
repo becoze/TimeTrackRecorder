@@ -181,10 +181,11 @@ export async function moveCategory(
   ]);
 }
 
-export async function softDeleteCategoryTree(id: number): Promise<void> {
+/** Tombstones the category and its descendants; returns the stamp written (null if not live). */
+export async function softDeleteCategoryTree(id: number): Promise<string | null> {
   const live = await listLiveCategories();
   const target = live.find((c) => c.id === id);
-  if (!target) return;
+  if (!target) return null;
   const ids = JSON.stringify([id, ...descendantIds(live, id)]);
   const now = new Date().toISOString();
   const inTree = `IN (SELECT value FROM json_each($2))`;
@@ -223,6 +224,7 @@ export async function softDeleteCategoryTree(id: number): Promise<void> {
       args: [now, ids],
     },
   ]);
+  return now;
 }
 
 /** Replace import: delete all categories and every tag link. */

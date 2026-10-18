@@ -20,8 +20,7 @@ const fillMain = computed(() => isHome.value || isSandbox.value);
 
 const pageCssVars = pageTransitionCssVars();
 
-const { effectiveReduce, load: loadReduceMotion, bindOsPreference } =
-  useReduceMotion();
+const { effectiveReduce, bindOsPreference } = useReduceMotion();
 
 /** Skip Vue transition classes entirely when reduced — content shows immediately. */
 const pageTransitionName = computed(() =>
@@ -35,7 +34,6 @@ let unbindOs: (() => void) | null = null;
 
 onMounted(() => {
   unbindOs = bindOsPreference();
-  void loadReduceMotion();
 });
 
 onUnmounted(() => {

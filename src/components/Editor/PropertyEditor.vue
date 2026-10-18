@@ -34,7 +34,18 @@ import { useCategories } from "../../composables/useCategories";
 import { useTemplates } from "../../composables/useTemplates";
 
 const router = useRouter();
-const { selected, dismiss, update, remove, refresh, select } = useActivities();
+const {
+  selected,
+  dismiss,
+  update,
+  startDoing,
+  stopDoing,
+  remove,
+  refresh,
+  select,
+  saveError,
+  showSaveError,
+} = useActivities();
 const { load: loadCategories, flat: categoryFlat, tree: categoryTree } =
   useCategories();
 const { load: loadTemplates, templates } = useTemplates();
@@ -56,7 +67,6 @@ const tagFieldRef = ref<HTMLElement | null>(null);
 const tagAddRef = ref<HTMLButtonElement | null>(null);
 const tagPopTop = ref(0);
 const pickExpanded = ref<Record<number, boolean>>({});
-const saveError = ref<string | null>(null);
 const confirmDelete = ref(false);
 const confirmUngroup = ref(false);
 const plan = ref<PlanInstance | null>(null);
@@ -175,12 +185,16 @@ async function persist(patch: {
 }) {
   const ao = selected.value;
   if (!ao) return;
+  await saving(update(ao.id, patch));
+}
+
+/** Runs an activity write; a failure shows in the error line. */
+async function saving(write: Promise<unknown>) {
   try {
     saveError.value = null;
-    await update(ao.id, patch);
+    await write;
   } catch (e) {
-    saveError.value = e instanceof Error ? e.message : String(e);
-    console.error("Live save failed", e);
+    showSaveError(e, "Live save failed");
   }
 }
 
@@ -396,7 +410,7 @@ function normalizeDate(raw: string): string | null {
 
 function stopDoingNow() {
   if (!selected.value || !isDoingEnd(selected.value.end_at)) return;
-  void persist({ end_at: new Date().toISOString() });
+  void saving(stopDoing(selected.value.id));
 }
 
 function onDoingSwitch() {
@@ -406,7 +420,7 @@ function onDoingSwitch() {
     stopDoingNow();
     return;
   }
-  void persist({ end_at: DOING_END });
+  void saving(startDoing(selected.value.id));
 }
 
 function onEventSwitch() {
@@ -569,8 +583,7 @@ async function confirmDeleteAction(mode: "one" | "all" | "plain" = "plain") {
     }
     await remove(ao.id);
   } catch (e) {
-    saveError.value = e instanceof Error ? e.message : String(e);
-    console.error("Delete failed", e);
+    showSaveError(e, "Delete failed");
   }
 }
 

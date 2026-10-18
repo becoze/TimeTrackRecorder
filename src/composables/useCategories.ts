@@ -1,4 +1,4 @@
-import { computed, ref } from "vue";
+import { computed } from "vue";
 import {
   createCategory,
   listLiveCategories,
@@ -15,40 +15,21 @@ import {
 import type { Category } from "../lib/models/types";
 import { useActivities } from "./useActivities";
 import { useTemplates } from "./useTemplates";
+import { listStore } from "./listStore";
 
 export type { CategoryTreeNode };
 
-let loadPromise: Promise<void> | null = null;
-
-const categories = ref<Category[]>([]);
-const loading = ref(false);
-const error = ref<string | null>(null);
+const {
+  rows: categories,
+  loading,
+  error,
+  refresh,
+  load,
+} = listStore(listLiveCategories, "categories");
 
 export function useCategories() {
-  const { refresh: refreshActivities } = useActivities();
-  const { refresh: refreshTemplates } = useTemplates();
-
-  async function refresh() {
-    loading.value = true;
-    error.value = null;
-    try {
-      categories.value = await listLiveCategories();
-    } catch (e) {
-      error.value = e instanceof Error ? e.message : String(e);
-      console.error("Failed to load categories", e);
-    } finally {
-      loading.value = false;
-    }
-  }
-
-  function load() {
-    if (!loadPromise) {
-      loadPromise = refresh().finally(() => {
-        loadPromise = null;
-      });
-    }
-    return loadPromise;
-  }
+  const { dropTags: dropActivityTags } = useActivities();
+  const { dropTags: dropTemplateTags } = useTemplates();
 
   const tree = computed((): CategoryTreeNode[] =>
     buildCategoryTree(categories.value),
@@ -78,11 +59,12 @@ export function useCategories() {
   }
 
   async function remove(id: number): Promise<void> {
-    const gone = new Set([id, ...descendantIds(categories.value, id)]);
-    await softDeleteCategoryTree(id);
-    categories.value = categories.value.filter((c) => !gone.has(c.id));
-    await refreshActivities();
-    await refreshTemplates();
+    const gone = [id, ...descendantIds(categories.value, id)];
+    const stamp = await softDeleteCategoryTree(id);
+    categories.value = categories.value.filter((c) => !gone.includes(c.id));
+    if (stamp == null) return;
+    dropActivityTags(gone, stamp);
+    dropTemplateTags(gone, stamp);
   }
 
   async function move(

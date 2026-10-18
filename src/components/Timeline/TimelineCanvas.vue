@@ -144,10 +144,21 @@ const {
   takePendingScroll,
 } = useTimelineViewport();
 
-const { activities, selectedId, refresh, create, select, dismiss, update } =
-  useActivities();
+const {
+  activities,
+  selectedId,
+  load,
+  refresh,
+  create,
+  select,
+  dismiss,
+  update,
+  startDoing,
+  stopDoing,
+  showSaveError,
+} = useActivities();
 
-const { createMethod, precisionBusy, load: loadCreateMethod } =
+const { createMethod, precisionBusy } =
   useCreateMethod();
 
 const route = useRoute();
@@ -271,14 +282,14 @@ const {
     if (zone !== "play") return false;
     endArm = null;
     playHit.live = false;
-    void update(id, { end_at: DOING_END });
+    startDoing(id).catch((e) => showSaveError(e, "Start Doing failed"));
     return true;
   },
   onPendingEndClick: async (id) => {
     const ao = activities.value.find((a) => a.id === id);
     if (ao && isDoingEnd(ao.end_at)) {
       if (endArm?.kind === "pause" && endArm.id === ao.id) {
-        await update(ao.id, { end_at: new Date().toISOString() });
+        await stopDoing(ao.id).catch((e) => showSaveError(e, "Stop Doing failed"));
         endArm = null;
       } else {
         endArm = { kind: "pause", id: ao.id };
@@ -287,7 +298,7 @@ const {
     }
     if (ao) {
       if (endArm?.kind === "play" && endArm.id === ao.id) {
-        await update(ao.id, { end_at: DOING_END });
+        await startDoing(ao.id).catch((e) => showSaveError(e, "Start Doing failed"));
         endArm = null;
         playHit.live = false;
       } else {
@@ -411,14 +422,14 @@ async function persistYSettle(settled: YSettleState) {
       await shiftPlanInstance(instanceId, deltaMin * 60_000);
       await refresh();
     } catch (err) {
-      console.error("Plan shift failed", err);
+      showSaveError(err, "Plan shift failed");
     }
     return;
   }
   try {
     await persistSpan(settled.id, settled.commitStartAbs, settled.commitEndAbs);
   } catch (err) {
-    console.error("Direct manip save failed", err);
+    showSaveError(err, "Direct manip save failed");
   }
 }
 
@@ -1983,7 +1994,7 @@ onMounted(async () => {
   el.addEventListener("pointerleave", onPointerLeave);
   window.addEventListener("keydown", onKeydown, true);
 
-  await Promise.all([refresh(), loadCreateMethod()]);
+  await load(); // Home's read, already in flight
   if (!canvasAlive) return;
 
   jumpToDate(todayLocal(), minutesOfDay());

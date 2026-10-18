@@ -10,6 +10,7 @@ import PomodoroBuilderOverlay from "../components/Editor/PomodoroBuilderOverlay.
 import { useGroupCreateMethod } from "../composables/useGroupCreateMethod";
 import { useGroupSandboxCamera } from "../composables/useGroupSandboxCamera";
 import { useTemplates } from "../composables/useTemplates";
+import { useGroupTemplates } from "../composables/useGroupTemplates";
 import type { CreateMethod } from "../composables/useCreateMethod";
 import { useRightClickExit } from "../composables/useRightClickExit";
 import { useReduceMotion } from "../composables/useReduceMotion";
@@ -25,8 +26,6 @@ import {
 import {
   getGroupById,
   listLiveMembers,
-  updateGroupName,
-  softDeleteGroup,
   countLiveMembers,
   insertMember,
 } from "../lib/db/groups";
@@ -45,12 +44,13 @@ const GUTTER_PX = 5;
 
 const route = useRoute();
 const router = useRouter();
-const { createMethod, load: loadCreateMethod, setCreateMethod } =
+const { createMethod, setCreateMethod } =
   useGroupCreateMethod();
-const { rightClickExit, load: loadRightClickExit } = useRightClickExit();
+const { rightClickExit } = useRightClickExit();
 const { dayPickActive, exitDayPick, jumpToAbs, animateJumpToAbs } =
   useGroupSandboxCamera();
 const { templates, load: loadTemplates } = useTemplates();
+const { rename: renameGroup, remove: removeGroup } = useGroupTemplates();
 const canvasRef = ref<{ abortIncompleteCreate: () => boolean } | null>(null);
 const importOpen = ref(false);
 const builderOpen = ref(route.query.pomodoro === "1");
@@ -127,7 +127,7 @@ async function flushName() {
   if (!group.value || pruned) return;
   const next = nameDraft.value.trim() || "untitled";
   if (next === group.value.name) return;
-  group.value = await updateGroupName(group.value.id, next);
+  group.value = await renameGroup(group.value.id, next);
   nameDraft.value = group.value.name;
 }
 
@@ -143,7 +143,7 @@ async function pruneIfEmpty(): Promise<boolean> {
   const n = await countLiveMembers(group.value.id);
   if (n > 0) return false;
   pruned = true;
-  await softDeleteGroup(group.value.id);
+  await removeGroup(group.value.id);
   return true;
 }
 
@@ -208,7 +208,8 @@ function onContextMenu(e: MouseEvent) {
 }
 
 function onPick(method: CreateMethod) {
-  void setCreateMethod(method);
+  // A failed save reverts the toggle, which is what the user sees.
+  setCreateMethod(method).catch((e) => console.error("Create method save failed", e));
 }
 
 function closeBuilder() {
@@ -322,8 +323,6 @@ const timelinePaneStyle = computed(() => {
 onMounted(() => {
   window.addEventListener("resize", onWindowResize);
   registerCalBack(peelDayPick);
-  void loadRightClickExit();
-  void loadCreateMethod();
   void loadTemplates();
   void loadGroup().catch((e) => {
     loadError.value = e instanceof Error ? e.message : String(e);

@@ -1,4 +1,3 @@
-import { ref } from "vue";
 import {
   createGroup,
   listLiveGroups,
@@ -6,36 +5,17 @@ import {
   updateGroupName,
 } from "../lib/db/groups";
 import type { GroupTemplate } from "../lib/models/types";
+import { listStore } from "./listStore";
 
-let loadPromise: Promise<void> | null = null;
-
-const groups = ref<GroupTemplate[]>([]);
-const loading = ref(false);
-const error = ref<string | null>(null);
+const {
+  rows: groups,
+  loading,
+  error,
+  refresh,
+  load,
+} = listStore(listLiveGroups, "groups");
 
 export function useGroupTemplates() {
-  async function refresh() {
-    loading.value = true;
-    error.value = null;
-    try {
-      groups.value = await listLiveGroups();
-    } catch (e) {
-      error.value = e instanceof Error ? e.message : String(e);
-      console.error("Failed to load groups", e);
-    } finally {
-      loading.value = false;
-    }
-  }
-
-  function load() {
-    if (!loadPromise) {
-      loadPromise = refresh().finally(() => {
-        loadPromise = null;
-      });
-    }
-    return loadPromise;
-  }
-
   async function create(): Promise<GroupTemplate> {
     const row = await createGroup();
     groups.value = [...groups.value, row]; // new rows sort last

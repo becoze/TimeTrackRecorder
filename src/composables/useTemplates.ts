@@ -1,4 +1,3 @@
-import { ref } from "vue";
 import {
   createTemplate,
   listLiveTemplates,
@@ -6,36 +5,18 @@ import {
   updateTemplate,
 } from "../lib/db/templates";
 import type { Template } from "../lib/models/types";
+import { listStore } from "./listStore";
+import { withoutTags } from "../lib/categories/usage";
 
-let loadPromise: Promise<void> | null = null;
-
-const templates = ref<Template[]>([]);
-const loading = ref(false);
-const error = ref<string | null>(null);
+const {
+  rows: templates,
+  loading,
+  error,
+  refresh,
+  load,
+} = listStore(listLiveTemplates, "templates");
 
 export function useTemplates() {
-  async function refresh() {
-    loading.value = true;
-    error.value = null;
-    try {
-      templates.value = await listLiveTemplates();
-    } catch (e) {
-      error.value = e instanceof Error ? e.message : String(e);
-      console.error("Failed to load templates", e);
-    } finally {
-      loading.value = false;
-    }
-  }
-
-  function load() {
-    if (!loadPromise) {
-      loadPromise = refresh().finally(() => {
-        loadPromise = null;
-      });
-    }
-    return loadPromise;
-  }
-
   async function create(): Promise<Template> {
     const row = await createTemplate();
     templates.value = [...templates.value, row]; // new rows sort last
@@ -61,6 +42,11 @@ export function useTemplates() {
     templates.value = templates.value.filter((t) => t.id !== id);
   }
 
+  /** A category delete stripped `ids` in the DB (stamped `stamp`); mirror it without a reload. */
+  function dropTags(ids: number[], stamp: string) {
+    templates.value = withoutTags(templates.value, ids, stamp);
+  }
+
   return {
     templates,
     loading,
@@ -70,5 +56,6 @@ export function useTemplates() {
     create,
     update,
     remove,
+    dropTags,
   };
 }

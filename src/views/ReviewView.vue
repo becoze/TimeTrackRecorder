@@ -28,7 +28,6 @@ const { focusedDate, animateJumpToDate } = useTimelineViewport();
 const { effectiveReduce } = useReduceMotion();
 
 onMounted(() => {
-  void refresh();
   void loadCategories();
 });
 

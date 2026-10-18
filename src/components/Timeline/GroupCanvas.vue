@@ -84,7 +84,7 @@ const emit = defineEmits<{
   empty: [];
 }>();
 
-const { createMethod, precisionBusy, load: loadCreateMethod } =
+const { createMethod, precisionBusy } =
   useGroupCreateMethod();
 
 const scrollEl = ref<HTMLElement | null>(null);
@@ -1178,7 +1178,6 @@ onMounted(async () => {
   el.addEventListener("pointercancel", onPointerCancel);
   el.addEventListener("pointerleave", onPointerLeave);
   window.addEventListener("keydown", onKeydown, true);
-  await loadCreateMethod();
   rafId = requestAnimationFrame(loop);
   registerCreateAbort(abortIncompleteCreate);
   requestAnimationFrame(() => {

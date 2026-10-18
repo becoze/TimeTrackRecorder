@@ -5,9 +5,7 @@ import {
   createActivity,
   hardDeleteActivity,
   listActivities,
-  listActivitiesByCategory,
   listAllActivities,
-  listCategoryActivityJoins,
   softDeleteActivity,
   updateActivity,
 } from "../../src/lib/db/activities";
@@ -47,13 +45,6 @@ describe("activities", () => {
     expect(u.category_ids).toEqual([home.id, work.id]); // pick order, de-duplicated
     expect((await listActivities()).map((r) => r.category_ids)).toEqual([[home.id, work.id], []]);
     expect((await listAllActivities()).find((r) => r.id === a.id)?.category_ids).toEqual([home.id, work.id]);
-    expect((await listActivitiesByCategory(work.id)).map((r) => [r.id, r.category_ids])).toEqual([[a.id, [home.id, work.id]]]);
-    const joins = await listCategoryActivityJoins(); // unordered: used for counts
-    expect(joins).toHaveLength(2);
-    expect(joins).toEqual(expect.arrayContaining([
-      { category_id: home.id, activity_id: a.id },
-      { category_id: work.id, activity_id: a.id },
-    ]));
     // The old first-tag column is never written (dropped in T35).
     expect(await getDb().select("SELECT category_id FROM activity_objects ORDER BY id")).toEqual([{ category_id: null }, { category_id: null }]);
     expect((await updateActivity(a.id, { topic: "Keep tags" })).category_ids).toEqual([home.id, work.id]);
@@ -80,7 +71,7 @@ describe("activities", () => {
     await hardDeleteActivity(b.id);
     expect(await listActivities()).toEqual([]);
     expect((await listAllActivities()).map((r) => [r.id, r.deleted_at != null])).toEqual([[a.id, true]]);
-    expect(await listCategoryActivityJoins()).toEqual([]);
+    expect(await getDb().select("SELECT * FROM activity_object_categories")).toEqual([]);
   });
 
   test("list order is start_at then id", async () => {

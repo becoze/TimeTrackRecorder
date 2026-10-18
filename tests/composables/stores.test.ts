@@ -1,0 +1,143 @@
+// Stores (V3.3 T37): one pattern, settings through useSetting, errors thrown, no reload-after-write.
+// Store state lives at module level, so each test re-syncs the stores with its fresh DB.
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { freshDb } from "../support/db";
+import { callsOf } from "../support/ipcLog";
+import { failNextBatchAt } from "../support/tauriCore";
+import { getDb } from "../../src/lib/db/client";
+import { getSetting, setSetting } from "../../src/lib/db/settings";
+import { listActivities } from "../../src/lib/db/activities";
+import { listLiveTemplates } from "../../src/lib/db/templates";
+import { DOING_END } from "../../src/lib/timeline/doing";
+import { prefersReducedMotion } from "../../src/lib/timeline/spring";
+import { useActivities } from "../../src/composables/useActivities";
+import { useCategories } from "../../src/composables/useCategories";
+import { useTemplates } from "../../src/composables/useTemplates";
+import { useCreateMethod } from "../../src/composables/useCreateMethod";
+import { useGroupCreateMethod } from "../../src/composables/useGroupCreateMethod";
+import { useReduceMotion } from "../../src/composables/useReduceMotion";
+import { useRightClickExit } from "../../src/composables/useRightClickExit";
+
+const S = "2026-01-01T00:00:00.000Z";
+const E = "2026-01-01T01:00:00.000Z";
+
+beforeEach(async () => {
+  await freshDb();
+  await Promise.all([useActivities().refresh(), useCategories().refresh(), useTemplates().refresh()]);
+  await useActivities().select(null);
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+/** Settings writes fail from here on (the table is gone). */
+async function breakSettings() {
+  await getDb().execute("DROP TABLE app_settings");
+}
+
+describe("settings (CQ-1.5, CQ-3.5)", () => {
+  test("defaults before a value is stored; load reads what is stored", async () => {
+    await setSetting("create_method", "precision");
+    await setSetting("right_click_exit", "off");
+    await Promise.all([
+      useCreateMethod().load(),
+      useGroupCreateMethod().load(),
+      useRightClickExit().load(),
+      useReduceMotion().load(),
+    ]);
+    expect(useCreateMethod().createMethod.value).toBe("precision");
+    expect(useGroupCreateMethod().createMethod.value).toBe("draw"); // its own key
+    expect(useRightClickExit().rightClickExit.value).toBe(false);
+    expect(useReduceMotion().reduceMotion.value).toBe(false);
+  });
+
+  test("a save stores the value; the two create methods keep their own Precision flag", async () => {
+    const home = useCreateMethod();
+    home.precisionBusy.value = true;
+    useGroupCreateMethod().precisionBusy.value = true;
+    await home.setCreateMethod("precision");
+    expect(await getSetting("create_method")).toBe("precision");
+    expect(home.precisionBusy.value).toBe(false);
+    expect(useGroupCreateMethod().precisionBusy.value).toBe(true);
+    useGroupCreateMethod().precisionBusy.value = false;
+  });
+
+  test("a failed save reverts the value and throws; springs follow the reverted value", async () => {
+    const reduce = useReduceMotion();
+    await reduce.setReduceMotion(false);
+    expect(prefersReducedMotion()).toBe(false);
+    await breakSettings();
+    await expect(reduce.setReduceMotion(true)).rejects.toThrow("app_settings");
+    expect(reduce.reduceMotion.value).toBe(false);
+    expect(prefersReducedMotion()).toBe(false);
+    const exit = useRightClickExit();
+    const before = exit.rightClickExit.value;
+    await expect(exit.setRightClickExit(!before)).rejects.toThrow();
+    expect(exit.rightClickExit.value).toBe(before);
+  });
+
+  test("a failed load throws (boot shows it)", async () => {
+    await breakSettings();
+    await expect(useRightClickExit().load()).rejects.toThrow("app_settings");
+  });
+});
+
+describe("activities store (CQ-2.1, CQ-2.4, CQ-5.5)", () => {
+  test("load reads once per session; refresh re-reads", async () => {
+    // beforeEach refreshed, so the store counts as loaded.
+    expect(await callsOf(() => Promise.all([useActivities().load(), useActivities().load()]))).toEqual([]);
+    expect(await callsOf(() => useActivities().refresh())).toEqual(["select"]);
+  });
+
+  test("start and stop Doing", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(E));
+    const store = useActivities();
+    const a = await store.create({ start_at: S, end_at: S });
+    expect((await store.startDoing(a.id)).end_at).toBe(DOING_END);
+    expect((await store.stopDoing(a.id)).end_at).toBe(E);
+    expect(store.activities.value.find((r) => r.id === a.id)?.end_at).toBe(E);
+  });
+
+  test("a failed write throws and leaves the store as it was", async () => {
+    const store = useActivities();
+    const { create: createTag } = useCategories();
+    const tag = await createTag({ name: "Work" });
+    const a = await store.create({ start_at: S, end_at: E, topic: "Old" });
+    failNextBatchAt(1);
+    await expect(store.update(a.id, { topic: "New", category_ids: [tag.id] })).rejects.toThrow("injected failure");
+    expect(store.activities.value.find((r) => r.id === a.id)).toMatchObject({ topic: "Old", category_ids: [] });
+  });
+
+  test("showSaveError keeps the message for the editor's error line", () => {
+    const store = useActivities();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    store.showSaveError(new Error("disk full"), "Direct manip save failed");
+    expect(store.saveError.value).toBe("disk full");
+    store.saveError.value = null;
+  });
+});
+
+describe("category delete patches the other stores (CQ-5.2d)", () => {
+  test("rows match a fresh DB read, stamps included, with no reload", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(S));
+    const cats = useCategories();
+    const work = await cats.create({ name: "Work" });
+    const dev = await cats.create({ name: "Dev", parent_id: work.id });
+    const keep = await cats.create({ name: "Keep" });
+    const acts = useActivities();
+    const tagged = await acts.create({ start_at: S, end_at: E, topic: "Tagged" });
+    await acts.update(tagged.id, { category_ids: [keep.id, dev.id] });
+    await acts.create({ start_at: S, end_at: E, topic: "Untouched" });
+    const tpls = useTemplates();
+    const tpl = await tpls.create();
+    await tpls.update(tpl.id, { category_ids: [work.id] });
+    vi.setSystemTime(new Date(E));
+    const calls = await callsOf(() => cats.remove(work.id));
+    expect(calls).toEqual(["select", "db_batch"]); // the tree read and the delete; no reloads
+    expect(acts.activities.value).toEqual(await listActivities());
+    expect(tpls.templates.value).toEqual(await listLiveTemplates());
+    expect(acts.activities.value.find((r) => r.id === tagged.id)).toMatchObject({ category_ids: [keep.id], updated_at: E });
+  });
+});

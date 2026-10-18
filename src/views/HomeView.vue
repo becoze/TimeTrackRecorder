@@ -23,12 +23,14 @@ const GUTTER_PX = 5;
 
 const route = useRoute();
 const router = useRouter();
-const { selectedId, dismiss, select, activities, refresh } = useActivities();
+const { selectedId, dismiss, select, activities, load } = useActivities();
+// Home owns the activities load; the canvas and Review read the same rows.
+void load();
 const { armCanvasFollow } = useTimelineViewport();
 const hasEditor = computed(() => selectedId.value != null);
 
 const { effectiveReduce } = useReduceMotion();
-const { rightClickExit, load: loadRightClickExit } = useRightClickExit();
+const { rightClickExit } = useRightClickExit();
 const infoTransitionName = computed(() =>
   effectiveReduce.value ? undefined : "info-pane",
 );
@@ -91,7 +93,7 @@ async function openAoFromQuery() {
   const raw = route.query.ao;
   const id = typeof raw === "string" ? Number(raw) : NaN;
   if (!Number.isFinite(id)) return;
-  await refresh();
+  await load();
   const ao = activities.value.find((a) => a.id === id);
   if (!ao) return;
   const parts = utcIsoToLocalParts(ao.start_at);
@@ -102,7 +104,6 @@ async function openAoFromQuery() {
 
 onMounted(() => {
   window.addEventListener("resize", onWindowResize);
-  void loadRightClickExit();
   void openAoFromQuery();
 });
 

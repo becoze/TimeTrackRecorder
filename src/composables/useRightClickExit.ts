@@ -1,61 +1,22 @@
-import { ref, type Ref } from "vue";
-import { getSetting, setSetting } from "../lib/db/settings";
+import { useSetting } from "./useSetting";
 
 /** Desktop Settings: right-click back / exit on Home. Default on. */
 export const RIGHT_CLICK_EXIT_KEY = "right_click_exit";
 
-export interface RightClickExitStore {
-  /** Persisted toggle (default on). */
-  rightClickExit: Ref<boolean>;
-  loaded: Ref<boolean>;
-  load: () => Promise<void>;
-  setRightClickExit: (on: boolean) => Promise<void>;
-}
-
-let singleton: RightClickExitStore | null = null;
-
-function parseOnDefault(raw: string | null | undefined): boolean {
+function parseOnDefault(raw: string | null): boolean {
   if (raw == null || raw === "") return true;
   if (raw === "off" || raw === "false" || raw === "0") return false;
   return true;
 }
 
-function createStore(): RightClickExitStore {
-  const rightClickExit = ref(true);
-  const loaded = ref(false);
-
-  async function load() {
-    try {
-      const raw = await getSetting(RIGHT_CLICK_EXIT_KEY);
-      rightClickExit.value = parseOnDefault(raw);
-    } catch (e) {
-      console.error("Failed to load right_click_exit", e);
-      rightClickExit.value = true;
-    } finally {
-      loaded.value = true;
-    }
-  }
-
-  async function setRightClickExit(on: boolean) {
-    rightClickExit.value = on;
-    try {
-      await setSetting(RIGHT_CLICK_EXIT_KEY, on ? "on" : "off");
-    } catch (e) {
-      console.error("Failed to save right_click_exit", e);
-    }
-  }
-
+export function useRightClickExit() {
+  const setting = useSetting(RIGHT_CLICK_EXIT_KEY, parseOnDefault, (on) =>
+    on ? "on" : "off",
+  );
   return {
-    rightClickExit,
-    loaded,
-    load,
-    setRightClickExit,
+    rightClickExit: setting.value,
+    load: setting.load,
+    /** Saves; on failure the toggle reverts and the error is thrown. */
+    setRightClickExit: setting.set,
   };
-}
-
-export function useRightClickExit(): RightClickExitStore {
-  if (!singleton) {
-    singleton = createStore();
-  }
-  return singleton;
 }

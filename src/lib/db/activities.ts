@@ -32,35 +32,6 @@ export const ACTIVITY_COLS = `id, uuid, topic, colour, start_at, end_at,
 
 export type ActivityRow = TaggedRow<ActivityObject>;
 
-/** Live activities joined to each tag. One activity may appear on several tags. */
-export async function listCategoryActivityJoins(): Promise<
-  { category_id: number; activity_id: number }[]
-> {
-  const db = getDb();
-  return db.select<{ category_id: number; activity_id: number }[]>(
-    `SELECT j.category_id AS category_id, a.id AS activity_id
-     FROM activity_object_categories j
-     INNER JOIN activity_objects a ON a.id = j.activity_id
-     WHERE a.deleted_at IS NULL`,
-  );
-}
-
-/** Live AOs that have this tag (join). */
-export async function listActivitiesByCategory(
-  categoryId: number,
-): Promise<ActivityObject[]> {
-  const db = getDb();
-  const rows = await db.select<ActivityRow[]>(
-    `SELECT ${ACTIVITY_COLS}
-     FROM activity_objects
-     INNER JOIN activity_object_categories j ON j.activity_id = activity_objects.id
-     WHERE activity_objects.deleted_at IS NULL AND j.category_id = $1
-     ORDER BY activity_objects.start_at ASC, activity_objects.id ASC`,
-    [categoryId],
-  );
-  return withTags(rows);
-}
-
 /** All non-deleted AOs, oldest first. */
 export async function listActivities(): Promise<ActivityObject[]> {
   const db = getDb();
