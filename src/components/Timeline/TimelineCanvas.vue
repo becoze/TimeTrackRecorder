@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import NowCluster from "./NowCluster.vue";
 import { useActivities } from "../../composables/useActivities";
@@ -56,12 +56,10 @@ import {
   aoLocalStartDate,
   encodeChronologicalSpan,
   fromAbsoluteMinutes,
-  labelSegmentIndex,
-  utcIsoToLocalParts,
-  type AoDaySegment,
 } from "../../lib/timeline/aoInterval";
-import { DOING_END, doingMenu, isDoingEnd, resolveEndAt, type DoingMenuItem } from "../../lib/timeline/doing";
+import { DOING_END, doingMenu, isDoingEnd, type DoingMenuItem } from "../../lib/timeline/doing";
 import {
+  chargingIds,
   hasDoingCharge,
   paintDoingCharge,
   paintDoingChrome,
@@ -99,26 +97,13 @@ import {
 import { registerCreateAbort } from "../../lib/desktop/homeBack";
 import type { ActivityObject } from "../../lib/models/types";
 import { TOTAL_DAYS } from "../../composables/useTimelineViewport";
-
-/** Paint/hit/lane segment of one AO on one calendar day (manip-aware). */
-interface LiveSegment extends AoDaySegment {
-  /** Span continues from the previous day — no start disc. */
-  openTop: boolean;
-  /** Span continues into the next day — no end disc. */
-  openBottom: boolean;
-  /** Only the longer segment of an overnight AO carries the topic label. */
-  labelled: boolean;
-  isDot: boolean;
-}
-
-/** An AO together with its segment on the day being painted / hit-tested. */
-interface DayEntry {
-  ao: ActivityObject;
-  seg: LiveSegment;
-  /** Live span in absolute minutes (chronological). */
-  startAbs: number;
-  endAbs: number;
-}
+import {
+  buildDayIndex,
+  dayEntriesFrom,
+  storedSpanAbs as storedSpanFrom,
+  type AbsSpan,
+  type DayEntry,
+} from "../../lib/timeline/dayIndex";
 
 type HomeHit = HitResult | { id: number; zone: "menu" };
 
@@ -159,6 +144,11 @@ const { createMethod, precisionBusy } =
   useCreateMethod();
 
 const route = useRoute();
+/**
+ * A canvas created under `?ao=` is the one Home is about to replace (clearing the query
+ * remounts Home), so it never takes the follow; decided now, not after an await (QA-N2).
+ */
+const createdForDeepLink = route.query.ao != null;
 const scrollEl = ref<HTMLElement | null>(null);
 let canvasAlive = true;
 const canvasEl = ref<HTMLCanvasElement | null>(null);
@@ -686,17 +676,21 @@ function clockLabel(abs: number): string {
 }
 
 /** Stored span in absolute minutes (UTC → local vs origin). */
-function storedSpanAbs(ao: ActivityObject): {
-  startAbs: number;
-  endAbs: number;
-} {
-  const org = originDate.value;
-  const start = utcIsoToLocalParts(ao.start_at);
-  const end = utcIsoToLocalParts(resolveEndAt(ao.end_at));
-  return {
-    startAbs: absoluteMinutes(org, start.date, start.minutes),
-    endAbs: absoluteMinutes(org, end.date, end.minutes),
-  };
+function storedSpanAbs(ao: ActivityObject): AbsSpan {
+  return storedSpanFrom(ao, originDate.value);
+}
+
+/**
+ * Activities that may paint a Doing charge this frame, in store order: every Doing, today's
+ * lines (only they can contain now) and any charge still draining. Not the whole history (T40).
+ */
+function chargeCandidates(): ActivityObject[] {
+  const index = activityIndex.value;
+  const ids = new Set<number>(index.doing.map((a) => a.id));
+  for (const en of index.byDate.get(todayLocal()) ?? []) ids.add(en.ao.id);
+  for (const id of chargingIds()) if (index.byId.has(id)) ids.add(id);
+  const pos = (id: number) => index.order.get(id) ?? 0;
+  return [...ids].sort((a, b) => pos(a) - pos(b)).flatMap((id) => index.byId.get(id) ?? []);
 }
 
 function lineContainsNow(ao: ActivityObject): boolean {
@@ -778,69 +772,29 @@ function liveSpanAbs(ao: ActivityObject): {
   };
 }
 
-/** Split an absolute span into per-day segments (A′ ⇒ at most two). */
-function segmentsForSpan(startAbs: number, endAbs: number): LiveSegment[] {
-  const org = originDate.value;
-  if (endAbs - startAbs < JUNCTION_EPS) {
-    const at = fromAbsoluteMinutes(org, startAbs);
-    return [
-      {
-        date: at.date,
-        startMinutes: at.minutes,
-        endMinutes: at.minutes,
-        role: "full",
-        openTop: false,
-        openBottom: false,
-        labelled: true,
-        isDot: true,
-      },
-    ];
-  }
+/** Activities by the days they touch, rebuilt when the rows or the origin change (T40). */
+const activityIndex = computed(() => buildDayIndex(activities.value, originDate.value));
 
-  const segs: LiveSegment[] = [];
-  const firstDay = Math.floor(startAbs / MINUTES_PER_DAY);
-  const lastDay = Math.ceil(endAbs / MINUTES_PER_DAY) - 1;
-  for (let i = firstDay; i <= lastDay; i++) {
-    const dayStart = i * MINUTES_PER_DAY;
-    const s = Math.max(startAbs, dayStart) - dayStart;
-    const e = Math.min(endAbs, dayStart + MINUTES_PER_DAY) - dayStart;
-    if (e - s < JUNCTION_EPS) continue;
-    const openTop = startAbs < dayStart - JUNCTION_EPS;
-    const openBottom = endAbs > dayStart + MINUTES_PER_DAY + JUNCTION_EPS;
-    let role: LiveSegment["role"] = "full";
-    if (openTop && openBottom) role = "mid-stub";
-    else if (openTop) role = "end-stub";
-    else if (openBottom) role = "start-stub";
-    segs.push({
-      date: addDays(org, i),
-      startMinutes: s,
-      endMinutes: e,
-      role,
-      openTop,
-      openBottom,
-      labelled: false,
-      isDot: false,
-    });
-  }
-  const labelIdx = labelSegmentIndex(segs);
-  for (let i = 0; i < segs.length; i++) {
-    segs[i].labelled = i === labelIdx;
-  }
-  return segs;
+/** Activities whose span is not their stored one this frame: dragged, settling, Doing. */
+function liveSpans(): { ao: ActivityObject; span: AbsSpan }[] {
+  const index = activityIndex.value;
+  const seen = new Set<number>();
+  const live: { ao: ActivityObject; span: AbsSpan }[] = [];
+  const add = (ao: ActivityObject | undefined) => {
+    if (!ao || seen.has(ao.id)) return;
+    seen.add(ao.id);
+    live.push({ ao, span: liveSpanAbs(ao) });
+  };
+  if (manip.value) add(index.byId.get(manip.value.id));
+  const settle = motion.getYSettle();
+  if (settle) add(index.byId.get(settle.id));
+  for (const ao of index.doing) add(ao);
+  return live;
 }
 
-/** AOs that touch `viewDate`, with their segment on that day. */
+/** AOs that touch `viewDate`, with their segment on that day (visible days only, T40). */
 function dayEntries(viewDate: string): DayEntry[] {
-  const entries: DayEntry[] = [];
-  for (const ao of activities.value) {
-    const span = liveSpanAbs(ao);
-    const seg = segmentsForSpan(span.startAbs, span.endAbs).find(
-      (s) => s.date === viewDate,
-    );
-    if (!seg) continue;
-    entries.push({ ao, seg, startAbs: span.startAbs, endAbs: span.endAbs });
-  }
-  return entries;
+  return dayEntriesFrom(activityIndex.value, originDate.value, viewDate, liveSpans());
 }
 
 /**
@@ -1434,7 +1388,6 @@ function paint() {
     }
   }
 
-  const keepIds = new Set<number>();
   const metrics = doingMetrics();
   const nowMs = performance.now();
   const nowAbsCharge = absoluteMinutes(
@@ -1442,8 +1395,7 @@ function paint() {
     todayLocal(),
     minutesOfDay(),
   );
-  for (const ao of activities.value) {
-    keepIds.add(ao.id);
+  for (const ao of chargeCandidates()) {
     const sending = isDoingEnd(ao.end_at);
     const planted = !sending && lineContainsNow(ao);
     if (!sending && !planted && !hasDoingCharge(ao.id)) continue;
@@ -1468,7 +1420,7 @@ function paint() {
       sending: sending || planted,
     });
   }
-  pruneDoingCharge(keepIds);
+  pruneDoingCharge(activityIndex.value.byId); // charges of deleted activities go
 
   // Live chrome (draw ghost / manip indicator / precision) is painted in
   // absolute minutes so a gesture may cross midnight (T14).
@@ -1672,7 +1624,7 @@ function paint() {
 function loop() {
   if (
     axisLoadInActive ||
-    activities.value.some(
+    chargeCandidates().some(
       (a) => isDoingEnd(a.end_at) || hasDoingCharge(a.id) || lineContainsNow(a),
     )
   ) {
@@ -1944,7 +1896,7 @@ onMounted(async () => {
   jumpToDate(todayLocal(), minutesOfDay());
   // `?ao=` is about to be cleared, which rebuilds Home. Leave the follow spring
   // for the canvas that stays up.
-  const stayForFollow = route.query.ao == null;
+  const stayForFollow = !createdForDeepLink;
   requestAnimationFrame(() => {
     if (!canvasAlive) return;
     applyPendingScroll();

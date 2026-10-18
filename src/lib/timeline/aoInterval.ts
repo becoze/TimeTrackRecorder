@@ -134,26 +134,36 @@ export function aoDaySegments(
     endAbs = t;
   }
 
-  const segs: AoDaySegment[] = [];
+  return splitAbsSpan(origin, startAbs, endAbs, DOT_EPS).map(
+    ({ openTop: _top, openBottom: _bottom, ...seg }) => seg,
+  );
+}
+
+/**
+ * A span in absolute minutes from `origin`'s midnight, split at local midnights. Pieces
+ * shorter than `eps` are dropped; `openTop` / `openBottom` say the span continues past the day.
+ */
+export function splitAbsSpan(
+  origin: string,
+  startAbs: number,
+  endAbs: number,
+  eps: number,
+): (AoDaySegment & { openTop: boolean; openBottom: boolean })[] {
+  const segs: (AoDaySegment & { openTop: boolean; openBottom: boolean })[] = [];
   const firstDay = Math.floor(startAbs / MINUTES_PER_DAY);
   const lastDay = Math.ceil(endAbs / MINUTES_PER_DAY) - 1;
   for (let i = firstDay; i <= lastDay; i++) {
     const dayStart = i * MINUTES_PER_DAY;
     const s = Math.max(startAbs, dayStart) - dayStart;
     const e = Math.min(endAbs, dayStart + MINUTES_PER_DAY) - dayStart;
-    if (e - s < DOT_EPS) continue;
-    const openTop = startAbs < dayStart - DOT_EPS;
-    const openBottom = endAbs > dayStart + MINUTES_PER_DAY + DOT_EPS;
+    if (e - s < eps) continue;
+    const openTop = startAbs < dayStart - eps;
+    const openBottom = endAbs > dayStart + MINUTES_PER_DAY + eps;
     let role: AoDaySegment["role"] = "full";
     if (openTop && openBottom) role = "mid-stub";
     else if (openTop) role = "end-stub";
     else if (openBottom) role = "start-stub";
-    segs.push({
-      date: addDays(origin, i),
-      startMinutes: s,
-      endMinutes: e,
-      role,
-    });
+    segs.push({ date: addDays(origin, i), startMinutes: s, endMinutes: e, role, openTop, openBottom });
   }
   return segs;
 }

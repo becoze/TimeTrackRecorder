@@ -1,5 +1,5 @@
 export { paintDoingChrome, paintMenuButton } from "./chrome";
-export { hasDoingCharge, paintDoingCharge, pruneDoingCharge } from "./charge";
+export { chargingIds, hasDoingCharge, paintDoingCharge, pruneDoingCharge } from "./charge";
 export type {
   DoingChargeSpec,
   DoingChromeSpec,
