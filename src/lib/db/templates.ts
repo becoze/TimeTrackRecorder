@@ -134,9 +134,26 @@ export function templateWriteStatements(
   ];
 }
 
-/** Append a new template with its tags, in one transaction. */
-export async function insertTemplate(input: UpsertTemplateInput): Promise<void> {
-  await runBatch(templateWriteStatements(input, false, await nextSortOrder()));
+/** Append a new template with these fields and tags (one transaction); returns its row. */
+export async function createTemplateFrom(fields: {
+  colour: string;
+  topic: string;
+  note: string | null;
+  category_ids: number[];
+}): Promise<Template> {
+  const uuid = crypto.randomUUID();
+  await runBatch(
+    templateWriteStatements(
+      { ...fields, uuid, updated_at: new Date().toISOString(), deleted_at: null },
+      false,
+      await nextSortOrder(),
+    ),
+  );
+  const rows = await getDb().select<TemplateRow[]>(
+    `SELECT ${SELECT_COLS} FROM templates WHERE uuid = $1`,
+    [uuid],
+  );
+  return withTags(rows)[0];
 }
 
 export async function createTemplate(): Promise<Template> {
@@ -187,13 +204,13 @@ export async function updateTemplate(
 }
 
 export async function softDeleteTemplate(id: number): Promise<void> {
-  const db = getDb();
-  const now = new Date().toISOString();
-  await db.execute(
-    `UPDATE templates SET deleted_at = $1, updated_at = $1
+  await runBatch([
+    {
+      sql: `UPDATE templates SET deleted_at = $1, updated_at = $1
      WHERE id = $2 AND deleted_at IS NULL`,
-    [now, id],
-  );
+      args: [new Date().toISOString(), id],
+    },
+  ]);
 }
 
 /** Replace import: delete all templates and their tags. */

@@ -10,8 +10,13 @@ export function trackedMinutes(members: GroupTemplateMember[]): number {
   return sum;
 }
 
-/** Implicit span end: last live member `offset + duration` (5-min exact as stored). */
-export function latestMinutes(members: GroupTemplateMember[]): number {
+/**
+ * Implicit span end: last live member `offset + duration` (5-min exact as stored).
+ * The one home of "group end" (summary, append point, import stamp, Review span).
+ */
+export function latestMinutes(
+  members: { offset_min: number; duration_min: number }[],
+): number {
   let max = 0;
   for (const m of members) {
     max = Math.max(max, m.offset_min + m.duration_min);

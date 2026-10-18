@@ -75,7 +75,8 @@ describe("set-based writes", () => {
     const c = await createCategory({ name: "C" });
     await createCategory({ name: "A1", parent_id: a.id });
     expect.soft(await callsOf(() => moveCategory(c.id, null, a.id))).toEqual(["select", "db_batch"]);
-    expect.soft(await callsOf(() => softDeleteCategoryTree(a.id))).toEqual(["select", "db_batch"]);
+    // T39: the tree and the member tags are read in parallel (which groups get stamped).
+    expect.soft(await callsOf(() => softDeleteCategoryTree(a.id))).toEqual(["select", "select", "db_batch"]);
   });
 
   test("plan shift / delete all (two members)", async () => {

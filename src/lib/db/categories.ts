@@ -181,12 +181,31 @@ export async function moveCategory(
   ]);
 }
 
-/** Tombstones the category and its descendants; returns the stamp written (null if not live). */
-export async function softDeleteCategoryTree(id: number): Promise<string | null> {
-  const live = await listLiveCategories();
+/**
+ * Tombstones the category and its descendants. Returns the stamp written and the live groups
+ * it stamped because a member lost a tag (null if the category was not live).
+ */
+export async function softDeleteCategoryTree(
+  id: number,
+): Promise<{ stamp: string; groupIds: number[] } | null> {
+  const db = getDb();
+  const [live, memberTags] = await Promise.all([
+    listLiveCategories(),
+    db.select<{ group_id: number; category_id: number }[]>(
+      `SELECT DISTINCT m.group_id, c.category_id
+       FROM group_template_member_categories c
+       INNER JOIN group_template_members m ON m.id = c.member_id
+       INNER JOIN group_templates g ON g.id = m.group_id
+       WHERE m.deleted_at IS NULL AND g.deleted_at IS NULL`,
+    ),
+  ]);
   const target = live.find((c) => c.id === id);
   if (!target) return null;
-  const ids = JSON.stringify([id, ...descendantIds(live, id)]);
+  const tree = [id, ...descendantIds(live, id)];
+  const groupIds = [
+    ...new Set(memberTags.filter((t) => tree.includes(t.category_id)).map((t) => t.group_id)),
+  ];
+  const ids = JSON.stringify(tree);
   const now = new Date().toISOString();
   const inTree = `IN (SELECT value FROM json_each($2))`;
   // One transaction for the whole tree; each statement covers every category in it.
@@ -219,12 +238,29 @@ export async function softDeleteCategoryTree(id: number): Promise<string | null>
       sql: `DELETE FROM template_categories WHERE category_id ${inTree}`,
       args: [now, ids],
     },
+    // Members carry no export stamp of their own; their group's stamp decides merges (QA-N4).
+    {
+      sql: `UPDATE group_templates SET updated_at = $1
+       WHERE deleted_at IS NULL AND id IN (
+         SELECT group_id FROM group_template_members WHERE deleted_at IS NULL AND id IN (
+           SELECT member_id FROM group_template_member_categories WHERE category_id ${inTree}
+         )
+       )`,
+      args: [now, ids],
+    },
+    {
+      sql: `UPDATE group_template_members SET updated_at = $1
+       WHERE deleted_at IS NULL AND id IN (
+         SELECT member_id FROM group_template_member_categories WHERE category_id ${inTree}
+       )`,
+      args: [now, ids],
+    },
     {
       sql: `DELETE FROM group_template_member_categories WHERE category_id ${inTree}`,
       args: [now, ids],
     },
   ]);
-  return now;
+  return { stamp: now, groupIds };
 }
 
 /** Replace import: delete all categories and every tag link. */

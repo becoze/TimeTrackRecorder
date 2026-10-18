@@ -1,4 +1,5 @@
 import { GROUP_MAX_ABS_MIN } from "./groupSpan";
+import { latestMinutes } from "./groupSummary";
 import { assignLanes } from "./laneLayout";
 import { isDoingEnd } from "./doing";
 import { SNAP_MINUTES } from "./timeMath";
@@ -44,13 +45,8 @@ export function groupSpanMinutes(
   members: { offset_min: number; duration_min: number }[],
 ): number {
   if (members.length === 0) return 0;
-  let start = Infinity;
-  let end = 0;
-  for (const m of members) {
-    start = Math.min(start, m.offset_min);
-    end = Math.max(end, m.offset_min + m.duration_min);
-  }
-  return Math.max(0, end - start);
+  const start = Math.min(...members.map((m) => m.offset_min));
+  return Math.max(0, latestMinutes(members) - start);
 }
 
 export interface PomodoroDraft {

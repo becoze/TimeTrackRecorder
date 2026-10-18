@@ -28,4 +28,20 @@ export default [
     plugins: { sonarjs },
     rules: sonarRules,
   },
+  // Layer seam (V3.3 T39): UI code goes through stores (composables); only stores and the
+  // platform folders (lib/db, lib/sync, lib/desktop) touch storage or Tauri.
+  {
+    files: ["src/components/**", "src/views/**", "src/app/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            { group: ["**/lib/db/**"], message: "UI reads and writes through a store (src/composables)." },
+            { group: ["@tauri-apps/*"], message: "Platform calls live in lib/db, lib/sync or lib/desktop." },
+          ],
+        },
+      ],
+    },
+  },
 ];

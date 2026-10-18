@@ -11,6 +11,7 @@ import { useGroupCreateMethod } from "../composables/useGroupCreateMethod";
 import { useGroupSandboxCamera } from "../composables/useGroupSandboxCamera";
 import { useTemplates } from "../composables/useTemplates";
 import { useGroupTemplates } from "../composables/useGroupTemplates";
+import { useGroupMembers } from "../composables/useGroupMembers";
 import type { CreateMethod } from "../composables/useCreateMethod";
 import { useRightClickExit } from "../composables/useRightClickExit";
 import { useReduceMotion } from "../composables/useReduceMotion";
@@ -24,12 +25,6 @@ import {
   infoPaneTransitionCssVars,
 } from "../lib/motion/infoPaneTransition";
 import {
-  getGroupById,
-  listLiveMembers,
-  countLiveMembers,
-  insertMember,
-} from "../lib/db/groups";
-import {
   buildPomodoroRows,
   type PomodoroDraft,
 } from "../lib/timeline/planMath";
@@ -37,7 +32,7 @@ import {
   GROUP_IMPORT_DURATION_MIN,
   importStampOffset,
 } from "../lib/timeline/groupImport";
-import type { GroupTemplate, GroupTemplateMember } from "../lib/models/types";
+import type { GroupTemplate } from "../lib/models/types";
 
 const MIN_PANE_PX = 300;
 const GUTTER_PX = 5;
@@ -50,7 +45,19 @@ const { rightClickExit } = useRightClickExit();
 const { dayPickActive, exitDayPick, jumpToAbs, animateJumpToAbs } =
   useGroupSandboxCamera();
 const { templates, load: loadTemplates } = useTemplates();
-const { rename: renameGroup, remove: removeGroup } = useGroupTemplates();
+const {
+  groups,
+  load: loadGroups,
+  rename: renameGroup,
+  remove: removeGroup,
+} = useGroupTemplates();
+const {
+  rows: members,
+  end: appendAt,
+  load: loadMembers,
+  insert: insertMember,
+  addPomodoro,
+} = useGroupMembers();
 const canvasRef = ref<{ abortIncompleteCreate: () => boolean } | null>(null);
 const importOpen = ref(false);
 const builderOpen = ref(route.query.pomodoro === "1");
@@ -63,7 +70,6 @@ const infoTransitionName = computed(() =>
 const infoCssVars = infoPaneTransitionCssVars();
 
 const group = ref<GroupTemplate | null>(null);
-const members = ref<GroupTemplateMember[]>([]);
 const selectedId = ref<number | null>(null);
 const nameDraft = ref("");
 const loadError = ref<string | null>(null);
@@ -91,31 +97,21 @@ function groupIdFromRoute(): number | null {
   return Number.isFinite(id) && id > 0 ? id : null;
 }
 
-async function reloadMembers() {
-  if (!group.value) return;
-  members.value = await listLiveMembers(group.value.id);
-  if (
-    selectedId.value != null &&
-    !members.value.some((m) => m.id === selectedId.value)
-  ) {
-    selectedId.value = null;
-  }
-}
-
 async function loadGroup() {
   const id = groupIdFromRoute();
   if (id == null) {
     await router.replace({ name: "library-groups" });
     return;
   }
-  const row = await getGroupById(id);
-  if (!row || row.deleted_at) {
+  await loadGroups();
+  const row = groups.value.find((g) => g.id === id);
+  if (!row) {
     await router.replace({ name: "library-groups" });
     return;
   }
   group.value = row;
   nameDraft.value = row.name;
-  await reloadMembers();
+  await loadMembers(row.id);
   if (route.query.pomodoro === "1") builderOpen.value = true;
 }
 
@@ -140,8 +136,7 @@ function onNameInput() {
 
 async function pruneIfEmpty(): Promise<boolean> {
   if (!group.value || pruned) return false;
-  const n = await countLiveMembers(group.value.id);
-  if (n > 0) return false;
+  if (members.value.length > 0) return false;
   pruned = true;
   await removeGroup(group.value.id);
   return true;
@@ -238,41 +233,26 @@ async function onPomodoroCreate(draft: PomodoroDraft) {
   builderFail.value = null;
   const rows = buildPomodoroRows(draft, appendAt.value);
   try {
-    let firstId: number | null = null;
-    let firstOffset = 0;
-    for (const row of rows) {
-      const created = await insertMember(group.value.id, {
+    const [first] = await addPomodoro(
+      rows.map((row) => ({
         topic: row.topic,
         colour: row.colour,
         note: null,
         category_ids: [],
         offset_min: row.offset_min,
         duration_min: row.duration_min,
-      });
-      if (firstId == null) {
-        firstId = created.id;
-        firstOffset = created.offset_min;
-      }
-    }
+      })),
+    );
     closeBuilder();
-    await reloadMembers();
-    if (firstId != null) {
-      selectedId.value = firstId;
-      jumpToAbs(firstOffset);
+    if (first) {
+      selectedId.value = first.id;
+      jumpToAbs(first.offset_min);
     }
   } catch (e) {
     builderFail.value = e instanceof Error ? e.message : String(e);
     console.error("Pomodoro create failed", e);
   }
 }
-
-const appendAt = computed(() => {
-  let end = 0;
-  for (const m of members.value) {
-    end = Math.max(end, m.offset_min + m.duration_min);
-  }
-  return end;
-});
 
 async function onImportPick(templateId: number) {
   importOpen.value = false;
@@ -283,7 +263,7 @@ async function onImportPick(templateId: number) {
   stampError.value = null;
   try {
     const offset = importStampOffset(members.value);
-    const row = await insertMember(group.value.id, {
+    const row = await insertMember({
       topic: tpl.topic,
       colour: tpl.colour,
       note: tpl.note,
@@ -291,7 +271,6 @@ async function onImportPick(templateId: number) {
       offset_min: offset,
       duration_min: GROUP_IMPORT_DURATION_MIN,
     });
-    await reloadMembers();
     selectedId.value = row.id;
     jumpToAbs(row.offset_min);
   } catch (e) {
@@ -301,7 +280,6 @@ async function onImportPick(templateId: number) {
 }
 
 async function onMemberDeleted() {
-  await reloadMembers();
   selectedId.value = null;
   if (members.value.length === 0) {
     const gone = await pruneIfEmpty();
@@ -434,7 +412,6 @@ onUnmounted(() => {
               :group-id="group.id"
               :members="members"
               :selected-id="selectedId"
-              :reload="reloadMembers"
               @select="selectedId = $event"
               @empty="selectedId = null"
             />
@@ -460,7 +437,6 @@ onUnmounted(() => {
             :key="selectedMember.id"
             :member="selectedMember"
             class="info-fill"
-            @refresh="reloadMembers"
             @deleted="onMemberDeleted"
             @close="selectedId = null"
           />

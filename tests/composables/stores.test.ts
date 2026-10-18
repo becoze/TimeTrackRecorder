@@ -155,7 +155,7 @@ describe("category delete patches the other stores (CQ-5.2d)", () => {
     await tpls.update(tpl.id, { category_ids: [work.id] });
     vi.setSystemTime(new Date(E));
     const calls = await callsOf(() => cats.remove(work.id));
-    expect(calls).toEqual(["select", "db_batch"]); // the tree read and the delete; no reloads
+    expect(calls).toEqual(["select", "select", "db_batch"]); // tree + member tags (in parallel), the delete; no reloads
     expect(acts.activities.value).toEqual(await listActivities());
     expect(tpls.templates.value).toEqual(await listLiveTemplates());
     expect(acts.activities.value.find((r) => r.id === tagged.id)).toMatchObject({ category_ids: [keep.id], updated_at: E });

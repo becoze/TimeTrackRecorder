@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, watch } from "vue";
 import { useRoute } from "vue-router";
-import { getDbPath } from "../lib/db/client";
+import { useDatabase } from "../composables/useDatabase";
 import { useTimelineViewport } from "../composables/useTimelineViewport";
 import { useGroupSandboxCamera } from "../composables/useGroupSandboxCamera";
 import { useReduceMotion } from "../composables/useReduceMotion";
@@ -11,7 +11,7 @@ import {
 } from "../lib/motion/pageTransition";
 
 const route = useRoute();
-const dbPath = computed(() => getDbPath() ?? "not connected");
+const dbPath = useDatabase().path ?? "not connected";
 /** Home hosts Timeline|Review split; zoom + date nav apply there. */
 const isHome = computed(() => route.name === "home");
 const isSandbox = computed(() => route.name === "library-group-sandbox");

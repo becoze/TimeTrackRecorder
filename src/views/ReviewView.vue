@@ -4,10 +4,8 @@ import { useActivities } from "../composables/useActivities";
 import { useCategories } from "../composables/useCategories";
 import { useReduceMotion } from "../composables/useReduceMotion";
 import { useTimelineViewport } from "../composables/useTimelineViewport";
-import { listAllLiveMembers, listLiveGroups } from "../lib/db/groups";
 import { usePlans } from "../composables/usePlans";
-import { groupSpanMinutes } from "../lib/timeline/planMath";
-import { formatRelStamp } from "../lib/timeline/relAxis";
+import { useGroupTemplates } from "../composables/useGroupTemplates";
 import { utcIsoToLocalParts } from "../lib/timeline/aoInterval";
 import InsertPlanOverlay from "../components/Editor/InsertPlanOverlay.vue";
 import {
@@ -64,12 +62,7 @@ const insertOpen = ref(false);
 const inserting = ref(false);
 
 async function loadGroups() {
-  const [rows, members] = await Promise.all([listLiveGroups(), listAllLiveMembers()]);
-  groups.value = rows.flatMap((g) => {
-    const own = members.filter((m) => m.group_id === g.id);
-    if (own.length === 0) return [];
-    return [{ id: g.id, name: g.name, span: formatRelStamp(groupSpanMinutes(own)) }];
-  });
+  groups.value = await useGroupTemplates().insertable();
 }
 
 async function onInsert(id: number) {

@@ -65,10 +65,7 @@ import {
   railSlotLoadInDurationMs,
 } from "../../lib/motion/railLoadIn";
 import { registerCreateAbort } from "../../lib/desktop/homeBack";
-import {
-  createMember,
-  updateMember,
-} from "../../lib/db/groups";
+import { useGroupMembers } from "../../composables/useGroupMembers";
 import type { GroupTemplateMember } from "../../lib/models/types";
 
 
@@ -76,7 +73,6 @@ const props = defineProps<{
   groupId: number;
   members: GroupTemplateMember[];
   selectedId: number | null;
-  reload: () => Promise<void>;
 }>();
 
 const emit = defineEmits<{
@@ -86,6 +82,7 @@ const emit = defineEmits<{
 
 const { createMethod, precisionBusy } =
   useGroupCreateMethod();
+const { create: createMember, update: updateMember, showSaveError } = useGroupMembers();
 
 const scrollEl = ref<HTMLElement | null>(null);
 const canvasEl = ref<HTMLCanvasElement | null>(null);
@@ -286,11 +283,10 @@ const {
     if (reason !== "create") return;
     const start = clampAbs(Math.max(0, Math.min(startAbs, endAbs)));
     const end = clampAbs(Math.max(startAbs, endAbs));
-    const row = await createMember(props.groupId, {
+    const row = await createMember({
       offset_min: start,
       duration_min: Math.max(0, end - start),
     });
-    await props.reload();
     return { id: row.id };
   },
   onInvalidate: () => invalidate(),
@@ -389,7 +385,6 @@ async function persistSpan(id: number, startAbs: number, endAbs: number) {
     offset_min: start,
     duration_min: Math.max(0, end - start),
   });
-  await props.reload();
 }
 
 async function persistYSettle(settled: YSettleState) {
@@ -406,7 +401,8 @@ async function persistYSettle(settled: YSettleState) {
       settled.commitEndAbs,
     );
   } catch (err) {
-    console.error("Group manip save failed", err);
+    // The store row is unchanged, so the settle falls back to the stored span.
+    showSaveError(err, "Group manip save failed");
   }
 }
 

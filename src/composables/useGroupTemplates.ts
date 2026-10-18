@@ -1,10 +1,13 @@
 import {
   createGroup,
+  listAllLiveMembers,
   listLiveGroups,
   softDeleteGroup,
   updateGroupName,
 } from "../lib/db/groups";
 import type { GroupTemplate } from "../lib/models/types";
+import { groupSpanMinutes } from "../lib/timeline/planMath";
+import { formatRelStamp } from "../lib/timeline/relAxis";
 import { listStore } from "./listStore";
 
 const {
@@ -33,6 +36,22 @@ export function useGroupTemplates() {
     groups.value = groups.value.filter((g) => g.id !== id);
   }
 
+  /** A member write stamped these groups in the DB (`stamp`); mirror it without a reload. */
+  function stampGroups(ids: number[], stamp: string) {
+    const hit = new Set(ids);
+    groups.value = groups.value.map((g) => (hit.has(g.id) ? { ...g, updated_at: stamp } : g));
+  }
+
+  /** Groups that can be inserted on Home (live, with members) and their span label; members read fresh. */
+  async function insertable(): Promise<{ id: number; name: string; span: string }[]> {
+    const [, members] = await Promise.all([load(), listAllLiveMembers()]);
+    return groups.value.flatMap((g) => {
+      const own = members.filter((m) => m.group_id === g.id);
+      if (own.length === 0) return [];
+      return [{ id: g.id, name: g.name, span: formatRelStamp(groupSpanMinutes(own)) }];
+    });
+  }
+
   return {
     groups,
     loading,
@@ -42,5 +61,7 @@ export function useGroupTemplates() {
     create,
     rename,
     remove,
+    stampGroups,
+    insertable,
   };
 }

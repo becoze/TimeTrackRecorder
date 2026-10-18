@@ -1,4 +1,5 @@
 import { getDb } from "./client";
+import { runBatch } from "./batch";
 
 /** Read a single app_settings value (or null if missing). */
 export async function getSetting(key: string): Promise<string | null> {
@@ -12,10 +13,11 @@ export async function getSetting(key: string): Promise<string | null> {
 
 /** Upsert app_settings key/value. */
 export async function setSetting(key: string, value: string): Promise<void> {
-  const db = getDb();
-  await db.execute(
-    `INSERT INTO app_settings (key, value) VALUES ($1, $2)
+  await runBatch([
+    {
+      sql: `INSERT INTO app_settings (key, value) VALUES ($1, $2)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-    [key, value],
-  );
+      args: [key, value],
+    },
+  ]);
 }

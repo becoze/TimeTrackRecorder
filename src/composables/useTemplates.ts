@@ -1,5 +1,6 @@
 import {
   createTemplate,
+  createTemplateFrom,
   listLiveTemplates,
   softDeleteTemplate,
   updateTemplate,
@@ -42,6 +43,13 @@ export function useTemplates() {
     templates.value = templates.value.filter((t) => t.id !== id);
   }
 
+  /** A new template with these fields (e.g. a group member saved to the bank), appended. */
+  async function createFrom(fields: Parameters<typeof createTemplateFrom>[0]): Promise<Template> {
+    const row = await createTemplateFrom(fields);
+    templates.value = [...templates.value, row]; // new rows sort last
+    return row;
+  }
+
   /** A category delete stripped `ids` in the DB (stamped `stamp`); mirror it without a reload. */
   function dropTags(ids: number[], stamp: string) {
     templates.value = withoutTags(templates.value, ids, stamp);
@@ -54,6 +62,7 @@ export function useTemplates() {
     refresh,
     load,
     create,
+    createFrom,
     update,
     remove,
     dropTags,

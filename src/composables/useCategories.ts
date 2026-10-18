@@ -15,6 +15,8 @@ import {
 import type { Category } from "../lib/models/types";
 import { useActivities } from "./useActivities";
 import { useTemplates } from "./useTemplates";
+import { useGroupTemplates } from "./useGroupTemplates";
+import { useGroupMembers } from "./useGroupMembers";
 import { listStore } from "./listStore";
 
 export type { CategoryTreeNode };
@@ -30,6 +32,8 @@ const {
 export function useCategories() {
   const { dropTags: dropActivityTags } = useActivities();
   const { dropTags: dropTemplateTags } = useTemplates();
+  const { stampGroups } = useGroupTemplates();
+  const { dropTags: dropMemberTags } = useGroupMembers();
 
   const tree = computed((): CategoryTreeNode[] =>
     buildCategoryTree(categories.value),
@@ -60,11 +64,13 @@ export function useCategories() {
 
   async function remove(id: number): Promise<void> {
     const gone = [id, ...descendantIds(categories.value, id)];
-    const stamp = await softDeleteCategoryTree(id);
+    const done = await softDeleteCategoryTree(id);
     categories.value = categories.value.filter((c) => !gone.includes(c.id));
-    if (stamp == null) return;
-    dropActivityTags(gone, stamp);
-    dropTemplateTags(gone, stamp);
+    if (done == null) return;
+    dropActivityTags(gone, done.stamp);
+    dropTemplateTags(gone, done.stamp);
+    stampGroups(done.groupIds, done.stamp);
+    dropMemberTags(gone, done.stamp, done.groupIds);
   }
 
   async function move(

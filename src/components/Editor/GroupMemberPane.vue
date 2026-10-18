@@ -7,9 +7,7 @@ import AoNoteEditor from "./AoNoteEditor.vue";
 import { useCategories } from "../../composables/useCategories";
 import { COLOUR_CYCLE } from "../../lib/timeline/colourCycle";
 import { formatRelStamp } from "../../lib/timeline/relAxis";
-import { updateMember, softDeleteMember } from "../../lib/db/groups";
-import { insertTemplate } from "../../lib/db/templates";
-import { useTemplates } from "../../composables/useTemplates";
+import { useGroupMembers } from "../../composables/useGroupMembers";
 import type { GroupTemplateMember } from "../../lib/models/types";
 
 const props = defineProps<{
@@ -17,7 +15,6 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  refresh: [];
   deleted: [id: number];
   close: [];
 }>();
@@ -25,7 +22,13 @@ const emit = defineEmits<{
 const router = useRouter();
 const { load: loadCategories, flat: categoryFlat, tree: categoryTree } =
   useCategories();
-const { refresh: refreshTemplates } = useTemplates();
+const {
+  update: updateMember,
+  remove: removeMember,
+  saveAsTemplate,
+  saveError,
+  showSaveError,
+} = useGroupMembers();
 
 const topic = ref("");
 const note = ref("");
@@ -36,7 +39,6 @@ const tagFieldRef = ref<HTMLElement | null>(null);
 const tagAddRef = ref<HTMLButtonElement | null>(null);
 const tagPopTop = ref(0);
 const pickExpanded = ref<Record<number, boolean>>({});
-const saveError = ref<string | null>(null);
 const confirmDelete = ref(false);
 let topicTimer: ReturnType<typeof setTimeout> | null = null;
 let noteTimer: ReturnType<typeof setTimeout> | null = null;
@@ -110,19 +112,9 @@ async function onSaveToBank() {
   await flushPending();
   try {
     saveError.value = null;
-    await insertTemplate({
-      uuid: crypto.randomUUID(),
-      colour: colour.value,
-      topic: topic.value.trim() || "untitled",
-      note: note.value.trim() ? note.value : null,
-      category_ids: [...categoryIds.value],
-      updated_at: new Date().toISOString(),
-      deleted_at: null,
-    });
-    await refreshTemplates();
+    await saveAsTemplate(props.member.id);
   } catch (e) {
-    saveError.value = e instanceof Error ? e.message : String(e);
-    console.error("Save to bank failed", e);
+    showSaveError(e, "Save to bank failed");
   }
 }
 
@@ -137,10 +129,8 @@ async function persist(patch: {
   try {
     saveError.value = null;
     await updateMember(props.member.id, patch);
-    emit("refresh");
   } catch (e) {
-    saveError.value = e instanceof Error ? e.message : String(e);
-    console.error("Member save failed", e);
+    showSaveError(e, "Member save failed");
   }
 }
 
@@ -278,7 +268,12 @@ onUnmounted(() => {
 async function confirmDeleteAction() {
   confirmDelete.value = false;
   const id = props.member.id;
-  await softDeleteMember(id);
+  try {
+    await removeMember(id);
+  } catch (e) {
+    showSaveError(e, "Member delete failed");
+    return;
+  }
   emit("deleted", id);
 }
 </script>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import { getDbPath } from "../lib/db/client";
+import { useDatabase } from "../composables/useDatabase";
 import {
   useCreateMethod,
   type CreateMethod,
@@ -12,10 +12,11 @@ import { useCategories } from "../composables/useCategories";
 import { useTemplates } from "../composables/useTemplates";
 import { useGroupTemplates } from "../composables/useGroupTemplates";
 import { usePlans } from "../composables/usePlans";
+import { useGroupMembers } from "../composables/useGroupMembers";
 import { exportToFile, importFromFile } from "../lib/sync/fileDialogs";
 import type { ImportMode } from "../lib/sync/types";
 
-const dbPath = getDbPath();
+const dbPath = useDatabase().path;
 const { createMethod, setCreateMethod } = useCreateMethod();
 const { reduceMotion, setReduceMotion } = useReduceMotion();
 const { rightClickExit, setRightClickExit } = useRightClickExit();
@@ -24,6 +25,7 @@ const { refresh: refreshCategories } = useCategories();
 const { refresh: refreshTemplates } = useTemplates();
 const { refresh: refreshGroups } = useGroupTemplates();
 const { refresh: refreshPlans } = usePlans();
+const { refresh: refreshMembers } = useGroupMembers();
 
 const busy = ref(false);
 const status = ref<string | null>(null);
@@ -62,6 +64,7 @@ async function reloadAfterImport() {
     refreshTemplates(),
     refreshGroups(),
     refreshPlans(),
+    refreshMembers(),
   ]);
 }
 

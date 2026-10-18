@@ -88,13 +88,13 @@ export async function updateGroupName(
 }
 
 export async function softDeleteGroup(id: number): Promise<void> {
-  const db = getDb();
-  const now = new Date().toISOString();
-  await db.execute(
-    `UPDATE group_templates SET deleted_at = $1, updated_at = $1
+  await runBatch([
+    {
+      sql: `UPDATE group_templates SET deleted_at = $1, updated_at = $1
      WHERE id = $2 AND deleted_at IS NULL`,
-    [now, id],
-  );
+      args: [new Date().toISOString(), id],
+    },
+  ]);
 }
 
 export async function listLiveMembers(
@@ -206,27 +206,40 @@ function memberInsertStatements(
   ];
 }
 
-/** Append a member to a group (row, tags and group stamp in one transaction). */
+/**
+ * Append members to a group in order (rows, tags and one group stamp in one transaction);
+ * returns the new rows in member order. A pomodoro is one call of this.
+ */
+export async function insertMembers(
+  groupId: number,
+  list: (MemberFields & { category_ids: number[] })[],
+): Promise<GroupTemplateMember[]> {
+  if (list.length === 0) return [];
+  const now = new Date().toISOString();
+  const sort = await nextMemberSortOrder(groupId);
+  const uuids = list.map(() => crypto.randomUUID());
+  await runBatch([
+    ...list.flatMap((fields, i) =>
+      memberInsertStatements(groupId, { ...fields, uuid: uuids[i] }, sort + i, now),
+    ),
+    touchGroupOf(uuids[0], now),
+  ]);
+  const rows = await getDb().select<MemberRow[]>(
+    `SELECT ${MEMBER_COLS} FROM group_template_members
+     WHERE uuid IN (SELECT value FROM json_each($1))
+     ORDER BY COALESCE(sort_order, id) ASC, id ASC`,
+    [JSON.stringify(uuids)],
+  );
+  return withTags(rows);
+}
+
+/** Append one member to a group (row, tags and group stamp in one transaction). */
 export async function insertMember(
   groupId: number,
   fields: MemberFields & { category_ids: number[] },
 ): Promise<GroupTemplateMember> {
-  const now = new Date().toISOString();
-  const uuid = crypto.randomUUID();
-  await runBatch([
-    ...memberInsertStatements(
-      groupId,
-      { ...fields, uuid },
-      await nextMemberSortOrder(groupId),
-      now,
-    ),
-    touchGroupOf(uuid, now),
-  ]);
-  const rows = await getDb().select<MemberRow[]>(
-    `SELECT ${MEMBER_COLS} FROM group_template_members WHERE uuid = $1`,
-    [uuid],
-  );
-  return withTags(rows)[0];
+  const [row] = await insertMembers(groupId, [fields]);
+  return row;
 }
 
 /** A blank member ("untitled", next colour in the group) over `span`. */
@@ -349,8 +362,8 @@ export async function updateMember(
   return withTags([row])[0];
 }
 
-/** Tombstone a live member and stamp its group, in one transaction. */
-export async function softDeleteMember(id: number): Promise<void> {
+/** Tombstone a live member and stamp its group, in one transaction; returns the stamp. */
+export async function softDeleteMember(id: number): Promise<string> {
   const now = new Date().toISOString();
   await runBatch([
     touchGroupOf(id, now), // first, while the member is still live
@@ -360,6 +373,7 @@ export async function softDeleteMember(id: number): Promise<void> {
       args: [now, id],
     },
   ]);
+  return now;
 }
 
 export async function countLiveMembers(groupId: number): Promise<number> {
