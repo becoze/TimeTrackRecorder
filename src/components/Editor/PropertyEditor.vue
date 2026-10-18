@@ -17,7 +17,7 @@ import {
   utcIsoToLocalParts,
 } from "../../lib/timeline/aoInterval";
 import { parseTimeToMinutes, snapMinutes } from "../../lib/timeline/timeMath";
-import { DOING_END, isDoingEnd } from "../../lib/timeline/doing";
+import { DOING_END, hasStarted, isDoingEnd } from "../../lib/timeline/doing";
 import type { ActivityObject } from "../../lib/models/types";
 import AoNoteEditor from "./AoNoteEditor.vue";
 import CategoryTag from "../Library/CategoryTag.vue";
@@ -99,6 +99,10 @@ let syncing = false;
 const isOpen = computed(() => selected.value != null);
 const isDoing = computed(
   () => selected.value != null && isDoingEnd(selected.value.end_at),
+);
+/** Doing can't start on a future activity (it can always be stopped). */
+const doingLocked = computed(
+  () => !isDoing.value && selected.value != null && !hasStarted(selected.value.start_at),
 );
 const isEvent = computed(() => {
   const ao = selected.value;
@@ -875,7 +879,7 @@ onUnmounted(() => {
             <button
               type="button"
               class="kind-switch"
-              :disabled="plan != null"
+              :disabled="plan != null || doingLocked"
               :class="{ on: isDoing }"
               @click="onDoingSwitch"
             >

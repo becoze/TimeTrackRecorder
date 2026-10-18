@@ -25,7 +25,7 @@ export type GestureHost = {
   createMethod: Ref<CreateMethod>;
   precisionBusy: Ref<boolean>;
   getScrollEl: () => HTMLElement | null;
-  hitTest: (contentX: number, contentY: number) => HitResult | { id: number; zone: "play" } | null;
+  hitTest: (contentX: number, contentY: number) => HitResult | { id: number; zone: "menu" } | null;
   getSpan: (
     id: number,
   ) => {
@@ -53,7 +53,7 @@ export type GestureHost = {
   rejectCreateAt?: (contentY: number) => boolean;
   onCreated: (id: number, fromSpineX: number) => void;
   onCommitManip: (manip: ManipState) => Promise<void>;
-  /** Return true if Home handled (Doing play). */
+  /** Return true if Home handled (the selected activity's mini menu button). */
   onSpecialHit?: (id: number, zone: string) => boolean;
   /** Click-without-drag on end/dot. Return true if Home handled. */
   onPendingEndClick?: (id: number, zone: KitHitZone) => Promise<boolean>;
@@ -83,7 +83,7 @@ export function useCanvasGestures(host: GestureHost) {
   const pointerOrigin = ref<PointerOrigin | null>(null);
   const preview = ref<DrawPreview | null>(null);
   const manip = ref<ManipState | null>(null);
-  const hoverHit = ref<HitResult | { id: number; zone: "play" } | null>(null);
+  const hoverHit = ref<HitResult | { id: number; zone: "menu" } | null>(null);
   const precision = ref<PrecisionState>({
     phase: "idle",
     startAbs: null,
@@ -335,8 +335,8 @@ export function useCanvasGestures(host: GestureHost) {
     if (hit != null) {
       if (precision.value.phase !== "idle") abortPrecision();
       host.onSelect(hit.id);
-      if (hit.zone === "play") {
-        host.onSpecialHit?.(hit.id, "play");
+      if (hit.zone === "menu") {
+        host.onSpecialHit?.(hit.id, "menu");
         host.onInvalidate();
         return;
       }
@@ -577,6 +577,15 @@ export function useCanvasGestures(host: GestureHost) {
     host.onInvalidate();
   }
 
+  /** Esc on a canvas: abort a Precision placement in progress (window keydown, capture). */
+  function onKeydown(e: KeyboardEvent) {
+    if (e.key !== "Escape") return;
+    if (precision.value.phase === "idle") return;
+    e.preventDefault();
+    e.stopPropagation();
+    abortPrecision();
+  }
+
   return {
     pointerOrigin,
     preview,
@@ -593,5 +602,6 @@ export function useCanvasGestures(host: GestureHost) {
     onPointerCancel,
     onPointerLeave,
     stopEdgeScroll,
+    onKeydown,
   };
 }

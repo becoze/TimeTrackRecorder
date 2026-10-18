@@ -260,6 +260,7 @@ const {
   onPointerUp,
   onPointerCancel,
   onPointerLeave,
+  onKeydown,
   stopEdgeScroll,
 } = useCanvasGestures({
   clock: {
@@ -1109,14 +1110,6 @@ function onWheel(e: WheelEvent) {
   if (dayPickActive.value || prefersReducedMotion()) return;
   e.preventDefault();
   scrollCoast.wheel(wheelDeltaPixels(e, scrollEl.value?.clientHeight ?? 800));
-}
-
-function onKeydown(e: KeyboardEvent) {
-  if (e.key !== "Escape") return;
-  if (precision.value.phase === "idle") return;
-  e.preventDefault();
-  e.stopPropagation();
-  abortPrecision();
 }
 
 watch(

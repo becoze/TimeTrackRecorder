@@ -17,7 +17,6 @@ export type DoingChromeSpec = {
   y1: number;
   paintStart: boolean;
   paintEnd: boolean;
-  pauseArmed: boolean;
   selected: boolean;
   selectedAccent: string;
   alphaMul: number;

@@ -22,6 +22,27 @@ export function assertAoStartAt(start_at: string, field: string): void {
   throw new Error(`Invalid bundle: ${field} must be a UTC instant`);
 }
 
+/** Doing paints its end at now, so only an activity that has started can be Doing. */
+export function hasStarted(start_at: string, now: Date = new Date()): boolean {
+  return Date.parse(start_at) <= now.getTime();
+}
+
+/** A button in the canvas mini menu next to the selected activity's end. */
+export type DoingMenuItem = "play" | "pause";
+
+/**
+ * The selected activity's mini menu: pause for a Doing (always stoppable), play for one
+ * that has started and isn't in a plan, otherwise nothing.
+ */
+export function doingMenu(
+  ao: { start_at: string; end_at: string },
+  opts: { inPlan: boolean; now?: Date },
+): DoingMenuItem[] {
+  if (isDoingEnd(ao.end_at)) return ["pause"];
+  if (opts.inPlan || !hasStarted(ao.start_at, opts.now)) return [];
+  return ["play"];
+}
+
 /** Concrete end instant for paint / duration. `"open"` → now. */
 export function resolveEndAt(end_at: string, now: Date = new Date()): string {
   return isDoingEnd(end_at) ? now.toISOString() : end_at;

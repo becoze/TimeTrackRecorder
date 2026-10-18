@@ -15,7 +15,6 @@ export function paintDoingChrome(spec: DoingChromeSpec): void {
     y1,
     paintStart,
     paintEnd,
-    pauseArmed,
     selected,
     selectedAccent,
     alphaMul,
@@ -54,7 +53,7 @@ export function paintDoingChrome(spec: DoingChromeSpec): void {
     const cr = diamondCr(m);
     ctx.globalAlpha = alphaMul;
     roundedPolygon(ctx, diamondVerts(cx, y1, hole), cr * (hole / r));
-    ctx.fillStyle = pauseArmed ? colour : canvasPaper();
+    ctx.fillStyle = canvasPaper();
     ctx.fill();
     roundedPolygon(ctx, diamondVerts(cx, y1, r), cr);
     ctx.strokeStyle = colour;
@@ -79,32 +78,35 @@ export function paintDoingChrome(spec: DoingChromeSpec): void {
   }
 }
 
-export function paintDoingPause(
+/**
+ * One mini-menu button left of the selected activity's end, in the activity colour:
+ * play (start Doing) is a rounded triangle, pause (stop Doing) two rounded bars in the same box.
+ */
+export function paintMenuButton(
   ctx: CanvasRenderingContext2D,
-  cx: number,
-  yEnd: number,
-) {
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(cx - 4.5, yEnd - 5, 3, 10);
-  ctx.fillRect(cx + 1.5, yEnd - 5, 3, 10);
-}
-
-/** Play control left of an endpoint (arm Doing on a set end). */
-export function paintPlayControl(
-  ctx: CanvasRenderingContext2D,
+  item: "play" | "pause",
   cx: number,
   yEnd: number,
   colour: string,
   metrics: DoingMetrics,
 ): PlayHit {
   const px = cx - metrics.dotR - 14;
-  const pts = [
-    { x: px - 5, y: yEnd - 7 },
-    { x: px + 7, y: yEnd },
-    { x: px - 5, y: yEnd + 7 },
-  ];
+  const shapes =
+    item === "play"
+      ? [{ pts: [{ x: px - 5, y: yEnd - 7 }, { x: px + 7, y: yEnd }, { x: px - 5, y: yEnd + 7 }], r: 7 }]
+      : [px - 5, px + 3].map((left) => ({
+          pts: [
+            { x: left, y: yEnd - 7 },
+            { x: left + 4, y: yEnd - 7 },
+            { x: left + 4, y: yEnd + 7 },
+            { x: left, y: yEnd + 7 },
+          ],
+          r: 2,
+        }));
   ctx.fillStyle = colour;
-  roundedPolygon(ctx, pts, 7 * metrics.roundFrac);
-  ctx.fill();
+  for (const shape of shapes) {
+    roundedPolygon(ctx, shape.pts, shape.r * metrics.roundFrac);
+    ctx.fill();
+  }
   return { x: px, y: yEnd, r: 12 };
 }

@@ -10,7 +10,7 @@ import {
 } from "../lib/db/activities";
 import type { ActivityObject } from "../lib/models/types";
 import { withoutTags } from "../lib/categories/usage";
-import { DOING_END } from "../lib/timeline/doing";
+import { DOING_END, hasStarted } from "../lib/timeline/doing";
 import { errorText, listStore } from "./listStore";
 
 function isDiscardable(ao: ActivityObject): boolean {
@@ -106,14 +106,20 @@ async function update(
   return row;
 }
 
-/** Doing: the activity runs until stopped (open end). */
-function startDoing(id: number): Promise<ActivityObject> {
+/** Doing: the activity runs until stopped (open end). A future activity can't be Doing. */
+async function startDoing(id: number): Promise<ActivityObject> {
+  const ao = activities.value.find((a) => a.id === id);
+  if (ao && !hasStarted(ao.start_at)) {
+    throw new Error("A future activity can't be Doing");
+  }
   return update(id, { end_at: DOING_END });
 }
 
-/** Stop Doing: the activity ends now. */
+/** Stop Doing: the activity ends now; one that hasn't started yet becomes a Dot at its start. */
 function stopDoing(id: number): Promise<ActivityObject> {
-  return update(id, { end_at: new Date().toISOString() });
+  const ao = activities.value.find((a) => a.id === id);
+  const end = ao && !hasStarted(ao.start_at) ? ao.start_at : new Date().toISOString();
+  return update(id, { end_at: end });
 }
 
 /** A category delete stripped `ids` in the DB (stamped `stamp`); mirror it without a reload. */

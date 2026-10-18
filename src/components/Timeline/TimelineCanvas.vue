@@ -60,13 +60,12 @@ import {
   utcIsoToLocalParts,
   type AoDaySegment,
 } from "../../lib/timeline/aoInterval";
-import { DOING_END, isDoingEnd, resolveEndAt } from "../../lib/timeline/doing";
+import { DOING_END, doingMenu, isDoingEnd, resolveEndAt, type DoingMenuItem } from "../../lib/timeline/doing";
 import {
   hasDoingCharge,
   paintDoingCharge,
   paintDoingChrome,
-  paintDoingPause,
-  paintPlayControl,
+  paintMenuButton,
   pruneDoingCharge,
   type DoingMetrics,
 } from "../../lib/timeline/doingPaint";
@@ -121,7 +120,7 @@ interface DayEntry {
   endAbs: number;
 }
 
-type HomeHit = HitResult | { id: number; zone: "play" };
+type HomeHit = HitResult | { id: number; zone: "menu" };
 
 const {
   originDate,
@@ -192,9 +191,14 @@ let axisLoadInUntilMs = 0;
 /** Frozen `date|hour` → stagger index for the whole load-in (no remapping). */
 let axisLoadInRoster: Map<string, number> | null = null;
 let resizeObserver: ResizeObserver | null = null;
-type EndArm = { kind: "play" | "pause"; id: number };
-let endArm: EndArm | null = null;
-const playHit = { x: 0, y: 0, r: 12, id: 0, live: false };
+/** The selected activity's mini menu button, as painted this frame (no separate armed state). */
+const menuHit: { x: number; y: number; r: number; id: number; item: DoingMenuItem | null } = {
+  x: 0,
+  y: 0,
+  r: 12,
+  id: 0,
+  item: null,
+};
 /** uuid → preferred column (survives reload; not forced by start-time queue). */
 const lanePrefsByUuid = new Map<string, number>();
 const lanePrefsById = new Map<number, number>();
@@ -213,6 +217,7 @@ const {
   onPointerUp,
   onPointerCancel,
   onPointerLeave,
+  onKeydown,
   stopEdgeScroll,
 } = useCanvasGestures({
   clock: {
@@ -251,8 +256,6 @@ const {
     void select(id);
   },
   onEmptyDown: () => {
-    endArm = null;
-    playHit.live = false;
     void dismiss();
   },
   onCreated: (id, fromSpineX) => {
@@ -269,34 +272,13 @@ const {
     motion.clearYSettle();
   },
   onSpecialHit: (id, zone) => {
-    if (zone !== "play") return false;
-    endArm = null;
-    playHit.live = false;
-    startDoing(id).catch((e) => showSaveError(e, "Start Doing failed"));
+    if (zone !== "menu" || menuHit.item == null || id !== selectedId.value) return false;
+    if (menuHit.item === "play") {
+      startDoing(id).catch((e) => showSaveError(e, "Start Doing failed"));
+    } else {
+      stopDoing(id).catch((e) => showSaveError(e, "Stop Doing failed"));
+    }
     return true;
-  },
-  onPendingEndClick: async (id) => {
-    const ao = activities.value.find((a) => a.id === id);
-    if (ao && isDoingEnd(ao.end_at)) {
-      if (endArm?.kind === "pause" && endArm.id === ao.id) {
-        await stopDoing(ao.id).catch((e) => showSaveError(e, "Stop Doing failed"));
-        endArm = null;
-      } else {
-        endArm = { kind: "pause", id: ao.id };
-      }
-      return true;
-    }
-    if (ao) {
-      if (endArm?.kind === "play" && endArm.id === ao.id) {
-        await startDoing(ao.id).catch((e) => showSaveError(e, "Start Doing failed"));
-        endArm = null;
-        playHit.live = false;
-      } else {
-        endArm = { kind: "play", id: ao.id };
-      }
-      return true;
-    }
-    return false;
   },
   blockEndDrag: (id) => {
     if (linkOf(id) != null) return true;
@@ -602,11 +584,11 @@ function formatAxisDayMonth(iso: string): string {
 
 function hitTestTarget(contentX: number, contentY: number): HomeHit | null {
   if (contentX < AXIS_WIDTH) return null;
-  if (playHit.live && endArm?.kind === "play") {
-    const dx = contentX - playHit.x;
-    const dy = contentY - playHit.y;
-    if (dx * dx + dy * dy <= playHit.r * playHit.r) {
-      return { id: playHit.id, zone: "play" };
+  if (menuHit.item != null) {
+    const dx = contentX - menuHit.x;
+    const dy = contentY - menuHit.y;
+    if (dx * dx + dy * dy <= menuHit.r * menuHit.r) {
+      return { id: menuHit.id, zone: "menu" };
     }
   }
   if (!scrollEl.value) return null;
@@ -958,12 +940,11 @@ function paintBlock(
     openStart?: boolean;
     openEnd?: boolean;
     doing?: boolean;
-    pauseArmed?: boolean;
     labelMaxW: number;
     c: ReturnType<typeof colors>;
   },
 ) {
-  const { doing, pauseArmed, fill, c } = opts;
+  const { doing, fill, c } = opts;
   paintAoBlock(ctx, {
     x: opts.x,
     y0: opts.y0,
@@ -992,7 +973,6 @@ function paintBlock(
               y1,
               paintStart,
               paintEnd,
-              pauseArmed: !!pauseArmed,
               selected: opts.selected,
               selectedAccent: c.select,
               alphaMul,
@@ -1027,13 +1007,12 @@ function paint() {
   const totalDays = Math.ceil(contentHeight.value / dayH);
   /** Viewport Y for absolute minutes (crosses day boundaries seamlessly). */
   const yView = (abs: number) => (abs / MINUTES_PER_DAY) * dayH - top;
-  playHit.live = false;
+  menuHit.item = null;
   const doingFrame = new Map<
     number,
     {
       wrapStart: boolean;
       wrapEnd: boolean;
-      pauseArmed: boolean;
     }
   >();
   /** Start-day packed spine from this frame. Charge must not aim the spring elsewhere. */
@@ -1306,7 +1285,6 @@ function paint() {
           openStart: seg.openTop,
           openEnd: seg.openBottom,
           doing: isDoingEnd(ao.end_at),
-          pauseArmed: endArm?.kind === "pause" && endArm.id === ao.id,
           labelMaxW,
           c,
         });
@@ -1364,7 +1342,6 @@ function paint() {
                 y1: yElapsedEnd,
                 paintStart,
                 paintEnd,
-                pauseArmed: false,
                 selected: selectedId.value === ao.id,
                 selectedAccent: c.select,
                 alphaMul: 1,
@@ -1373,7 +1350,6 @@ function paint() {
               const prev = doingFrame.get(ao.id) ?? {
                 wrapStart: false,
                 wrapEnd: false,
-                pauseArmed: false,
               };
               if (paintStart) prev.wrapStart = true;
               if (paintEnd) prev.wrapEnd = true;
@@ -1386,32 +1362,31 @@ function paint() {
           const prev = doingFrame.get(ao.id) ?? {
             wrapStart: false,
             wrapEnd: false,
-            pauseArmed: false,
           };
           if (!omit.omitStart && !seg.openTop) prev.wrapStart = true;
           if (!omit.omitEnd && !seg.openBottom) prev.wrapEnd = true;
-          prev.pauseArmed = endArm?.kind === "pause" && endArm.id === ao.id;
           doingFrame.set(ao.id, prev);
         }
 
-        if (
-          endArm?.kind === "play" &&
-          endArm.id === ao.id &&
-          !omit.omitEnd &&
-          !seg.openBottom
-        ) {
-          const hit = paintPlayControl(
+        // Mini menu: shown with the selection, left of the end (play / pause per doingMenu).
+        const [menuItem] =
+          selectedId.value === ao.id && !omit.omitEnd && !seg.openBottom
+            ? doingMenu(ao, { inPlan: linkOf(ao.id) != null })
+            : [];
+        if (menuItem) {
+          const hit = paintMenuButton(
             ctx,
+            menuItem,
             spine,
             isDot ? drawY0 : drawY1,
             ao.colour || c.accent,
             doingMetrics(),
           );
-          playHit.x = hit.x;
-          playHit.y = hit.y + top;
-          playHit.r = hit.r;
-          playHit.id = ao.id;
-          playHit.live = true;
+          menuHit.x = hit.x;
+          menuHit.y = hit.y + top;
+          menuHit.r = hit.r;
+          menuHit.id = ao.id;
+          menuHit.item = menuItem;
         }
 
         if (showHandles) {
@@ -1492,9 +1467,6 @@ function paint() {
       metrics,
       sending: sending || planted,
     });
-    if (sending && frame?.wrapEnd && frame.pauseArmed) {
-      paintDoingPause(ctx, spine, yView(span.endAbs));
-    }
   }
   pruneDoingCharge(keepIds);
 
@@ -1700,7 +1672,6 @@ function paint() {
 function loop() {
   if (
     axisLoadInActive ||
-    endArm != null ||
     activities.value.some(
       (a) => isDoingEnd(a.end_at) || hasDoingCharge(a.id) || lineContainsNow(a),
     )
@@ -1904,22 +1875,6 @@ async function commitManip(m: ManipState) {
     );
   }
   manip.value = null;
-}
-
-function onKeydown(e: KeyboardEvent) {
-  if (e.key !== "Escape") return;
-  if (endArm) {
-    e.preventDefault();
-    e.stopPropagation();
-    endArm = null;
-    playHit.live = false;
-    invalidate();
-    return;
-  }
-  if (precision.value.phase === "idle") return;
-  e.preventDefault();
-  e.stopPropagation();
-  abortPrecision();
 }
 
 watch(scrollRequestId, () => {

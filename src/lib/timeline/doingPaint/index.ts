@@ -1,4 +1,4 @@
-export { paintDoingChrome, paintDoingPause, paintPlayControl } from "./chrome";
+export { paintDoingChrome, paintMenuButton } from "./chrome";
 export { hasDoingCharge, paintDoingCharge, pruneDoingCharge } from "./charge";
 export type {
   DoingChargeSpec,

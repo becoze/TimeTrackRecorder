@@ -99,6 +99,26 @@ describe("activities store (CQ-2.1, CQ-2.4, CQ-5.5)", () => {
     expect(store.activities.value.find((r) => r.id === a.id)?.end_at).toBe(E);
   });
 
+  test("QA-N15: a future activity can't start Doing; at exactly now it can", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(S));
+    const store = useActivities();
+    const future = await store.create({ start_at: E, end_at: E });
+    const before = await callsOf(() => expect(store.startDoing(future.id)).rejects.toThrow("future activity"));
+    expect(before).toEqual([]); // refused before any write
+    expect(store.activities.value.find((r) => r.id === future.id)?.end_at).toBe(E);
+    const atNow = await store.create({ start_at: S, end_at: E });
+    expect((await store.startDoing(atNow.id)).end_at).toBe(DOING_END);
+  });
+
+  test("QA-N15: stopping a Doing that hasn't started makes a Dot at its start", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(S));
+    const store = useActivities();
+    const saved = await store.create({ start_at: E, end_at: DOING_END }); // as saved before the fix
+    expect(await store.stopDoing(saved.id)).toMatchObject({ start_at: E, end_at: E });
+  });
+
   test("a failed write throws and leaves the store as it was", async () => {
     const store = useActivities();
     const { create: createTag } = useCategories();
