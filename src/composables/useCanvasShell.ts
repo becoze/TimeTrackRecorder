@@ -1,0 +1,671 @@
+// One canvas shell for Home and the group sandbox (V3.3 T41). Owns everything the two canvases
+// used to clone: colours, axis load-in, lane prefs, release settle, cursor, rAF loop, scroll and
+// wheel, hit test, commit and the paint order. A canvas differs only by its options: its lane
+// bands, grid style, clock, stores and the paint hooks for its own chrome.
+import { onUnmounted, watch, type Ref } from "vue";
+import { useCanvasGestures, type GestureHost } from "./useCanvasGestures";
+import { useCanvasMotion, type YSettleState } from "./useCanvasMotion";
+import type { CreateMethod } from "./useCreateMethod";
+import { buildLoadInRoster, createAxisLoadIn } from "../lib/timeline/canvasKit/axisLoadIn";
+import type { BandSource, CanvasEntry, LaneBand } from "../lib/timeline/canvasKit/bands";
+import { readCanvasColours, type CanvasColours } from "../lib/timeline/canvasKit/colours";
+import { hitTestSpans } from "../lib/timeline/canvasKit/hitTest";
+import { loadLanePrefs, saveLanePrefs } from "../lib/timeline/canvasKit/lanePrefs";
+import { applyOverlapLaneSwap, resolveLaneSnap } from "../lib/timeline/canvasKit/laneSnap";
+import { AXIS_WIDTH } from "../lib/timeline/canvasKit/metrics";
+import {
+  paintAxisBorder,
+  paintBandBodies,
+  paintDrawGhost,
+  paintGrid,
+  paintManipIndicator,
+  paintPrecision,
+  paintPrecisionCue,
+  type BodyHooks,
+  type GridStyle,
+  type PaintFrame,
+} from "../lib/timeline/canvasKit/paintPasses";
+import { applySoftJoinSnap, softJoinContextFromManip } from "../lib/timeline/canvasKit/resolveManipCommit";
+import type { Clock, HitResult, HitSpan, ManipState } from "../lib/timeline/canvasKit/types";
+import { createScrollCoast, wheelDeltaPixels } from "../lib/timeline/inertialCoast";
+import { assignLanes, type TimedSpan } from "../lib/timeline/laneLayout";
+import { prefersReducedMotion } from "../lib/timeline/spring";
+import { dayHeightPx, hourHeightPx, hourLabelStep, showHalfHourTicks } from "../lib/timeline/timeMath";
+import { registerCreateAbort } from "../lib/desktop/homeBack";
+
+/** The camera a canvas scrolls and zooms with (Home: date axis; Group: relative days). */
+export interface CanvasCamera {
+  zoomPercent: Readonly<Ref<number>>;
+  viewportHeight: Readonly<Ref<number>>;
+  contentHeight: Readonly<Ref<number>>;
+  scrollRequestId: Readonly<Ref<number>>;
+  dayPickActive: Readonly<Ref<boolean>>;
+  axisChromeVisible: Readonly<Ref<boolean>>;
+  setViewportHeight: (h: number) => void;
+  setScrollTop: (top: number) => void;
+  syncFocusedFromScroll: () => void;
+  nudgeZoom: (deltaSteps: number, anchorYInViewport?: number) => void;
+  takePendingScroll: () => number | null;
+}
+
+/** A row's stored span, for the start of a gesture. */
+export interface StoredSpan {
+  startAbs: number;
+  endAbs: number;
+  uuid: string;
+  /** Home Doing: the open end survives a move. */
+  keepDoing: boolean;
+}
+
+/** Paint points a canvas may add to, on top of the body hooks. */
+export interface ShellHooks<R> extends BodyHooks<R> {
+  beginFrame?: (frame: PaintFrame) => void;
+  afterBand?: (frame: PaintFrame, band: LaneBand<R>) => void;
+  afterBodies?: (frame: PaintFrame) => void;
+}
+
+export type MenuHit = { id: number; zone: "menu" };
+
+export interface CanvasShellOptions<R> {
+  scrollEl: Ref<HTMLElement | null>;
+  canvasEl: Ref<HTMLCanvasElement | null>;
+  camera: CanvasCamera;
+  clock: Clock;
+  /** Content Y for absolute minutes at the frame's day height. */
+  contentYAtAbs: (abs: number, dayH: number) => number;
+  bands: BandSource<R>;
+  grid: GridStyle;
+  /** Time stamp for absolute minutes (labels, indicators). */
+  stamp: (abs: number) => string;
+  /** localStorage key of the lane preferences (by uuid). */
+  lanesKey: string;
+  createMethod: Ref<CreateMethod>;
+  precisionBusy: Ref<boolean>;
+  selectedId: () => number | null;
+  storedSpan: (id: number) => StoredSpan | null;
+  persistCreate: (startAbs: number, endAbs: number) => Promise<{ id: number }>;
+  /** Save a settled move / resize (the shell skips spans that did not change). */
+  persistSettle: (settled: YSettleState) => Promise<void>;
+  /**
+   * Commit rule ahead of the soft-join snap (Home plans): a span to settle to, "skip" for no
+   * settle, or null for the default soft join.
+   */
+  commitSnap?: (m: ManipState) => { startAbs: number; endAbs: number } | "skip" | null;
+  onSelect: (id: number) => void;
+  onEmptyDown: () => void;
+  onCreated: (id: number, fromSpineX: number) => void;
+  /** Hit tested before the activities (Home's mini menu button). */
+  hitFirst?: (contentX: number, contentY: number) => MenuHit | null;
+  onSpecialHit?: GestureHost["onSpecialHit"];
+  blockEndDrag?: GestureHost["blockEndDrag"];
+  blockStartDrag?: GestureHost["blockStartDrag"];
+  rejectCreateAt?: GestureHost["rejectCreateAt"];
+  /** Keep painting every frame (Home: a Doing charge is live). */
+  keepDrawing?: () => boolean;
+  hooks?: ShellHooks<R>;
+}
+
+export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
+  const { scrollEl, canvasEl, camera } = opts;
+  const hooks: ShellHooks<R> = opts.hooks ?? {};
+  const loadIn = createAxisLoadIn();
+  let lanePrefs = new Map<string, number>();
+  let colours: CanvasColours | null = null;
+  let rafId = 0;
+  let needsDraw = true;
+  let alive = true;
+  let resizeObserver: ResizeObserver | null = null;
+
+  function invalidate() {
+    needsDraw = true;
+  }
+
+  // ── Lanes ──────────────────────────────────────────────────────────────────
+
+  /** uuid → preferred column (survives reload; not forced by start-time order). */
+  function reloadLanePrefs() {
+    lanePrefs = loadLanePrefs(opts.lanesKey);
+  }
+
+  /** Lane inputs for one band: live segment minutes + preferred columns. */
+  function laneInputs(entries: CanvasEntry<R>[]): TimedSpan[] {
+    const m = manip.value;
+    return entries.map((en) => ({
+      id: en.id,
+      startMinutes: en.seg.startMinutes,
+      endMinutes: en.seg.endMinutes,
+      preferredLane: m?.id === en.id ? m.previewLane : lanePrefs.get(en.uuid),
+      fixedLane: en.seg.openTop ? packedLane(en.id, en.startAbs) : undefined,
+    }));
+  }
+
+  function lanesOf(entries: CanvasEntry<R>[]): Map<number, number> {
+    return new Map(assignLanes(laneInputs(entries)).map((l) => [Number(l.id), l.lane]));
+  }
+
+  /** Packed column on the band that owns `startAbs` (a continuation keeps its start day's). */
+  function packedLane(id: number, startAbs: number): number {
+    return lanesOf(opts.bands.bandAtAbs(startAbs).entries).get(id) ?? 0;
+  }
+
+  /**
+   * Dragging an activity into column `newLane` swaps preferences with any overlapping
+   * activity that sits in / prefers that column.
+   */
+  function swapLanePrefs(draggedId: number, newLane: number, previousLane: number, entries: CanvasEntry<R>[]) {
+    const snapshot = assignLanes(
+      laneInputs(entries).map((input) => (input.id === draggedId ? { ...input, preferredLane: previousLane } : input)),
+    );
+    const uuidOf = new Map(entries.map((en) => [en.id, en.uuid]));
+    applyOverlapLaneSwap({
+      draggedId,
+      newLane,
+      previousLane,
+      spans: entries.map((en) => ({ id: en.id, start: en.seg.startMinutes, end: en.seg.endMinutes })),
+      prefOf: (id) => {
+        const uuid = uuidOf.get(id);
+        return uuid == null ? undefined : lanePrefs.get(uuid);
+      },
+      packedLaneOf: new Map(snapshot.map((l) => [Number(l.id), l.lane])),
+      setPref: (id, lane) => {
+        const uuid = uuidOf.get(id);
+        if (uuid == null) return;
+        lanePrefs.set(uuid, Math.max(0, Math.floor(lane)));
+        saveLanePrefs(opts.lanesKey, lanePrefs);
+      },
+    });
+  }
+
+  // ── Hit test, gestures, settle ──────────────────────────────────────────────
+
+  function showHandles(id: number): boolean {
+    return hoverHit.value?.id === id || opts.selectedId() === id || manip.value?.id === id;
+  }
+
+  function hitSpan(band: LaneBand<R>, en: CanvasEntry<R>, lane: number): HitSpan {
+    const full = { start: en.startAbs - band.dayStartAbs, end: en.endAbs - band.dayStartAbs };
+    return {
+      id: en.id,
+      isDot: en.seg.isDot,
+      spineX: motion.spineXForId(en.id, lane, true),
+      y0: band.yAt(full.start),
+      y1: band.yAt(full.end),
+      bodyTop: band.yAt(en.seg.startMinutes),
+      bodyBot: band.yAt(en.seg.endMinutes),
+      topic: en.topic || "untitled",
+      endHitR: en.endHitR,
+      startMinutes: full.start,
+      endMinutes: full.end,
+    };
+  }
+
+  function hitTest(contentX: number, contentY: number): HitResult | MenuHit | null {
+    if (contentX < AXIS_WIDTH) return null;
+    const first = opts.hitFirst?.(contentX, contentY);
+    if (first) return first;
+    if (!scrollEl.value) return null;
+    const dayH = dayHeightPx(camera.zoomPercent.value, Math.max(1, camera.viewportHeight.value));
+    const band = opts.bands.bandAtY(contentY, dayH);
+    if (!band || band.entries.length === 0) return null;
+    const lanes = lanesOf(band.entries);
+    const spans = band.entries.flatMap((en) => {
+      const lane = lanes.get(en.id);
+      return lane === undefined ? [] : [hitSpan(band, en, lane)];
+    });
+    return hitTestSpans(contentX, contentY, spans, { showExpand: showHandles });
+  }
+
+  function getSpan(id: number) {
+    const stored = opts.storedSpan(id);
+    if (!stored) return null;
+    const lane = lanesOf(opts.bands.bandAtAbs(stored.startAbs).entries).get(id);
+    return {
+      startAbs: stored.startAbs,
+      endAbs: stored.endAbs,
+      originLane: lanePrefs.get(stored.uuid) ?? lane ?? 0,
+      keepDoing: stored.keepDoing,
+    };
+  }
+
+  /** A new activity springs from where it was drawn to its packed lane. */
+  function settleAfterCreate(id: number, startAbs: number, fromSpineX: number) {
+    const lane = lanesOf(opts.bands.bandAtAbs(startAbs).entries).get(id);
+    if (lane === undefined) return;
+    motion.beginSettleToLane(id, fromSpineX, lane);
+  }
+
+  async function persistYSettle(settled: YSettleState) {
+    if (settled.commitStartAbs === settled.originStartAbs && settled.commitEndAbs === settled.originEndAbs) return;
+    await opts.persistSettle(settled);
+  }
+
+  /** Spring to the commit span, or hold it when the drop is already there. */
+  function beginReleaseSettle(m: ManipState, startAbs: number, endAbs: number) {
+    const instant =
+      prefersReducedMotion() ||
+      (Math.abs(m.previewStartAbs - startAbs) < 0.05 && Math.abs(m.previewEndAbs - endAbs) < 0.05);
+    motion.beginYSettle({
+      id: m.id,
+      previewStartAbs: instant ? startAbs : m.previewStartAbs,
+      previewEndAbs: instant ? endAbs : m.previewEndAbs,
+      commitStartAbs: startAbs,
+      commitEndAbs: endAbs,
+      originStartAbs: m.originStartAbs,
+      originEndAbs: m.originEndAbs,
+    });
+  }
+
+  /** Sideways drop: snap to a column on the chronological start day, swapping with overlaps. */
+  function snapToLane(m: ManipState, previewSpineX: number) {
+    const entries = opts.bands.bandAtAbs(Math.min(m.previewStartAbs, m.previewEndAbs)).entries;
+    const dragged = entries.find((en) => en.id === m.id);
+    const others = entries.filter((en) => en.id !== m.id);
+    const othersPack = lanesOf(others);
+    const snapLane = resolveLaneSnap(
+      previewSpineX,
+      { id: m.id, start: dragged?.seg.startMinutes ?? 0, end: dragged?.seg.endMinutes ?? 0 },
+      others.map((en) => ({
+        id: en.id,
+        start: en.seg.startMinutes,
+        end: en.seg.endMinutes,
+        lane: othersPack.get(en.id) ?? 0,
+      })),
+    );
+    swapLanePrefs(m.id, snapLane, m.originLane, entries);
+    motion.beginSettleToLane(m.id, previewSpineX, snapLane);
+  }
+
+  /** Default commit: soft-join pull + 5-min snap against the band of the moved end. */
+  function softJoinCommit(m: ManipState) {
+    const band = opts.bands.bandAtAbs(m.mode === "resize-end" ? m.previewEndAbs : m.previewStartAbs);
+    const lanes = lanesOf(band.entries);
+    const spans = band.entries.map((en) => ({
+      id: en.id,
+      start: en.startAbs - band.dayStartAbs,
+      end: en.endAbs - band.dayStartAbs,
+      colour: en.colour || "#888",
+      lane: lanes.get(en.id) ?? 0,
+    }));
+    return applySoftJoinSnap(m, band.dayStartAbs, spans);
+  }
+
+  async function commitManip(m: ManipState) {
+    const unchanged =
+      !m.moved && !m.laneMoved && m.previewStartAbs === m.originStartAbs && m.previewEndAbs === m.originEndAbs;
+    if (!unchanged) {
+      if (m.laneMoved && m.previewSpineX != null && (m.mode === "move" || m.mode === "dot")) {
+        snapToLane(m, m.previewSpineX);
+      }
+      const commit = opts.commitSnap?.(m) ?? softJoinCommit(m);
+      if (commit !== "skip" && !isParked(m, commit)) beginReleaseSettle(m, commit.startAbs, commit.endAbs);
+    }
+    manip.value = null;
+  }
+
+  /** Dropped where it started, on its stored span: nothing to settle or save. */
+  function isParked(m: ManipState, commit: { startAbs: number; endAbs: number }): boolean {
+    return (
+      commit.startAbs === m.originStartAbs &&
+      commit.endAbs === m.originEndAbs &&
+      Math.abs(m.previewStartAbs - m.originStartAbs) < 0.05 &&
+      Math.abs(m.previewEndAbs - m.originEndAbs) < 0.05
+    );
+  }
+
+  function setHoverCursor(zone: string | null) {
+    const el = scrollEl.value;
+    if (!el) return;
+    const m = manip.value;
+    if (m) {
+      el.style.cursor = m.mode === "move" || m.mode === "dot" ? "grabbing" : "ns-resize";
+    } else if (zone === "endpoint-start" || zone === "endpoint-end" || zone === "expand-start" || zone === "expand-end") {
+      el.style.cursor = "ns-resize";
+    } else if (zone === "body" || zone === "dot") {
+      el.style.cursor = "grab";
+    } else {
+      el.style.cursor = "crosshair";
+    }
+  }
+
+  const {
+    preview,
+    manip,
+    hoverHit,
+    precision,
+    ghostPointerContentX,
+    abortPrecision,
+    abortIncompleteCreate,
+    onPointerDown,
+    onPointerMove,
+    onPointerUp,
+    onPointerCancel,
+    onPointerLeave,
+    onKeydown,
+    stopEdgeScroll,
+  } = useCanvasGestures({
+    clock: opts.clock,
+    createMethod: opts.createMethod,
+    precisionBusy: opts.precisionBusy,
+    getScrollEl: () => scrollEl.value,
+    hitTest,
+    getSpan,
+    persist: async (startAbs, endAbs, reason) => {
+      if (reason !== "create") return;
+      return opts.persistCreate(startAbs, endAbs);
+    },
+    onInvalidate: invalidate,
+    onSelect: opts.onSelect,
+    onEmptyDown: opts.onEmptyDown,
+    rejectCreateAt: opts.rejectCreateAt,
+    onCreated: opts.onCreated,
+    onCommitManip: commitManip,
+    onBeginManip: (id) => motion.abandonYSettleIfOther(id),
+    onManipPreview: () => motion.ensureMotionLoop(),
+    onCancel: () => motion.clearYSettle(),
+    onSpecialHit: opts.onSpecialHit,
+    blockEndDrag: opts.blockEndDrag,
+    blockStartDrag: opts.blockStartDrag,
+    setHoverCursor,
+    onEdgeScroll: () => {
+      syncScroll();
+      invalidate();
+    },
+  });
+
+  const motion = useCanvasMotion({
+    onInvalidate: invalidate,
+    persistYSettle,
+    getManipId: () => manip.value?.id ?? null,
+    getManipPreviewSpineX: () => manip.value?.previewSpineX ?? null,
+  });
+
+  // ── Paint ──────────────────────────────────────────────────────────────────
+
+  function sizeCanvas(canvas: HTMLCanvasElement, cssW: number, cssH: number, dpr: number) {
+    if (canvas.width === Math.floor(cssW * dpr) && canvas.height === Math.floor(cssH * dpr)) return;
+    canvas.width = Math.floor(cssW * dpr);
+    canvas.height = Math.floor(cssH * dpr);
+    canvas.style.width = `${cssW}px`;
+    canvas.style.height = `${cssH}px`;
+  }
+
+  function makeFrame(canvas: HTMLCanvasElement, host: HTMLElement, c: CanvasColours): PaintFrame | null {
+    const dpr = window.devicePixelRatio || 1;
+    const cssW = host.clientWidth;
+    const cssH = host.clientHeight;
+    const zoom = camera.zoomPercent.value;
+    const vh = Math.max(1, camera.viewportHeight.value || cssH);
+    const dayH = dayHeightPx(zoom, vh);
+    const hourH = hourHeightPx(zoom, vh);
+    const dayPick = camera.dayPickActive.value;
+    const showAxisText = camera.axisChromeVisible.value;
+    const top = host.scrollTop;
+    sizeCanvas(canvas, cssW, cssH, dpr);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return {
+      ctx,
+      cssW,
+      cssH,
+      zoom,
+      vh,
+      dayH,
+      hourH,
+      dayPick,
+      showAxisText,
+      // Day-pick thins the grid; axis text (when shown) keeps the full hour set.
+      axisLabelStep: showAxisText ? hourLabelStep(hourH) : 6,
+      halfTicks: !dayPick && showHalfHourTicks(hourH),
+      top,
+      c,
+      yView: (abs) => opts.contentYAtAbs(abs, dayH) - top,
+    };
+  }
+
+  function paintBand(frame: PaintFrame, band: LaneBand<R>) {
+    paintGrid(frame, band.days, opts.grid, loadIn.slot);
+    if (band.entries.length > 0) {
+      paintBandBodies(frame, band, {
+        lanes: lanesOf(band.entries),
+        spineX: (id, lane) => motion.spineXForId(id, lane),
+        joinScale: (node) => motion.joinScaleForNode(node),
+        softJoin: softJoinContextFromManip(manip.value),
+        selectedId: opts.selectedId(),
+        showHandles,
+        stamp: opts.stamp,
+        hooks,
+      });
+    }
+    hooks.afterBand?.(frame, band);
+  }
+
+  /** Draw ghost, manip indicator and precision chrome, over every band. */
+  function paintLiveChrome(frame: PaintFrame) {
+    if (preview.value) paintDrawGhost(frame, preview.value, opts.stamp);
+    const m = manip.value;
+    if (m?.moved) {
+      // Column follows the chronological start day.
+      const lane = lanesOf(opts.bands.bandAtAbs(Math.min(m.previewStartAbs, m.previewEndAbs)).entries).get(m.id);
+      paintManipIndicator(frame, m, motion.spineXForId(m.id, lane ?? 0), opts.stamp);
+    }
+    const p = precision.value;
+    if (p.phase !== "idle") paintPrecision(frame, p, ghostPointerContentX.value, opts.stamp);
+    paintAxisBorder(frame);
+    if (p.phase !== "idle") paintPrecisionCue(frame, p.phase);
+  }
+
+  /** One frame; false when the colour tokens are not readable yet (try again next frame). */
+  function paint(): boolean {
+    const canvas = canvasEl.value;
+    const host = scrollEl.value;
+    if (!canvas || !host) return true;
+    colours ??= readCanvasColours();
+    if (!colours) return false;
+    const frame = makeFrame(canvas, host, colours);
+    if (!frame) return true;
+    hooks.beginFrame?.(frame);
+    frame.ctx.fillStyle = frame.c.bg;
+    frame.ctx.fillRect(0, 0, frame.cssW, frame.cssH);
+    frame.ctx.fillStyle = frame.c.axisBg;
+    frame.ctx.fillRect(0, 0, AXIS_WIDTH, frame.cssH);
+    opts.grid.beforeDays?.(frame);
+    for (const band of opts.bands.paintBands(frame.top, frame.cssH, frame.dayH)) paintBand(frame, band);
+    hooks.afterBodies?.(frame);
+    paintLiveChrome(frame);
+    return true;
+  }
+
+  function loop() {
+    if (loadIn.isActive() || opts.keepDrawing?.()) needsDraw = true;
+    if (needsDraw) needsDraw = !paint();
+    rafId = requestAnimationFrame(loop);
+  }
+
+  // ── Axis load-in ───────────────────────────────────────────────────────────
+
+  function startAxisLoadIn(retried = false) {
+    if (prefersReducedMotion()) return;
+    applyPendingScroll();
+    const host = scrollEl.value;
+    let roster = new Map<string, number>();
+    if (host) {
+      const vh = Math.max(1, camera.viewportHeight.value || host.clientHeight);
+      const hourH = hourHeightPx(camera.zoomPercent.value, vh);
+      roster = buildLoadInRoster({
+        days: opts.bands.gridDays(host.scrollTop, host.clientHeight, dayHeightPx(camera.zoomPercent.value, vh), 2),
+        hourH,
+        step: hourLabelStep(hourH),
+        cssH: host.clientHeight,
+        labelKey: opts.grid.labelKey,
+      });
+    }
+    if (roster.size === 0 && !retried) {
+      requestAnimationFrame(() => startAxisLoadIn(true));
+      return;
+    }
+    if (roster.size === 0) loadIn.stop();
+    else loadIn.start(roster);
+    invalidate();
+  }
+
+  // ── Scroll and wheel ───────────────────────────────────────────────────────
+
+  function syncScroll() {
+    const el = scrollEl.value;
+    if (!el) return;
+    camera.setScrollTop(el.scrollTop);
+    camera.syncFocusedFromScroll();
+  }
+
+  function onScroll() {
+    syncScroll();
+    invalidate();
+  }
+
+  function applyPendingScroll() {
+    const pending = camera.takePendingScroll();
+    const el = scrollEl.value;
+    if (pending == null || !el) return;
+    el.scrollTop = pending;
+    syncScroll();
+    invalidate();
+  }
+
+  const scrollCoast = createScrollCoast({
+    blocked: () => camera.dayPickActive.value,
+    getTop: () => scrollEl.value?.scrollTop ?? 0,
+    getMax: () => {
+      const el = scrollEl.value;
+      return el ? Math.max(0, el.scrollHeight - el.clientHeight) : 0;
+    },
+    setTop: (top) => {
+      const el = scrollEl.value;
+      if (!el) return;
+      el.scrollTop = top;
+      syncScroll();
+      invalidate();
+    },
+  });
+
+  function onCanvasPointerDown(e: PointerEvent) {
+    scrollCoast.stop();
+    onPointerDown(e);
+  }
+
+  function onWheel(e: WheelEvent) {
+    if (e.ctrlKey || e.metaKey) {
+      scrollCoast.stop();
+      if (camera.dayPickActive.value) return;
+      e.preventDefault();
+      const el = scrollEl.value;
+      if (!el) return;
+      camera.nudgeZoom(e.deltaY > 0 ? -1 : 1, e.clientY - el.getBoundingClientRect().top);
+      invalidate();
+      return;
+    }
+    if (camera.dayPickActive.value || prefersReducedMotion()) return;
+    e.preventDefault();
+    scrollCoast.wheel(wheelDeltaPixels(e, scrollEl.value?.clientHeight ?? 800));
+  }
+
+  watch(camera.scrollRequestId, () => scrollCoast.stop());
+  watch(camera.scrollRequestId, () => applyPendingScroll());
+  watch(camera.zoomPercent, () => {
+    invalidate();
+    requestAnimationFrame(() => applyPendingScroll());
+  });
+  watch(camera.dayPickActive, () => invalidate());
+  watch(camera.axisChromeVisible, (visible, wasVisible) => {
+    invalidate();
+    // Reveal as soon as exit zoom hits the restored rate.
+    if (visible && wasVisible === false) startAxisLoadIn();
+  });
+  watch(camera.contentHeight, () => invalidate());
+  watch(camera.viewportHeight, () => {
+    invalidate();
+    requestAnimationFrame(() => applyPendingScroll());
+  });
+  watch(opts.selectedId, () => invalidate());
+  watch(opts.createMethod, () => {
+    if (precision.value.phase !== "idle") abortPrecision();
+    invalidate();
+  });
+
+  // ── Mount ──────────────────────────────────────────────────────────────────
+
+  /** onMounted: size, observe and listen. */
+  function attach() {
+    const el = scrollEl.value;
+    if (!el) return;
+    camera.setViewportHeight(el.clientHeight);
+    resizeObserver = new ResizeObserver(() => {
+      camera.setViewportHeight(el.clientHeight);
+      invalidate();
+    });
+    resizeObserver.observe(el);
+    el.addEventListener("scroll", onScroll, { passive: true });
+    el.addEventListener("wheel", onWheel, { passive: false });
+    el.addEventListener("pointerdown", onCanvasPointerDown);
+    el.addEventListener("pointermove", onPointerMove);
+    el.addEventListener("pointerup", onPointerUp);
+    el.addEventListener("pointercancel", onPointerCancel);
+    el.addEventListener("pointerleave", onPointerLeave);
+    window.addEventListener("keydown", onKeydown, true);
+  }
+
+  function startLoop() {
+    rafId = requestAnimationFrame(loop);
+    registerCreateAbort(abortIncompleteCreate);
+  }
+
+  /** Next frame: apply the camera's scroll, then (double rAF, like the day rail) play the load-in. */
+  function reveal(beforePaint?: () => void) {
+    requestAnimationFrame(() => {
+      if (!alive) return;
+      applyPendingScroll();
+      beforePaint?.();
+      invalidate();
+      requestAnimationFrame(() => {
+        if (alive) startAxisLoadIn();
+      });
+    });
+  }
+
+  onUnmounted(() => {
+    alive = false;
+    registerCreateAbort(null);
+    cancelAnimationFrame(rafId);
+    stopEdgeScroll();
+    motion.clearSprings();
+    const el = scrollEl.value;
+    if (el) {
+      el.removeEventListener("scroll", onScroll);
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("pointerdown", onCanvasPointerDown);
+      scrollCoast.dispose();
+      el.removeEventListener("pointermove", onPointerMove);
+      el.removeEventListener("pointerup", onPointerUp);
+      el.removeEventListener("pointercancel", onPointerCancel);
+      el.removeEventListener("pointerleave", onPointerLeave);
+    }
+    window.removeEventListener("keydown", onKeydown, true);
+    resizeObserver?.disconnect();
+    opts.precisionBusy.value = false;
+  });
+
+  return {
+    manip,
+    abortIncompleteCreate,
+    invalidate,
+    reloadLanePrefs,
+    packedLane,
+    settleAfterCreate,
+    spineXForId: motion.spineXForId,
+    getYSettle: motion.getYSettle,
+    attach,
+    startLoop,
+    reveal,
+    isAlive: () => alive,
+  };
+}

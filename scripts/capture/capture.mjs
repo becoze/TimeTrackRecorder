@@ -278,6 +278,192 @@ async function openHomeAt(page, activityId, date) {
   throw new Error(`Home did not open on the fixture day ${date}; re-run the capture (QA-N2)`);
 }
 
+/*
+ * Gesture scenes (V3.3 T41): the draw ghost, manip indicator, precision chrome, hover handles
+ * and the mini menu only paint while a pointer is down or over a block. Each scene opens a fresh
+ * page, scrolls to a fixed time, holds the pointer, shoots, then cancels the gesture with a
+ * pointercancel (no save), so the fixture stays as built.
+ */
+
+/** Canvas geometry (lib/timeline/canvasKit/metrics.ts, timeMath.ts, useTimelineViewport.ts). */
+const DAY_VIEWPORTS_AT_100 = 3;
+const DAYS_BEFORE = 400;
+const laneSpineX = (lane) => 68 + 10 + 18 + lane * (56 + 8) + 14;
+const hm = (hhmm) => {
+  const [h, m] = hhmm.split(":").map(Number);
+  return h * 60 + m;
+};
+
+/** Remember the id of the last pointerdown, so the gesture can be cancelled with the same id. */
+function trackPointerId(page) {
+  return page.addInitScript(() => {
+    document.addEventListener("pointerdown", (e) => (window.__ttrPointerId = e.pointerId), { capture: true });
+  });
+}
+
+/**
+ * Scroll a canvas so `topMinutes` sits at its top; returns `y(minutes)` → page Y and the canvas left.
+ * Home counts minutes from the fixture day's midnight; Group from Day 1 00:00 below its spacer.
+ */
+async function placeCanvas(page, kind, topMinutes, date) {
+  const g = await page.evaluate(
+    ({ kind, topMinutes, date, dvp, before }) => {
+      const el = document.querySelector(kind === "home" ? ".timeline-scroll" : ".group-scroll");
+      const zoom = Number(document.querySelector("button[title='Reset zoom to 100%']").innerText.replace("%", ""));
+      const vh = el.clientHeight;
+      const dayH = vh * dvp * (zoom / 100);
+      let base = vh / 2; // Group: the spacer above Day 1
+      if (kind === "home") {
+        const now = new Date();
+        const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+        const [y, m, d] = date.split("-").map(Number);
+        const back = Math.round((today - Date.UTC(y, m - 1, d)) / 86_400_000);
+        base = (back <= before ? before - back : before) * dayH; // origin = today − 400 (or the day − 400)
+      }
+      el.scrollTop = base + (topMinutes / 1440) * dayH;
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, base, dayH, scrollTop: el.scrollTop };
+    },
+    { kind, topMinutes, date, dvp: DAY_VIEWPORTS_AT_100, before: DAYS_BEFORE },
+  );
+  await sleep(300);
+  return {
+    x: (lane) => g.left + laneSpineX(lane),
+    y: (minutes) => g.top + g.base + (minutes / 1440) * g.dayH - g.scrollTop,
+  };
+}
+
+async function holdAndDrag(page, from, to) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 8 });
+}
+
+async function cancelGesture(page) {
+  await page.evaluate((selector) => {
+    const el = document.querySelector(selector);
+    el.dispatchEvent(new PointerEvent("pointercancel", { pointerId: window.__ttrPointerId, bubbles: true }));
+  }, ".timeline-scroll, .group-scroll");
+  await page.mouse.up();
+}
+
+async function pickCreateMethod(page, method) {
+  await page.locator("[role='radiogroup'][aria-label='Create method'] button", { hasText: method }).click();
+  await sleep(300);
+}
+
+/**
+ * Home on the fixture day, 06:00 at the top (about 06:00–14:00 visible at 100%): Deep work
+ * 08:00–10:30 in lane 0, Standup in lane 1; lane 3 is empty. Held pointers stay clear of the
+ * bottom 48 px, where edge scroll would move the view.
+ */
+async function homeScenes(page, manifest, dir) {
+  const open = async (topMinutes = hm("06:00")) => {
+    await openHomeAt(page, manifest.editorActivityId, manifest.date);
+    return placeCanvas(page, "home", topMinutes, manifest.date);
+  };
+
+  // Hover handles paint only on a Dot (paintHandles): Lunch at 12:30.
+  let c = await open();
+  await page.mouse.move(c.x(0), c.y(hm("12:30")));
+  await shot(page, dir, "home-hover");
+
+  c = await open();
+  await page.mouse.click(c.x(0), c.y(hm("10:00")));
+  await page.mouse.move(c.x(3), c.y(hm("13:00"))); // off the block, so only the selection shows
+  await shot(page, dir, "home-select");
+
+  c = await open();
+  await holdAndDrag(page, { x: c.x(0), y: c.y(hm("10:00")) }, { x: c.x(0), y: c.y(hm("11:10")) });
+  await shot(page, dir, "home-drag-move");
+  await cancelGesture(page);
+
+  c = await open();
+  await holdAndDrag(page, { x: c.x(0), y: c.y(hm("10:30")) }, { x: c.x(0), y: c.y(hm("11:40")) });
+  await shot(page, dir, "home-drag-resize-end");
+  await cancelGesture(page);
+
+  c = await open();
+  await holdAndDrag(page, { x: c.x(3), y: c.y(hm("09:40")) }, { x: c.x(3), y: c.y(hm("11:20")) });
+  await shot(page, dir, "home-draw");
+  await cancelGesture(page);
+
+  // Late reading 21:00 → 01:00 next day, dragged down across midnight (S07).
+  c = await open(hm("19:00"));
+  await holdAndDrag(page, { x: c.x(0), y: c.y(hm("22:00")) }, { x: c.x(0), y: c.y(hm("23:40")) });
+  await shot(page, dir, "home-drag-midnight");
+  await cancelGesture(page);
+
+  await page.goto(`${DEV_URL}/settings`);
+  await settle(page);
+  await pickCreateMethod(page, "Precision");
+  c = await open();
+  await page.mouse.click(c.x(3), c.y(hm("09:40"))); // start placed
+  await holdAndDrag(page, { x: c.x(3), y: c.y(hm("11:20")) }, { x: c.x(3), y: c.y(hm("11:35")) });
+  await shot(page, dir, "home-precision");
+  await cancelGesture(page);
+  await page.goto(`${DEV_URL}/settings`);
+  await settle(page);
+  await pickCreateMethod(page, "Draw");
+}
+
+/** Group sandbox at 100%, Day 1 05:00 at the top: Wake (Dot 06:00), Run 07:00–08:00. */
+async function groupScenes(page, manifest, dir) {
+  const open = async () => {
+    await page.goto(`${DEV_URL}/library/groups/${manifest.groupId}`);
+    await settle(page);
+    await expectZoom(page, 300);
+    return page;
+  };
+
+  await open();
+  await shot(page, dir, "sandbox-z300");
+  await zoom(page, -20);
+  await expectZoom(page, 100);
+  await shot(page, dir, "sandbox-z100");
+
+  const at100 = async () => {
+    await open();
+    await zoom(page, -20);
+    await expectZoom(page, 100);
+    return placeCanvas(page, "group", hm("05:00"));
+  };
+
+  let c = await at100();
+  await page.mouse.move(c.x(0), c.y(hm("06:00"))); // Wake, a Dot (handles paint only on Dots)
+  await shot(page, dir, "sandbox-hover");
+
+  c = await at100();
+  await page.mouse.click(c.x(0), c.y(hm("07:30")));
+  await page.mouse.move(c.x(3), c.y(hm("10:00")));
+  await shot(page, dir, "sandbox-select");
+
+  c = await at100();
+  await holdAndDrag(page, { x: c.x(0), y: c.y(hm("07:30")) }, { x: c.x(0), y: c.y(hm("08:40")) });
+  await shot(page, dir, "sandbox-drag-move");
+  await cancelGesture(page);
+
+  c = await at100();
+  await holdAndDrag(page, { x: c.x(0), y: c.y(hm("08:00")) }, { x: c.x(0), y: c.y(hm("09:10")) });
+  await shot(page, dir, "sandbox-drag-resize-end");
+  await cancelGesture(page);
+
+  c = await at100();
+  await holdAndDrag(page, { x: c.x(0), y: c.y(hm("10:10")) }, { x: c.x(0), y: c.y(hm("11:40")) });
+  await shot(page, dir, "sandbox-draw");
+  await cancelGesture(page);
+
+  await open();
+  await pickCreateMethod(page, "Precision");
+  c = await at100();
+  await page.mouse.click(c.x(0), c.y(hm("10:10")));
+  await holdAndDrag(page, { x: c.x(0), y: c.y(hm("11:40")) }, { x: c.x(0), y: c.y(hm("11:55")) });
+  await shot(page, dir, "sandbox-precision");
+  await cancelGesture(page);
+  await open();
+  await pickCreateMethod(page, "Draw");
+}
+
 /** Step 3: open each screen on the fixed date and screenshot it. */
 async function captureScenes(page, manifest, dir) {
   // Home + Review on the fixed day; editor opened from the Review list (a real user path).
@@ -318,6 +504,11 @@ async function captureScenes(page, manifest, dir) {
     await settle(page);
     await shot(page, dir, name);
   }
+
+  // Gesture scenes (T41); each cancels its gesture, so nothing is saved.
+  await trackPointerId(page);
+  await homeScenes(page, manifest, dir);
+  await groupScenes(page, manifest, dir);
 
   // Last, because it edits the fixture: write a note in Markdown and render it (markdown-it +
   // Tiptap), where a CSP style or script rule would bite first. Filling the Source tab is

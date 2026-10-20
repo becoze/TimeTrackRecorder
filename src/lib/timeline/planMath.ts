@@ -4,6 +4,19 @@ import { assignLanes } from "./laneLayout";
 import { isDoingEnd } from "./doing";
 import { SNAP_MINUTES } from "./timeMath";
 import type { ActivityObject } from "../models/types";
+import type { ManipState } from "./canvasKit/types";
+
+/**
+ * A plan member dragged on Home moves the whole plan: the start delta snapped to 5 minutes, no
+ * soft join. Its ends don't resize ("skip": nothing to settle).
+ */
+export function planDragCommit(
+  m: Pick<ManipState, "mode" | "previewStartAbs" | "originStartAbs" | "originEndAbs">,
+): { startAbs: number; endAbs: number } | "skip" {
+  if (m.mode !== "move" && m.mode !== "dot") return "skip";
+  const deltaMin = Math.round((m.previewStartAbs - m.originStartAbs) / SNAP_MINUTES) * SNAP_MINUTES;
+  return { startAbs: m.originStartAbs + deltaMin, endAbs: m.originEndAbs + deltaMin };
+}
 
 /** Nearest 5-minute local instant, as UTC ISO. */
 export function snapNowIso(now: Date = new Date()): string {

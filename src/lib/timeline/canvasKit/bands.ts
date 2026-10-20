@@ -1,0 +1,57 @@
+import type { GridDay } from "./axisLoadIn";
+
+/** An activity's segment inside one band (minutes from the band's midnight). */
+export interface BandSegment {
+  startMinutes: number;
+  endMinutes: number;
+  isDot: boolean;
+  /** Continues from the previous band — no start disc. */
+  openTop: boolean;
+  /** Continues into the next band — no end disc. */
+  openBottom: boolean;
+  /** Only one segment of a split activity carries the topic label. */
+  labelled: boolean;
+}
+
+/** One row as the canvas shell sees it: Home activity or group member (`row`). */
+export interface CanvasEntry<R> {
+  id: number;
+  uuid: string;
+  row: R;
+  /** Row colour as stored ("" = none; passes fall back to the accent). */
+  colour: string;
+  topic: string;
+  /** Live span in absolute minutes (chronological). */
+  startAbs: number;
+  endAbs: number;
+  seg: BandSegment;
+  /** Endpoint hit radius at the end disc (Home's Doing diamond is larger). */
+  endHitR: number;
+}
+
+/**
+ * One lane packing and the midnight its minutes count from (V3.3 T41). Home has one band per
+ * visible day (lanes per calendar day, overnight split); Group has one band for its 7 days.
+ */
+export interface LaneBand<R> {
+  /** Grid days painted with this band, before its bodies. */
+  days: GridDay[];
+  dayStartAbs: number;
+  entries: CanvasEntry<R>[];
+  /** A junction is painted by the band that owns its minute (never twice). */
+  ownsJunction: (minutes: number) => boolean;
+  /** Y for band minutes (viewport pixels when painting, content pixels when hit-testing). */
+  yAt: (minutes: number) => number;
+}
+
+/** Where a canvas's bands come from. */
+export interface BandSource<R> {
+  /** Grid days from `top` (viewport tops), `margin` extra days above and below. */
+  gridDays: (top: number, cssH: number, dayH: number, margin: number) => GridDay[];
+  /** Bands to paint, in paint order (grid → bodies per band). */
+  paintBands: (top: number, cssH: number, dayH: number) => LaneBand<R>[];
+  /** Band under a content Y (null outside the workspace). */
+  bandAtY: (contentY: number, dayH: number) => LaneBand<R> | null;
+  /** Band whose lanes own absolute minute `abs` (lanes, commit, create settle). */
+  bandAtAbs: (abs: number) => LaneBand<R>;
+}

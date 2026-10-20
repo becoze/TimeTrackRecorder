@@ -1,0 +1,124 @@
+// Home's plan wash (V3.3 T41, moved from TimelineCanvas): what lies ahead of now is painted in a
+// washed colour; the elapsed part of a Line that contains now is painted as Doing.
+import { DOT_RADIUS, LINE_STROKE_W } from "./canvasKit/metrics";
+import { paintStationRing } from "./canvasKit/paintStation";
+import { paintDoingChrome, type DoingMetrics } from "./doingPaint";
+import type { JunctionNode } from "./junctionLayout";
+
+/** One mix, 40% toward white. Same station paint as a normal disc — not a second stroke. */
+export function washPlanColour(fill: string): string {
+  const m = /^#([0-9a-f]{6})$/i.exec(fill.trim());
+  if (!m) return fill;
+  const n = Number.parseInt(m[1], 16);
+  const mix = (c: number) => Math.round(c * 0.6 + 255 * 0.4);
+  const r = mix((n >> 16) & 255);
+  const g = mix((n >> 8) & 255);
+  const b = mix(n & 255);
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+/** A future junction node: its colours washed. */
+export function washNode(node: JunctionNode): JunctionNode {
+  return {
+    ...node,
+    segments: node.segments.map((seg) => ({ ...seg, colour: washPlanColour(seg.colour) })),
+  };
+}
+
+export function paintWashedRail(ctx: CanvasRenderingContext2D, x: number, y0: number, y1: number, colour: string) {
+  const top = Math.min(y0, y1);
+  const bot = Math.max(y0, y1);
+  if (bot - top < 0.5) return;
+  ctx.strokeStyle = washPlanColour(colour);
+  ctx.lineWidth = LINE_STROKE_W;
+  ctx.lineCap = "butt";
+  ctx.beginPath();
+  ctx.moveTo(x, top);
+  ctx.lineTo(x, bot);
+  ctx.stroke();
+}
+
+export function paintSelectRing(ctx: CanvasRenderingContext2D, x: number, y: number, accent: string) {
+  ctx.beginPath();
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 2;
+  ctx.arc(x, y, DOT_RADIUS + 3.5, 0, Math.PI * 2);
+  ctx.stroke();
+}
+
+/** A painted non-Doing activity, as the plan wash needs it. */
+export interface PlanEntry {
+  spine: number;
+  drawY0: number;
+  drawY1: number;
+  isDot: boolean;
+  /** A start / end disc is painted (not joined, not continued from another day). */
+  discAtStart: boolean;
+  discAtEnd: boolean;
+  startAbs: number;
+  endAbs: number;
+  nowAbs: number;
+  yNow: number;
+  colour: string;
+  selected: boolean;
+  selectAccent: string;
+  metrics: DoingMetrics;
+}
+
+/** Doing chrome ends painted for a Line containing now (they wrap its charge). */
+export type DoingWrap = { wrapStart: boolean; wrapEnd: boolean };
+
+/**
+ * Wash the future part of an activity, and paint the elapsed part of a Line containing now as
+ * Doing. Returns the wrapped ends when Doing chrome was painted.
+ */
+export function paintPlanEntry(ctx: CanvasRenderingContext2D, e: PlanEntry): DoingWrap | null {
+  if (e.isDot) {
+    if (e.startAbs >= e.nowAbs && e.discAtStart) paintWashedDisc(ctx, e, e.drawY0);
+    return null;
+  }
+  if (e.startAbs >= e.nowAbs) {
+    paintFutureLine(ctx, e);
+    return null;
+  }
+  if (e.endAbs > e.nowAbs) return paintLineAcrossNow(ctx, e);
+  return null;
+}
+
+function paintWashedDisc(ctx: CanvasRenderingContext2D, e: PlanEntry, y: number) {
+  paintStationRing(ctx, e.spine, y, washPlanColour(e.colour), 1);
+  if (e.selected) paintSelectRing(ctx, e.spine, y, e.selectAccent);
+}
+
+function paintFutureLine(ctx: CanvasRenderingContext2D, e: PlanEntry) {
+  paintWashedRail(ctx, e.spine, Math.min(e.drawY0, e.drawY1), Math.max(e.drawY0, e.drawY1), e.colour);
+  if (e.discAtStart) paintStationRing(ctx, e.spine, e.drawY0, washPlanColour(e.colour), 1);
+  if (e.discAtEnd) paintStationRing(ctx, e.spine, e.drawY1, washPlanColour(e.colour), 1);
+  if (!e.selected) return;
+  if (e.discAtStart) paintSelectRing(ctx, e.spine, e.drawY0, e.selectAccent);
+  if (e.discAtEnd) paintSelectRing(ctx, e.spine, e.drawY1, e.selectAccent);
+}
+
+function paintLineAcrossNow(ctx: CanvasRenderingContext2D, e: PlanEntry): DoingWrap | null {
+  const futureTop = Math.max(Math.min(e.drawY0, e.drawY1), e.yNow);
+  const futureBot = Math.max(e.drawY0, e.drawY1);
+  if (futureBot - futureTop > 0.5) paintWashedRail(ctx, e.spine, futureTop, futureBot, e.colour);
+  if (e.discAtEnd) paintWashedDisc(ctx, e, e.drawY1);
+  const yElapsedEnd = Math.min(e.drawY1, e.yNow);
+  if (yElapsedEnd - e.drawY0 <= 0.5) return null;
+  const wrap = { wrapStart: e.discAtStart, wrapEnd: Math.abs(yElapsedEnd - e.yNow) < 0.6 };
+  paintDoingChrome({
+    ctx,
+    colour: e.colour,
+    cx: e.spine,
+    y0: e.drawY0,
+    y1: yElapsedEnd,
+    paintStart: wrap.wrapStart,
+    paintEnd: wrap.wrapEnd,
+    selected: e.selected,
+    selectedAccent: e.selectAccent,
+    alphaMul: 1,
+    metrics: e.metrics,
+  });
+  return wrap;
+}

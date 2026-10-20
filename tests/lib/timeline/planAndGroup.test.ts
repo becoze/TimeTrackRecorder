@@ -6,6 +6,7 @@ import {
   buildPomodoroRows,
   countdownFace,
   groupSpanMinutes,
+  planDragCommit,
   pomodoroFits,
   snapNowIso,
   type PomodoroDraft,
@@ -49,6 +50,13 @@ const ao = (id: number, start_at: string, end_at: string, topic = `t${id}`): Act
 });
 
 describe("planMath", () => {
+  test("planDragCommit: a plan member's move snaps the delta to 5 minutes; its ends don't resize (T41)", () => {
+    const m = { originStartAbs: 600, originEndAbs: 660, previewStartAbs: 607 };
+    expect(planDragCommit({ ...m, mode: "move" })).toEqual({ startAbs: 605, endAbs: 665 });
+    expect(planDragCommit({ ...m, mode: "dot" })).toEqual({ startAbs: 605, endAbs: 665 });
+    expect(planDragCommit({ ...m, mode: "resize-end" })).toBe("skip");
+  });
+
   test("snapNowIso rounds local now to 5 minutes", () => {
     const now = new Date(2026, 0, 1, 9, 7, 40);
     expect(snapNowIso(now)).toBe(localDateMinutesToUtcIso("2026-01-01", 9 * 60 + 5));

@@ -32,18 +32,6 @@ export function saveLanePrefs(key: string, byUuid: Map<string, number>): void {
   }
 }
 
-export function syncLanePrefsById(
-  byUuid: Map<string, number>,
-  rows: { id: number; uuid: string }[],
-): Map<number, number> {
-  const byId = new Map<number, number>();
-  for (const row of rows) {
-    const pref = byUuid.get(row.uuid);
-    if (pref != null) byId.set(row.id, pref);
-  }
-  return byId;
-}
-
 /**
  * Insert group: each new Home activity takes its member's sandbox lane.
  * Returns the lane given to each new activity uuid (null when the member had none).

@@ -28,7 +28,6 @@ export {
   HOME_LANES_KEY,
   loadLanePrefs,
   saveLanePrefs,
-  syncLanePrefsById,
 } from "./lanePrefs";
 export { hitTestSpans } from "./hitTest";
 export { finishDrawSpan, manipModeFromZone } from "./finishSpan";

@@ -7,7 +7,6 @@ import { hitTestSpans } from "../../../src/lib/timeline/canvasKit/hitTest";
 import { applyOverlapLaneSwap, resolveLaneSnap } from "../../../src/lib/timeline/canvasKit/laneSnap";
 import { applySoftJoinSnap, softJoinContextFromManip } from "../../../src/lib/timeline/canvasKit/resolveManipCommit";
 import { applyManipPreview } from "../../../src/lib/timeline/canvasKit/manipPreview";
-import { syncLanePrefsById } from "../../../src/lib/timeline/canvasKit/lanePrefs";
 import type { Clock, HitSpan, ManipState } from "../../../src/lib/timeline/canvasKit/types";
 
 const clock: Clock = {
@@ -141,10 +140,6 @@ describe("lane snap and swap", () => {
       [2, 1],
       [1, 0],
     ]);
-  });
-
-  test("lane prefs by uuid → by id", () => {
-    expect([...syncLanePrefsById(new Map([["u1", 2]]), [{ id: 1, uuid: "u1" }, { id: 2, uuid: "u2" }])]).toEqual([[1, 2]]);
   });
 });
 

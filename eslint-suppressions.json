@@ -4,30 +4,8 @@
       "count": 1
     }
   },
-  "src/components/Timeline/GroupCanvas.vue": {
-    "sonarjs/cognitive-complexity": {
-      "count": 1
-    },
-    "sonarjs/no-duplicated-branches": {
-      "count": 1
-    },
-    "sonarjs/no-nested-conditional": {
-      "count": 3
-    }
-  },
   "src/components/Timeline/MonthSpiralPicker.vue": {
     "sonarjs/cognitive-complexity": {
-      "count": 1
-    }
-  },
-  "src/components/Timeline/TimelineCanvas.vue": {
-    "sonarjs/cognitive-complexity": {
-      "count": 1
-    },
-    "sonarjs/no-duplicated-branches": {
-      "count": 1
-    },
-    "sonarjs/no-nested-conditional": {
       "count": 1
     }
   },
