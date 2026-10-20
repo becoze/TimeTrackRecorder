@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import TimelineCanvas from "../components/Timeline/TimelineCanvas.vue";
-import DayRail from "../components/Timeline/DayRail.vue";
+import HomeDayRail from "../components/Timeline/HomeDayRail.vue";
 </script>
 
 <template>
@@ -9,7 +9,7 @@ import DayRail from "../components/Timeline/DayRail.vue";
       <div class="timeline-canvas-wrap">
         <TimelineCanvas />
       </div>
-      <DayRail />
+      <HomeDayRail />
     </div>
   </section>
 </template>

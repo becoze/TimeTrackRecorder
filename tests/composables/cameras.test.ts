@@ -109,9 +109,8 @@ describe("sandbox camera (relative days, spacer)", () => {
     cam.setViewportHeight(1000);
     cam.enterDayPick(40);
     cam.jumpToAbs(3 * 1440 + 60);
-    // Pins today's order: the scroll is computed in day-pick geometry (40%, padded spacer)
-    // *before* day-pick is left, so it lands near Day 1, not Day 4 01:00 (28000). T42 grill Q9.
-    expect([cam.dayPickActive.value, cam.focusedDay.value, cam.takePendingScroll()]).toEqual([false, 4, 6750]);
+    // Day-pick is left first, then the scroll is measured: Day 4 01:00 centred (T42, D9; was 6750).
+    expect([cam.dayPickActive.value, cam.focusedDay.value, cam.takePendingScroll()]).toEqual([false, 4, 27375]);
   });
 });
 

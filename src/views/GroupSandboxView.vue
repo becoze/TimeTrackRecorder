@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
 import GroupCanvas from "../components/Timeline/GroupCanvas.vue";
-import GroupDayRail from "../components/Timeline/GroupDayRail.vue";
+import DayRail from "../components/Timeline/DayRail.vue";
 import GroupMemberPane from "../components/Editor/GroupMemberPane.vue";
 import GroupSummary from "../components/Editor/GroupSummary.vue";
 import GroupImportOverlay from "../components/Editor/GroupImportOverlay.vue";
@@ -28,6 +28,8 @@ import {
   buildPomodoroRows,
   type PomodoroDraft,
 } from "../lib/timeline/planMath";
+import { dayRailSlots } from "../lib/timeline/railSlots";
+import { GROUP_SPAN_DAYS } from "../lib/timeline/groupSpan";
 import {
   GROUP_IMPORT_DURATION_MIN,
   importStampOffset,
@@ -42,8 +44,9 @@ const router = useRouter();
 const { createMethod, setCreateMethod } =
   useGroupCreateMethod();
 const { rightClickExit } = useRightClickExit();
-const { dayPickActive, exitDayPick, jumpToAbs, animateJumpToAbs } =
-  useGroupSandboxCamera();
+const sandboxCamera = useGroupSandboxCamera();
+const { dayPickActive, exitDayPick, jumpToAbs, animateJumpToAbs, focusedDay, jumpToDay } = sandboxCamera;
+const railSlots = computed(() => dayRailSlots(focusedDay.value, GROUP_SPAN_DAYS));
 const { templates, load: loadTemplates } = useTemplates();
 const {
   groups,
@@ -416,7 +419,15 @@ onUnmounted(() => {
               @empty="selectedId = null"
             />
           </div>
-          <GroupDayRail />
+          <DayRail
+            :camera="sandboxCamera"
+            :slots="railSlots"
+            :callout="`Day ${focusedDay}`"
+            label="Group day rail"
+            current-aria="true"
+            :is-focus="(day) => day === focusedDay"
+            :jump-to="(day) => jumpToDay(day)"
+          />
         </div>
       </div>
       <div
