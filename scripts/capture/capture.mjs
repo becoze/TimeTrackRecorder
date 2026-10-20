@@ -3,6 +3,7 @@
 //   npm run capture -- --baseline   capture and save as the baseline (design refs/parity/)
 //   npm run capture                 capture into .capture/current/
 //   npm run capture:diff            capture, then pixel-compare with the baseline (exit 1 on any difference)
+//   npm run capture:diff -- --only home,sandbox   only screens whose names start with these
 //
 // Runs `tauri dev` under a separate identity (src-tauri/tauri.capture.json) so the app opens
 // %APPDATA%\TimeTrackRecorder.Capture\timetrack.db — never the real DB. Drives the window
@@ -42,6 +43,14 @@ function readMode(argv) {
   return "capture";
 }
 const mode = readMode(process.argv.slice(2));
+
+/** `--only home,sandbox`: capture and compare only screens whose names start with these. */
+function readOnly(argv) {
+  const i = argv.indexOf("--only");
+  return i >= 0 && argv[i + 1] ? argv[i + 1].split(",") : null;
+}
+const only = readOnly(process.argv.slice(2));
+const wanted = (name) => !only || only.some((prefix) => name.startsWith(prefix));
 
 function log(msg) {
   console.log(`[capture] ${msg}`);
@@ -210,6 +219,7 @@ function samePixels(a, b) {
 
 /** Save the screen once two frames in a row are identical (a fixed wait proved unreliable). */
 async function shot(page, dir, name) {
+  if (!wanted(name)) return;
   let prev = await frame(page);
   for (let i = 0; i < STABLE_TRIES; i++) {
     await sleep(STABLE_POLL_MS);
@@ -353,6 +363,44 @@ async function pickCreateMethod(page, method) {
 }
 
 /**
+ * One screen: skipped unless `--only` names it; `run` sets the scene up and may return a
+ * cleanup (cancel a held gesture) that runs after the shot.
+ */
+async function scene(page, dir, name, run) {
+  if (!wanted(name)) return;
+  const cleanup = await run();
+  await shot(page, dir, name);
+  if (cleanup) await cleanup();
+}
+
+/** Hold the left button on a rail's centre and drag it `dy` px (day-pick). */
+async function holdOnRail(page, label, dy) {
+  const box = await page.locator(`nav[aria-label='${label}']`).boundingBox();
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + dy, { steps: 8 });
+  return () => page.mouse.up();
+}
+
+/** Click the rail day just below the focus (slot 4 of 7). */
+async function clickRailDayBelow(page, label) {
+  await page.locator(`nav[aria-label='${label}'] .day-rail__slot`).nth(4).locator("button").click();
+}
+
+/** Two days after the fixture day: a day picked from the month spiral. */
+const CALENDAR_PICK_DATE = "2026-09-17";
+
+/** The year corner is a triangle (clip-path): click inside its lower-right half. */
+async function openCalendar(page) {
+  const corner = page.locator(".day-rail__cal-corner");
+  const box = await corner.boundingBox();
+  await corner.click({ position: { x: box.width * 0.8, y: box.height * 0.8 } });
+  await page.locator(".msp__card.is-focus").waitFor();
+}
+
+/**
  * Home on the fixture day, 06:00 at the top (about 06:00–14:00 visible at 100%): Deep work
  * 08:00–10:30 in lane 0, Standup in lane 1; lane 3 is empty. Held pointers stay clear of the
  * bottom 48 px, where edge scroll would move the view.
@@ -364,47 +412,72 @@ async function homeScenes(page, manifest, dir) {
   };
 
   // Hover handles paint only on a Dot (paintHandles): Lunch at 12:30.
-  let c = await open();
-  await page.mouse.move(c.x(0), c.y(hm("12:30")));
-  await shot(page, dir, "home-hover");
-
-  c = await open();
-  await page.mouse.click(c.x(0), c.y(hm("10:00")));
-  await page.mouse.move(c.x(3), c.y(hm("13:00"))); // off the block, so only the selection shows
-  await shot(page, dir, "home-select");
-
-  c = await open();
-  await holdAndDrag(page, { x: c.x(0), y: c.y(hm("10:00")) }, { x: c.x(0), y: c.y(hm("11:10")) });
-  await shot(page, dir, "home-drag-move");
-  await cancelGesture(page);
-
-  c = await open();
-  await holdAndDrag(page, { x: c.x(0), y: c.y(hm("10:30")) }, { x: c.x(0), y: c.y(hm("11:40")) });
-  await shot(page, dir, "home-drag-resize-end");
-  await cancelGesture(page);
-
-  c = await open();
-  await holdAndDrag(page, { x: c.x(3), y: c.y(hm("09:40")) }, { x: c.x(3), y: c.y(hm("11:20")) });
-  await shot(page, dir, "home-draw");
-  await cancelGesture(page);
-
+  await scene(page, dir, "home-hover", async () => {
+    const c = await open();
+    await page.mouse.move(c.x(0), c.y(hm("12:30")));
+  });
+  await scene(page, dir, "home-select", async () => {
+    const c = await open();
+    await page.mouse.click(c.x(0), c.y(hm("10:00")));
+    await page.mouse.move(c.x(3), c.y(hm("13:00"))); // off the block, so only the selection shows
+  });
+  await scene(page, dir, "home-drag-move", async () => {
+    const c = await open();
+    await holdAndDrag(page, { x: c.x(0), y: c.y(hm("10:00")) }, { x: c.x(0), y: c.y(hm("11:10")) });
+    return () => cancelGesture(page);
+  });
+  await scene(page, dir, "home-drag-resize-end", async () => {
+    const c = await open();
+    await holdAndDrag(page, { x: c.x(0), y: c.y(hm("10:30")) }, { x: c.x(0), y: c.y(hm("11:40")) });
+    return () => cancelGesture(page);
+  });
+  await scene(page, dir, "home-draw", async () => {
+    const c = await open();
+    await holdAndDrag(page, { x: c.x(3), y: c.y(hm("09:40")) }, { x: c.x(3), y: c.y(hm("11:20")) });
+    return () => cancelGesture(page);
+  });
   // Late reading 21:00 → 01:00 next day, dragged down across midnight (S07).
-  c = await open(hm("19:00"));
-  await holdAndDrag(page, { x: c.x(0), y: c.y(hm("22:00")) }, { x: c.x(0), y: c.y(hm("23:40")) });
-  await shot(page, dir, "home-drag-midnight");
-  await cancelGesture(page);
+  await scene(page, dir, "home-drag-midnight", async () => {
+    const c = await open(hm("19:00"));
+    await holdAndDrag(page, { x: c.x(0), y: c.y(hm("22:00")) }, { x: c.x(0), y: c.y(hm("23:40")) });
+    return () => cancelGesture(page);
+  });
+  if (wanted("home-precision")) {
+    await page.goto(`${DEV_URL}/settings`);
+    await settle(page);
+    await pickCreateMethod(page, "Precision");
+    await scene(page, dir, "home-precision", async () => {
+      const c = await open();
+      await page.mouse.click(c.x(3), c.y(hm("09:40"))); // start placed
+      await holdAndDrag(page, { x: c.x(3), y: c.y(hm("11:20")) }, { x: c.x(3), y: c.y(hm("11:35")) });
+      return () => cancelGesture(page);
+    });
+    await page.goto(`${DEV_URL}/settings`);
+    await settle(page);
+    await pickCreateMethod(page, "Draw");
+  }
 
-  await page.goto(`${DEV_URL}/settings`);
-  await settle(page);
-  await pickCreateMethod(page, "Precision");
-  c = await open();
-  await page.mouse.click(c.x(3), c.y(hm("09:40"))); // start placed
-  await holdAndDrag(page, { x: c.x(3), y: c.y(hm("11:20")) }, { x: c.x(3), y: c.y(hm("11:35")) });
-  await shot(page, dir, "home-precision");
-  await cancelGesture(page);
-  await page.goto(`${DEV_URL}/settings`);
-  await settle(page);
-  await pickCreateMethod(page, "Draw");
+  // Day rail and camera (T42): rail click → jump; held rail drag → day-pick; calendar spiral.
+  await scene(page, dir, "home-rail-click", async () => {
+    await open();
+    await clickRailDayBelow(page, "Day rail");
+  });
+  await scene(page, dir, "home-rail-pick", async () => {
+    await open();
+    return holdOnRail(page, "Day rail", 40);
+  });
+  await scene(page, dir, "home-calendar", async () => {
+    await open();
+    await openCalendar(page);
+  });
+  await scene(page, dir, "home-calendar-pick", async () => {
+    await open();
+    await openCalendar(page);
+    await page.locator(".msp__card.is-focus").click(); // September 2026 → its days
+    const day = page.locator(`.msp__day[aria-label='${CALENDAR_PICK_DATE}']`);
+    await day.click(); // centres the day
+    await day.click(); // picks it: handoff, Home lands on that day
+  });
 }
 
 /** Group sandbox at 100%, Day 1 05:00 at the top: Wake (Dot 06:00), Run 07:00–08:00. */
@@ -413,15 +486,7 @@ async function groupScenes(page, manifest, dir) {
     await page.goto(`${DEV_URL}/library/groups/${manifest.groupId}`);
     await settle(page);
     await expectZoom(page, 300);
-    return page;
   };
-
-  await open();
-  await shot(page, dir, "sandbox-z300");
-  await zoom(page, -20);
-  await expectZoom(page, 100);
-  await shot(page, dir, "sandbox-z100");
-
   const at100 = async () => {
     await open();
     await zoom(page, -20);
@@ -429,70 +494,90 @@ async function groupScenes(page, manifest, dir) {
     return placeCanvas(page, "group", hm("05:00"));
   };
 
-  let c = await at100();
-  await page.mouse.move(c.x(0), c.y(hm("06:00"))); // Wake, a Dot (handles paint only on Dots)
-  await shot(page, dir, "sandbox-hover");
+  await scene(page, dir, "sandbox-z300", () => open());
+  await scene(page, dir, "sandbox-z100", async () => {
+    await open();
+    await zoom(page, -20);
+    await expectZoom(page, 100);
+  });
+  await scene(page, dir, "sandbox-hover", async () => {
+    const c = await at100();
+    await page.mouse.move(c.x(0), c.y(hm("06:00"))); // Wake, a Dot (handles paint only on Dots)
+  });
+  await scene(page, dir, "sandbox-select", async () => {
+    const c = await at100();
+    await page.mouse.click(c.x(0), c.y(hm("07:30")));
+    await page.mouse.move(c.x(3), c.y(hm("10:00")));
+  });
+  await scene(page, dir, "sandbox-drag-move", async () => {
+    const c = await at100();
+    await holdAndDrag(page, { x: c.x(0), y: c.y(hm("07:30")) }, { x: c.x(0), y: c.y(hm("08:40")) });
+    return () => cancelGesture(page);
+  });
+  await scene(page, dir, "sandbox-drag-resize-end", async () => {
+    const c = await at100();
+    await holdAndDrag(page, { x: c.x(0), y: c.y(hm("08:00")) }, { x: c.x(0), y: c.y(hm("09:10")) });
+    return () => cancelGesture(page);
+  });
+  await scene(page, dir, "sandbox-draw", async () => {
+    const c = await at100();
+    await holdAndDrag(page, { x: c.x(0), y: c.y(hm("10:10")) }, { x: c.x(0), y: c.y(hm("11:40")) });
+    return () => cancelGesture(page);
+  });
+  if (wanted("sandbox-precision")) {
+    await open();
+    await pickCreateMethod(page, "Precision");
+    await scene(page, dir, "sandbox-precision", async () => {
+      const c = await at100();
+      await page.mouse.click(c.x(0), c.y(hm("10:10")));
+      await holdAndDrag(page, { x: c.x(0), y: c.y(hm("11:40")) }, { x: c.x(0), y: c.y(hm("11:55")) });
+      return () => cancelGesture(page);
+    });
+    await open();
+    await pickCreateMethod(page, "Draw");
+  }
 
-  c = await at100();
-  await page.mouse.click(c.x(0), c.y(hm("07:30")));
-  await page.mouse.move(c.x(3), c.y(hm("10:00")));
-  await shot(page, dir, "sandbox-select");
-
-  c = await at100();
-  await holdAndDrag(page, { x: c.x(0), y: c.y(hm("07:30")) }, { x: c.x(0), y: c.y(hm("08:40")) });
-  await shot(page, dir, "sandbox-drag-move");
-  await cancelGesture(page);
-
-  c = await at100();
-  await holdAndDrag(page, { x: c.x(0), y: c.y(hm("08:00")) }, { x: c.x(0), y: c.y(hm("09:10")) });
-  await shot(page, dir, "sandbox-drag-resize-end");
-  await cancelGesture(page);
-
-  c = await at100();
-  await holdAndDrag(page, { x: c.x(0), y: c.y(hm("10:10")) }, { x: c.x(0), y: c.y(hm("11:40")) });
-  await shot(page, dir, "sandbox-draw");
-  await cancelGesture(page);
-
-  await open();
-  await pickCreateMethod(page, "Precision");
-  c = await at100();
-  await page.mouse.click(c.x(0), c.y(hm("10:10")));
-  await holdAndDrag(page, { x: c.x(0), y: c.y(hm("11:40")) }, { x: c.x(0), y: c.y(hm("11:55")) });
-  await shot(page, dir, "sandbox-precision");
-  await cancelGesture(page);
-  await open();
-  await pickCreateMethod(page, "Draw");
+  // Day rail and camera (T42).
+  await scene(page, dir, "sandbox-rail-click", async () => {
+    await open();
+    await clickRailDayBelow(page, "Group day rail");
+  });
+  await scene(page, dir, "sandbox-rail-pick", async () => {
+    await open();
+    return holdOnRail(page, "Group day rail", 40);
+  });
 }
 
 /** Step 3: open each screen on the fixed date and screenshot it. */
 async function captureScenes(page, manifest, dir) {
-  // Home + Review on the fixed day; editor opened from the Review list (a real user path).
-  await openHomeAt(page, manifest.editorActivityId, manifest.date);
-  await page.locator(".activity-row", { hasText: "Deep work" }).click();
-  await page.locator(CLOSE_EDITOR).waitFor();
-  await shot(page, dir, "editor");
-
-  // Home + Review at three zooms.
-  await page.click(CLOSE_EDITOR);
-  await expectZoom(page, 100);
-  await shot(page, dir, "home-z100");
-  await zoom(page, -5);
-  await expectZoom(page, 50);
-  await shot(page, dir, "home-z50");
-  await zoom(page, 15);
-  await expectZoom(page, 200);
-  await shot(page, dir, "home-z200");
+  // Home + Review on the fixed day; editor opened from the Review list (a real user path),
+  // then Home + Review at three zooms.
+  if (["editor", "home-z100", "home-z50", "home-z200"].some(wanted)) {
+    await openHomeAt(page, manifest.editorActivityId, manifest.date);
+    await page.locator(".activity-row", { hasText: "Deep work" }).click();
+    await page.locator(CLOSE_EDITOR).waitFor();
+    await shot(page, dir, "editor");
+    await page.click(CLOSE_EDITOR);
+    await expectZoom(page, 100);
+    await shot(page, dir, "home-z100");
+    await zoom(page, -5);
+    await expectZoom(page, 50);
+    await shot(page, dir, "home-z50");
+    await zoom(page, 15);
+    await expectZoom(page, 200);
+    await shot(page, dir, "home-z200");
+  }
 
   // Evening of the same day: the plan (washed colour) and the overnight activity.
-  await openHomeAt(page, manifest.eveningActivityId, manifest.date);
-  await shot(page, dir, "home-evening");
+  await scene(page, dir, "home-evening", () => openHomeAt(page, manifest.eveningActivityId, manifest.date));
 
   // Sandbox opens at 300% around noon; zoom out so every member (6h, 7–8h, 20h → Day 2) is on screen.
-  await page.goto(`${DEV_URL}/library/groups/${manifest.groupId}`);
-  await settle(page);
-  await zoom(page, -25);
-  await expectZoom(page, 50);
-  await shot(page, dir, "sandbox");
+  await scene(page, dir, "sandbox", async () => {
+    await page.goto(`${DEV_URL}/library/groups/${manifest.groupId}`);
+    await settle(page);
+    await zoom(page, -25);
+    await expectZoom(page, 50);
+  });
 
   for (const [name, path] of [
     ["library-categories", "/library/categories"],
@@ -500,9 +585,10 @@ async function captureScenes(page, manifest, dir) {
     ["library-groups", "/library/groups"],
     ["settings", "/settings"],
   ]) {
-    await page.goto(`${DEV_URL}${path}`);
-    await settle(page);
-    await shot(page, dir, name);
+    await scene(page, dir, name, async () => {
+      await page.goto(`${DEV_URL}${path}`);
+      await settle(page);
+    });
   }
 
   // Gesture scenes (T41); each cancels its gesture, so nothing is saved.
@@ -513,17 +599,19 @@ async function captureScenes(page, manifest, dir) {
   // Last, because it edits the fixture: write a note in Markdown and render it (markdown-it +
   // Tiptap), where a CSP style or script rule would bite first. Filling the Source tab is
   // deterministic; typing into the rich editor depended on where the click left the cursor.
-  await openHomeAt(page, manifest.editorActivityId, manifest.date);
-  await page.locator(".activity-row", { hasText: "Deep work" }).click();
-  await page.locator(".note-tab", { hasText: "Source" }).click();
-  const source = page.locator(".note-panel--source");
-  await source.scrollIntoViewIfNeeded();
-  await source.fill(NOTE_MARKDOWN);
-  await page.locator(".note-tab", { hasText: "Write" }).click();
-  await page.evaluate(() => document.activeElement?.blur()); // no blinking caret in the shot
-  await shot(page, dir, "editor-note");
-  await page.locator(".note-tab", { hasText: "Source" }).click();
-  await shot(page, dir, "editor-note-source");
+  if (["editor-note", "editor-note-source"].some(wanted)) {
+    await openHomeAt(page, manifest.editorActivityId, manifest.date);
+    await page.locator(".activity-row", { hasText: "Deep work" }).click();
+    await page.locator(".note-tab", { hasText: "Source" }).click();
+    const source = page.locator(".note-panel--source");
+    await source.scrollIntoViewIfNeeded();
+    await source.fill(NOTE_MARKDOWN);
+    await page.locator(".note-tab", { hasText: "Write" }).click();
+    await page.evaluate(() => document.activeElement?.blur()); // no blinking caret in the shot
+    await shot(page, dir, "editor-note");
+    await page.locator(".note-tab", { hasText: "Source" }).click();
+    await shot(page, dir, "editor-note-source");
+  }
 }
 
 function compare(currentDir) {
@@ -531,7 +619,7 @@ function compare(currentDir) {
   rmSync(diffDir, { recursive: true, force: true });
   mkdirSync(diffDir, { recursive: true });
   let failed = 0;
-  for (const file of readdirSync(BASELINE_DIR).filter((f) => f.endsWith(".png"))) {
+  for (const file of readdirSync(BASELINE_DIR).filter((f) => f.endsWith(".png") && wanted(f))) {
     const cur = join(currentDir, file);
     if (!existsSync(cur)) {
       log(`MISSING ${file}`);
