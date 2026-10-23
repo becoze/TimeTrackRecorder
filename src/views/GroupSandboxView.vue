@@ -500,10 +500,6 @@ onUnmounted(() => {
 .segment {
   flex: 0 0 auto;
 }
-.segment :deep(.segment-btn) {
-  padding: 6px 12px;
-  font-size: 12px;
-}
 .import-wrap {
   position: relative;
   flex: 0 0 auto;

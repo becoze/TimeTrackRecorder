@@ -1,6 +1,6 @@
 <script setup lang="ts" generic="T extends string">
 // One two-way segment toggle (V3.3 T44): the Draw / Precision create method in Settings and in
-// the sandbox header. Each host sets its own size (padding, font size) and hover.
+// the sandbox header — one look everywhere (T44 decision E3: compact size, hover on the unselected).
 defineProps<{
   modelValue: T;
   options: { value: T; label: string }[];
@@ -41,7 +41,9 @@ const emit = defineEmits<{ "update:modelValue": [value: T] }>();
 .segment-btn {
   border: none;
   background: transparent;
+  padding: 6px 12px;
   font: inherit;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   color: var(--color-text-muted);
@@ -54,5 +56,10 @@ const emit = defineEmits<{ "update:modelValue": [value: T] }>();
 .segment-btn.active {
   background: var(--color-accent);
   color: #fff;
+}
+
+.segment-btn:hover:not(.active) {
+  background: var(--color-surface);
+  color: var(--color-text);
 }
 </style>

@@ -355,16 +355,6 @@ function confirmReplaceImport() {
   line-height: 1.4;
 }
 
-.segment :deep(.segment-btn) {
-  padding: var(--space-2) var(--space-3);
-  font-size: 13px;
-}
-
-.segment :deep(.segment-btn:hover:not(.active)) {
-  background: var(--color-surface);
-  color: var(--color-text);
-}
-
 .actions {
   display: flex;
   flex-wrap: wrap;
