@@ -98,63 +98,9 @@ function confirmDelete() {
   </section>
 </template>
 
+<style scoped src="../../styles/shared/library.css"></style>
+
 <style scoped>
-.page {
-  position: relative;
-}
-.tree-card {
-  display: flex;
-  flex-direction: column;
-  width: 50%;
-  max-height: min(36rem, calc(100vh - 12rem));
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  box-shadow: 0 6px 18px color-mix(in srgb, var(--color-text) 10%, transparent);
-}
-.card-body {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 auto;
-  min-height: 0;
-  min-width: 0;
-}
-.tree-head {
-  flex: 0 0 auto;
-  padding: 10px 12px 8px;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--color-text);
-}
-.tree-scroll {
-  position: relative;
-  flex: 1 1 auto;
-  width: 100%;
-  min-width: 0;
-  min-height: 8rem;
-  overflow: auto;
-  padding: 4px 10px 8px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-text-muted) transparent;
-}
-.tree-scroll::-webkit-scrollbar {
-  width: 4px;
-}
-.tree-scroll::-webkit-scrollbar-button {
-  display: none;
-  width: 0;
-  height: 0;
-}
-.tree-scroll::-webkit-scrollbar-thumb {
-  background: var(--color-text-muted);
-  border-radius: 999px;
-}
-.tree-scroll::-webkit-scrollbar-track {
-  background: transparent;
-}
 .tree-foot {
   flex: 0 0 auto;
   display: flex;
@@ -201,63 +147,5 @@ function confirmDelete() {
   color: #c53030;
   background: color-mix(in srgb, #c53030 10%, transparent);
 }
-.empty,
-.err {
-  font-size: 13px;
-  margin: 0 0 8px;
-}
-.err {
-  color: #c53030;
-  padding: 0 12px;
-}
-.btn {
-  border: 1px solid var(--color-border);
-  background: var(--color-bg);
-  color: var(--color-text);
-  border-radius: 6px;
-  padding: 6px 10px;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.btn.primary {
-  border-color: var(--color-accent);
-  background: var(--color-accent);
-  color: #fff;
-}
-.btn.danger {
-  color: #c53030;
-}
-.overlay {
-  position: fixed;
-  inset: 0;
-  background: color-mix(in srgb, var(--color-text) 28%, transparent);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-4);
-  z-index: 30;
-}
-.dialog {
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: var(--space-4);
-  max-width: 22rem;
-}
-.dialog h3 {
-  margin: 0 0 var(--space-2);
-  font-size: 15px;
-}
-.dialog p {
-  margin: 0 0 var(--space-3);
-  font-size: 13px;
-  color: var(--color-text-muted);
-}
-.dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-2);
-}
+
 </style>

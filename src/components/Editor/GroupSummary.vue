@@ -94,6 +94,8 @@ function onActivate(id: number) {
   </section>
 </template>
 
+<style scoped src="../../styles/shared/summary.css"></style>
+
 <style scoped>
 .summary {
   height: 100%;
@@ -111,23 +113,6 @@ function onActivate(id: number) {
   margin: 0;
   font-size: 1.25rem;
   font-weight: 600;
-}
-
-.card {
-  margin: 0 0 var(--space-4);
-  padding: var(--space-4);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-}
-
-.card-title {
-  margin: 0 0 var(--space-3);
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
 }
 
 .dur-grid {
@@ -149,16 +134,6 @@ function onActivate(id: number) {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
-}
-
-.muted {
-  margin: 0;
-  font-size: 13px;
-  color: var(--color-text-muted);
-}
-
-.empty {
-  margin: 0;
 }
 
 .hint {
@@ -188,63 +163,4 @@ function onActivate(id: number) {
   padding: 0;
 }
 
-.activity-row {
-  display: grid;
-  grid-template-columns: 10px 1fr auto;
-  gap: var(--space-3);
-  align-items: center;
-  padding: var(--space-2) 0;
-  border-top: 1px solid var(--color-border);
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-}
-
-.activity-row:first-child {
-  border-top: none;
-  padding-top: 0;
-}
-
-.activity-row:hover {
-  background: var(--color-bg);
-}
-
-.activity-row:focus-visible {
-  outline: 2px solid var(--color-text-muted);
-  outline-offset: 2px;
-}
-
-.swatch {
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-  flex-shrink: 0;
-}
-
-.activity-main {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.topic {
-  font-weight: 600;
-  font-size: 13px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.time-range {
-  font-size: 12px;
-  color: var(--color-text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.dur {
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-muted);
-  white-space: nowrap;
-}
 </style>

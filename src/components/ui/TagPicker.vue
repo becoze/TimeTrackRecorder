@@ -1,0 +1,241 @@
+<script setup lang="ts">
+// One tag picker for the activity, member and template editors (V3.3 T44): chips, "+ Tags",
+// the tag tree pop-up, "Edit tags" and click-away. The host passes the tag ids, its wrapper
+// class and label, and keeps its own Esc order by asking `isOpen` / `escape()` first.
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { useRouter } from "vue-router";
+import CategoryBranch from "../Library/CategoryBranch.vue";
+import CategoryTag from "../Library/CategoryTag.vue";
+import { useCategories } from "../../composables/useCategories";
+
+const props = defineProps<{
+  /** Selected tag ids, in pick order. */
+  modelValue: number[];
+  /** Locked (activity editor: plan members) — no chip ×, no "+ Tags". */
+  disabled?: boolean;
+  /** Changing it (switching item) closes the pop. */
+  resetKey?: unknown;
+}>();
+
+const emit = defineEmits<{
+  "update:modelValue": [ids: number[]];
+  /** The pop is opening (the template editor closes its colour picker). */
+  open: [];
+}>();
+
+const router = useRouter();
+const { flat: categoryFlat, tree: categoryTree } = useCategories();
+const isOpen = ref(false);
+const fieldRef = ref<HTMLElement | null>(null);
+const addRef = ref<HTMLButtonElement | null>(null);
+const popTop = ref(0);
+/** Tree branches the user collapsed (kept across items). */
+const expanded = ref<Record<number, boolean>>({});
+
+const selectedTags = computed(() =>
+  props.modelValue
+    .map((id) => categoryFlat.value.find((r) => r.category.id === id)?.category)
+    .filter((c): c is NonNullable<typeof c> => c != null),
+);
+
+function removeTag(id: number) {
+  emit("update:modelValue", props.modelValue.filter((x) => x !== id));
+}
+
+function toggleTag(id: number) {
+  if (props.modelValue.includes(id)) {
+    emit("update:modelValue", props.modelValue.filter((x) => x !== id));
+    return;
+  }
+  emit("update:modelValue", [...props.modelValue, id]);
+}
+
+function isSelected(id: number): boolean {
+  return props.modelValue.includes(id);
+}
+
+function isExpanded(id: number): boolean {
+  return expanded.value[id] !== false;
+}
+
+function toggleExpand(id: number, e: Event) {
+  e.stopPropagation();
+  expanded.value = { ...expanded.value, [id]: !isExpanded(id) };
+}
+
+function close() {
+  isOpen.value = false;
+}
+
+function toggle() {
+  if (props.disabled) return;
+  if (!isOpen.value) {
+    emit("open");
+    // Pin the pop's top while open so wrapping chips don't shift it.
+    popTop.value = (fieldRef.value?.offsetHeight ?? 0) + 4;
+  }
+  isOpen.value = !isOpen.value;
+}
+
+/** Esc: close, and give focus back to "+ Tags" if it was inside the pop. */
+function escape() {
+  const inPop = !!document.activeElement?.closest("[data-tag-pick]");
+  close();
+  if (inPop) addRef.value?.focus();
+}
+
+function onEditTags() {
+  close();
+  void router.push("/library/categories");
+}
+
+function onDocPointerDown(e: PointerEvent) {
+  if (!isOpen.value) return;
+  const t = e.target;
+  if (t instanceof Element && (t.closest("[data-tag-pick]") || t.closest("[data-tag-pick-toggle]"))) return;
+  close();
+}
+
+watch(
+  () => props.resetKey,
+  () => close(),
+);
+
+onMounted(() => document.addEventListener("pointerdown", onDocPointerDown, true));
+onUnmounted(() => document.removeEventListener("pointerdown", onDocPointerDown, true));
+
+defineExpose({ isOpen, escape, close });
+</script>
+
+<template>
+  <div ref="fieldRef" class="tag-field">
+    <slot name="label" />
+    <div class="cat-picks" aria-label="Tag">
+      <span v-for="cat in selectedTags" :key="cat.id" class="cat-pick">
+        <CategoryTag :name="cat.name" :colour="cat.colour" :clearable="!disabled" @clear="removeTag(cat.id)" />
+      </span>
+      <button
+        ref="addRef"
+        type="button"
+        class="cat-add"
+        data-tag-pick-toggle
+        :disabled="disabled"
+        :aria-expanded="isOpen"
+        @click="toggle"
+      >
+        + Tags
+      </button>
+    </div>
+    <div v-if="isOpen" class="tag-pop" data-tag-pick :style="{ top: `${popTop}px` }">
+      <div class="tag-pop-head">
+        <span>Tags</span>
+        <button type="button" class="tag-edit" @click="onEditTags">Edit tags</button>
+      </div>
+      <p v-if="categoryTree.length === 0" class="tag-empty">No tags yet.</p>
+      <ul v-else class="tag-tree">
+        <CategoryBranch
+          v-for="node in categoryTree"
+          :key="node.category.id"
+          :node="node"
+          :depth="0"
+          :moving-id="null"
+          :is-open="isSelected"
+          :is-expanded="isExpanded"
+          pick-mode
+          @toggle-expand="toggleExpand"
+          @pick="(c) => toggleTag(c.id)"
+        />
+      </ul>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.cat-picks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.cat-pick,
+.cat-add {
+  border: none;
+  background: transparent;
+  padding: 0;
+}
+
+.cat-add {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.5rem;
+  border-radius: 999px;
+  border: 1px dashed var(--color-border);
+  background: var(--color-bg);
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.cat-add:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.tag-field {
+  position: relative;
+}
+
+.tag-pop {
+  position: absolute;
+  z-index: 12;
+  left: 0;
+  right: 0;
+  max-height: 18rem;
+  overflow: auto;
+  padding: 8px 8px 10px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--color-text) 18%, transparent);
+}
+
+.tag-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.tag-edit {
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+  color: var(--color-text);
+  border-radius: 6px;
+  padding: 2px 7px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  cursor: pointer;
+}
+
+.tag-empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.tag-tree {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 20px;
+}
+</style>

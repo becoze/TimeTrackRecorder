@@ -5,6 +5,12 @@ export const CREATE_METHOD_KEY = "create_method";
 
 export type CreateMethod = "draw" | "precision";
 
+/** The create-method toggle (Settings, sandbox header). */
+export const CREATE_METHOD_OPTIONS: { value: CreateMethod; label: string }[] = [
+  { value: "draw", label: "Draw" },
+  { value: "precision", label: "Precision" },
+];
+
 function parseMethod(raw: string | null): CreateMethod {
   return raw === "precision" ? "precision" : "draw";
 }

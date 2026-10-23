@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
 import GroupCanvas from "../components/Timeline/GroupCanvas.vue";
 import DayRail from "../components/Timeline/DayRail.vue";
+import SegmentControl from "../components/ui/SegmentControl.vue";
 import GroupMemberPane from "../components/Editor/GroupMemberPane.vue";
 import GroupSummary from "../components/Editor/GroupSummary.vue";
 import GroupImportOverlay from "../components/Editor/GroupImportOverlay.vue";
@@ -12,7 +13,7 @@ import { useGroupSandboxCamera } from "../composables/useGroupSandboxCamera";
 import { useTemplates } from "../composables/useTemplates";
 import { useGroupTemplates } from "../composables/useGroupTemplates";
 import { useGroupMembers } from "../composables/useGroupMembers";
-import type { CreateMethod } from "../composables/useCreateMethod";
+import { CREATE_METHOD_OPTIONS, type CreateMethod } from "../composables/useCreateMethod";
 import { useRightClickExit } from "../composables/useRightClickExit";
 import { useReduceMotion } from "../composables/useReduceMotion";
 import {
@@ -344,28 +345,12 @@ onUnmounted(() => {
         @input="onNameInput"
         @blur="flushName"
       />
-      <div class="segment" role="radiogroup" aria-label="Create method">
-        <button
-          type="button"
-          class="segment-btn"
-          role="radio"
-          :aria-checked="createMethod === 'draw'"
-          :class="{ active: createMethod === 'draw' }"
-          @click="onPick('draw')"
-        >
-          Draw
-        </button>
-        <button
-          type="button"
-          class="segment-btn"
-          role="radio"
-          :aria-checked="createMethod === 'precision'"
-          :class="{ active: createMethod === 'precision' }"
-          @click="onPick('precision')"
-        >
-          Precision
-        </button>
-      </div>
+      <SegmentControl
+        :model-value="createMethod"
+        :options="CREATE_METHOD_OPTIONS"
+        label="Create method"
+        @update:model-value="onPick"
+      />
       <div class="import-wrap" data-pomodoro-builder>
         <button
           type="button"
@@ -514,29 +499,10 @@ onUnmounted(() => {
 }
 .segment {
   flex: 0 0 auto;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-  background: var(--color-bg);
 }
-.segment-btn {
-  border: none;
-  background: transparent;
+.segment :deep(.segment-btn) {
   padding: 6px 12px;
-  font: inherit;
   font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  color: var(--color-text-muted);
-}
-.segment-btn + .segment-btn {
-  border-left: 1px solid var(--color-border);
-}
-.segment-btn.active {
-  background: var(--color-accent);
-  color: #fff;
 }
 .import-wrap {
   position: relative;

@@ -1,10 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
-import { useRouter } from "vue-router";
 import { useActivities } from "../../composables/useActivities";
 import { useCreateMethod } from "../../composables/useCreateMethod";
 import { useTimelineViewport } from "../../composables/useTimelineViewport";
-import CategoryBranch from "../Library/CategoryBranch.vue";
 import { COLOUR_CYCLE } from "../../lib/timeline/colourCycle";
 import {
   aoLocalEndDate,
@@ -20,12 +18,11 @@ import { parseTimeToMinutes, snapMinutes } from "../../lib/timeline/timeMath";
 import { DOING_END, hasStarted, isDoingEnd } from "../../lib/timeline/doing";
 import type { ActivityObject } from "../../lib/models/types";
 import AoNoteEditor from "./AoNoteEditor.vue";
-import CategoryTag from "../Library/CategoryTag.vue";
+import TagPicker from "../ui/TagPicker.vue";
 import { useCategories } from "../../composables/useCategories";
 import { useTemplates } from "../../composables/useTemplates";
 import { usePlans } from "../../composables/usePlans";
 
-const router = useRouter();
 const {
   selected,
   dismiss,
@@ -37,8 +34,7 @@ const {
   saveError,
   showSaveError,
 } = useActivities();
-const { load: loadCategories, flat: categoryFlat, tree: categoryTree } =
-  useCategories();
+const { load: loadCategories, flat: categoryFlat } = useCategories();
 const { load: loadTemplates, templates } = useTemplates();
 const templatePick = ref("");
 const { precisionBusy } = useCreateMethod();
@@ -53,11 +49,7 @@ const startTime = ref("00:00");
 const endTime = ref("00:00");
 const colour = ref<string | null>(null);
 const categoryIds = ref<number[]>([]);
-const tagPickOpen = ref(false);
-const tagFieldRef = ref<HTMLElement | null>(null);
-const tagAddRef = ref<HTMLButtonElement | null>(null);
-const tagPopTop = ref(0);
-const pickExpanded = ref<Record<number, boolean>>({});
+const tagPicker = ref<InstanceType<typeof TagPicker> | null>(null);
 const confirmDelete = ref(false);
 const confirmUngroup = ref(false);
 const {
@@ -145,7 +137,7 @@ async function hydrateFromSelected() {
     endTime.value = "00:00";
     colour.value = null;
     categoryIds.value = [];
-    tagPickOpen.value = false;
+    tagPicker.value?.close();
     saveError.value = null;
     confirmSwap.value = false;
     pendingSwap.value = null;
@@ -289,84 +281,15 @@ function onColourPick(hex: string) {
   void persist({ colour: hex });
 }
 
-const selectedTags = computed(() =>
-  categoryIds.value
-    .map((id) => categoryFlat.value.find((r) => r.category.id === id)?.category)
-    .filter((c): c is NonNullable<typeof c> => c != null),
-);
-
 function persistTagIds(next: number[]) {
   categoryIds.value = next;
   void persist({ category_ids: next });
 }
 
-function removeTag(id: number) {
+/** The picker's new tag list: plan members are locked, and a selection is needed. */
+function onTagIds(next: number[]) {
   if (!selected.value || plan.value) return;
-  persistTagIds(categoryIds.value.filter((x) => x !== id));
-}
-
-function toggleTag(id: number) {
-  if (plan.value) return;
-  if (!selected.value) return;
-  if (categoryIds.value.includes(id)) {
-    persistTagIds(categoryIds.value.filter((x) => x !== id));
-    return;
-  }
-  persistTagIds([...categoryIds.value, id]);
-}
-
-function isPickSelected(id: number): boolean {
-  return categoryIds.value.includes(id);
-}
-
-function isPickExpanded(id: number): boolean {
-  return pickExpanded.value[id] !== false;
-}
-
-function togglePickExpand(id: number, e: Event) {
-  e.stopPropagation();
-  pickExpanded.value = {
-    ...pickExpanded.value,
-    [id]: !isPickExpanded(id),
-  };
-}
-
-function pickRowStyle(): Record<string, string> {
-  return {};
-}
-
-function closeTagPick() {
-  tagPickOpen.value = false;
-}
-
-function toggleTagPick() {
-  if (plan.value) return;
-  // Pin the pop's top while open so wrapping chips don't shift it.
-  if (!tagPickOpen.value) tagPopTop.value = (tagFieldRef.value?.offsetHeight ?? 0) + 4;
-  tagPickOpen.value = !tagPickOpen.value;
-}
-
-function escapeTagPick() {
-  const inPop = !!document.activeElement?.closest("[data-tag-pick]");
-  closeTagPick();
-  if (inPop) tagAddRef.value?.focus();
-}
-
-function onEditTags() {
-  closeTagPick();
-  void router.push("/library/categories");
-}
-
-function isTagPickToggle(el: EventTarget | null): boolean {
-  return el instanceof Element && !!el.closest("[data-tag-pick-toggle]");
-}
-
-function onDocTagPickDown(e: PointerEvent) {
-  if (!tagPickOpen.value) return;
-  const t = e.target;
-  if (t instanceof Element && t.closest("[data-tag-pick]")) return;
-  if (isTagPickToggle(t)) return;
-  closeTagPick();
+  persistTagIds(next);
 }
 
 async function onTemplateApply() {
@@ -579,9 +502,9 @@ function onKeydown(e: KeyboardEvent) {
   if (precisionBusy.value) return;
 
   if (e.key === "Escape") {
-    if (tagPickOpen.value) {
+    if (tagPicker.value?.isOpen) {
       e.preventDefault();
-      escapeTagPick();
+      tagPicker.value.escape();
       return;
     }
     if (confirmSwap.value) {
@@ -625,14 +548,12 @@ watch(
 
 onMounted(() => {
   window.addEventListener("keydown", onKeydown);
-  document.addEventListener("pointerdown", onDocTagPickDown, true);
   void loadCategories();
   void loadTemplates();
 });
 
 onUnmounted(() => {
   window.removeEventListener("keydown", onKeydown);
-  document.removeEventListener("pointerdown", onDocTagPickDown, true);
   clearTimers();
 });
 </script>
@@ -751,59 +672,15 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <div ref="tagFieldRef" class="field tag-field">
-        <span class="label">Tag</span>
-        <div class="cat-picks" aria-label="Tag">
-          <span v-for="cat in selectedTags" :key="cat.id" class="cat-pick">
-            <CategoryTag
-              :name="cat.name"
-              :colour="cat.colour"
-              :clearable="plan == null"
-              @clear="removeTag(cat.id)"
-            />
-          </span>
-          <button
-            ref="tagAddRef"
-            type="button"
-            class="cat-add"
-            data-tag-pick-toggle
-            :disabled="plan != null"
-            :aria-expanded="tagPickOpen"
-            @click="toggleTagPick"
-          >
-            + Tags
-          </button>
-        </div>
-        <div
-          v-if="tagPickOpen"
-          class="tag-pop"
-          data-tag-pick
-          :style="{ top: `${tagPopTop}px` }"
-        >
-          <div class="tag-pop-head">
-            <span>Tags</span>
-            <button type="button" class="tag-edit" @click="onEditTags">
-              Edit tags
-            </button>
-          </div>
-          <p v-if="categoryTree.length === 0" class="tag-empty">No tags yet.</p>
-          <ul v-else class="tag-tree">
-            <CategoryBranch
-              v-for="node in categoryTree"
-              :key="node.category.id"
-              :node="node"
-              :depth="0"
-              :moving-id="null"
-              :is-open="isPickSelected"
-              :is-expanded="isPickExpanded"
-              :row-style="pickRowStyle"
-              pick-mode
-              @toggle-expand="togglePickExpand"
-              @pick="(c) => toggleTag(c.id)"
-            />
-          </ul>
-        </div>
-      </div>
+      <TagPicker
+        ref="tagPicker"
+        class="field"
+        :model-value="categoryIds"
+        :disabled="plan != null"
+        @update:model-value="onTagIds"
+      >
+        <template #label><span class="label">Tag</span></template>
+      </TagPicker>
 
       <div class="field">
         <span class="label">
@@ -1024,6 +901,8 @@ onUnmounted(() => {
   </aside>
 </template>
 
+<style scoped src="../../styles/shared/editor.css"></style>
+
 <style scoped>
 .property-editor {
   /* existing anchor for plan block */
@@ -1038,17 +917,6 @@ onUnmounted(() => {
   font-family: var(--font-sans);
   box-sizing: border-box;
 }
-
-.editor-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--color-border);
-  flex: 0 0 auto;
-}
-
 .editor-head-actions {
   display: flex;
   align-items: center;
@@ -1057,62 +925,11 @@ onUnmounted(() => {
 }
 
 .btn-reveal {
-  padding: var(--space-1) var(--space-2);
-  font-size: 12px;
   white-space: nowrap;
-}
-
-.editor-title {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.eyebrow {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
-}
-
-.kind {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--color-text);
-}
-
-.icon-btn {
-  width: 28px;
-  height: 28px;
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  color: var(--color-text);
-  line-height: 1;
 }
 
 .icon-btn:hover {
   background: var(--color-bg);
-}
-
-.editor-body {
-  padding: var(--space-4);
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  flex: 1;
-  min-height: 0;
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
 }
 
 .field--row {
@@ -1136,28 +953,7 @@ onUnmounted(() => {
   gap: 8px;
 }
 
-.kind-switch {
-  border: 1px solid var(--color-border);
-  background: var(--color-bg);
-  color: var(--color-text-muted);
-  border-radius: 999px;
-  padding: 4px 10px;
-  font: inherit;
-  font-size: 11px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.kind-switch.on {
-  border-color: var(--color-accent);
-  background: color-mix(in srgb, var(--color-accent) 16%, var(--color-surface));
-  color: var(--color-text);
-}
-
 .doing-end {
-  border-color: var(--color-accent);
-  background: color-mix(in srgb, var(--color-accent) 16%, var(--color-surface));
-  color: var(--color-text);
   cursor: pointer;
 }
 
@@ -1190,17 +986,6 @@ onUnmounted(() => {
   padding: 1px 5px;
   border-radius: 2px;
 }
-
-.input {
-  border: 1px solid var(--color-border);
-  background: var(--color-bg);
-  color: var(--color-text);
-  border-radius: var(--radius-sm);
-  padding: var(--space-2) var(--space-3);
-  font: inherit;
-  font-size: 13px;
-}
-
 .input:focus {
   outline: 2px solid color-mix(in srgb, var(--color-accent) 45%, transparent);
   outline-offset: 1px;
@@ -1215,166 +1000,14 @@ onUnmounted(() => {
   font-size: 12px;
 }
 
-.swatches {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.swatch {
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-sm);
-  border: 2px solid transparent;
-  cursor: pointer;
-  padding: 0;
-}
-
-.swatch.active {
-  border-color: var(--color-text);
-  box-shadow: 0 0 0 2px var(--color-surface);
-}
-
 .swatch:hover {
   filter: brightness(0.95);
-}
-
-.cat-picks {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.cat-pick,
-.cat-add {
-  border: none;
-  background: transparent;
-  padding: 0;
-}
-
-.cat-add {
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  padding: 0.2rem 0.5rem;
-  border-radius: 999px;
-  border: 1px dashed var(--color-border);
-  background: var(--color-bg);
-  color: var(--color-text-muted);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.cat-add:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.tag-field {
-  position: relative;
-}
-
-.tag-pop {
-  position: absolute;
-  z-index: 12;
-  left: 0;
-  right: 0;
-  max-height: 18rem;
-  overflow: auto;
-  padding: 8px 8px 10px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  box-shadow: 0 1px 4px color-mix(in srgb, var(--color-text) 18%, transparent);
-}
-
-.tag-pop-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 6px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.tag-edit {
-  border: 1px solid var(--color-border);
-  background: var(--color-bg);
-  color: var(--color-text);
-  border-radius: 6px;
-  padding: 2px 7px;
-  font: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0;
-  text-transform: none;
-  cursor: pointer;
-}
-
-.tag-empty {
-  margin: 0;
-  font-size: 12px;
-  color: var(--color-text-muted);
-}
-
-.tag-tree {
-  list-style: none;
-  margin: 0;
-  padding: 0 0 0 20px;
-}
-
-.error {
-  margin: 0;
-  font-size: 12px;
-  color: var(--timeline-now);
-}
-
-.hint {
-  margin: 0;
-  font-size: 11px;
-  color: var(--color-text-muted);
-}
-
-.danger-zone {
-  margin-top: auto;
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--color-border);
-}
-
-.btn-danger {
-  width: 100%;
-  border: 1px solid #c53030;
-  background: #fff5f5;
-  color: #c53030;
-  border-radius: var(--radius-sm);
-  padding: var(--space-2) var(--space-3);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
 }
 
 .btn-danger:hover {
   background: #c53030;
   color: #fff;
 }
-
-.btn-secondary {
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
-  color: var(--color-text);
-  border-radius: var(--radius-sm);
-  padding: var(--space-2) var(--space-3);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
 .btn-secondary:hover {
   background: var(--color-bg);
 }

@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { useDatabase } from "../composables/useDatabase";
+import SegmentControl from "../components/ui/SegmentControl.vue";
 import {
+  CREATE_METHOD_OPTIONS,
   useCreateMethod,
   type CreateMethod,
 } from "../composables/useCreateMethod";
@@ -141,28 +143,12 @@ function confirmReplaceImport() {
         How new activities are placed on the timeline. Does not change existing
         blocks.
       </p>
-      <div class="segment" role="radiogroup" aria-label="Create method">
-        <button
-          type="button"
-          class="segment-btn"
-          role="radio"
-          :aria-checked="createMethod === 'draw'"
-          :class="{ active: createMethod === 'draw' }"
-          @click="onPick('draw')"
-        >
-          Draw
-        </button>
-        <button
-          type="button"
-          class="segment-btn"
-          role="radio"
-          :aria-checked="createMethod === 'precision'"
-          :class="{ active: createMethod === 'precision' }"
-          @click="onPick('precision')"
-        >
-          Precision
-        </button>
-      </div>
+      <SegmentControl
+        :model-value="createMethod"
+        :options="CREATE_METHOD_OPTIONS"
+        label="Create method"
+        @update:model-value="onPick"
+      />
       <ul class="hints">
         <li>
           <strong>Draw</strong> — click-drag a line, or click for a dot.
@@ -369,37 +355,12 @@ function confirmReplaceImport() {
   line-height: 1.4;
 }
 
-.segment {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-  background: var(--color-bg);
-}
-
-.segment-btn {
-  border: none;
-  background: transparent;
+.segment :deep(.segment-btn) {
   padding: var(--space-2) var(--space-3);
-  font: inherit;
   font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  color: var(--color-text-muted);
 }
 
-.segment-btn + .segment-btn {
-  border-left: 1px solid var(--color-border);
-}
-
-.segment-btn.active {
-  background: var(--color-accent);
-  color: #fff;
-}
-
-.segment-btn:hover:not(.active) {
+.segment :deep(.segment-btn:hover:not(.active)) {
   background: var(--color-surface);
   color: var(--color-text);
 }

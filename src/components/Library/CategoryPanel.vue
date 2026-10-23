@@ -158,6 +158,8 @@ const id = () => props.category.id;
   </div>
 </template>
 
+<style scoped src="../../styles/shared/panel.css"></style>
+
 <style scoped>
 .panel {
   position: relative;
@@ -171,92 +173,7 @@ const id = () => props.category.id;
   background: var(--color-surface);
   box-shadow: 0 1px 4px color-mix(in srgb, var(--color-text) 18%, transparent);
 }
-.chrome {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
-}
-.icon-btn {
-  width: 22px;
-  height: 22px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  background: var(--color-surface);
-  color: var(--color-text);
-  cursor: pointer;
-  font: inherit;
-  line-height: 1;
-  padding: 0;
-}
-.icon-btn.trash {
-  color: #c53030;
-}
-.field-row {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 10px;
-  font-size: 12px;
-  margin-bottom: 10px;
-}
-.inline {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-.inline.name {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.inline.colour {
-  position: relative;
-  flex: 0 0 auto;
-}
-.inp {
-  flex: 1 1 auto;
-  min-width: 0;
-  width: 100%;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  padding: 4px 6px;
-  font: inherit;
-}
-.swatch-one {
-  width: 18px;
-  height: 18px;
-  border-radius: 999px;
-  border: 1px solid var(--color-border);
-  padding: 0;
-  cursor: pointer;
-}
-.swatches {
-  position: absolute;
-  z-index: 6;
-  top: calc(100% + 4px);
-  left: 0;
-  width: 10.5rem;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0;
-  padding: 8px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  box-shadow: 0 6px 16px color-mix(in srgb, var(--color-text) 12%, transparent);
-}
-.swatch {
-  width: 18px;
-  height: 18px;
-  border: none;
-  border-radius: 4px;
-  cursor: pointer;
-}
+
 .used-row {
   position: relative;
   display: flex;

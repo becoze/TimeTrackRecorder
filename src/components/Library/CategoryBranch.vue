@@ -21,7 +21,8 @@ const props = withDefaults(
     movingId: number | null;
     isOpen: (id: number) => boolean;
     isExpanded: (id: number) => boolean;
-    rowStyle: (id: number) => Record<string, string>;
+    /** Library drag styling per row; the tag picker passes none. */
+    rowStyle?: (id: number) => Record<string, string>;
     pickMode?: boolean;
     usageLabel?: (id: number) => string;
   }>(),
@@ -132,7 +133,7 @@ const kidsStyle = computed(() => ({
       data-cat-row
       :data-cat-id="node.category.id"
       :data-cat-depth="depth"
-      :style="rowStyle(node.category.id)"
+      :style="rowStyle?.(node.category.id)"
     >
       <button
         v-if="node.children.length"

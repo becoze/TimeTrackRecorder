@@ -548,6 +548,47 @@ async function groupScenes(page, manifest, dir) {
   });
 }
 
+/** Open the tag pop of the editor on screen and wait for it. */
+async function openTagPop(page) {
+  await page.locator(".cat-add").click();
+  await page.locator(".tag-pop").waitFor();
+}
+
+/** Open a template's editor in Library → Templates. */
+async function openTemplate(page, topic) {
+  await page.goto(`${DEV_URL}/library/templates`);
+  await settle(page);
+  await page.locator("[data-tpl-row]", { hasText: topic }).click();
+  await page.locator(".panel-layer .tag-field").waitFor();
+}
+
+/** Shared UI pieces (T44): the tag pop in each editor, the template editor, the tag editor panel. */
+async function sharedUiScenes(page, manifest, dir) {
+  await scene(page, dir, "editor-tags", async () => {
+    await openHomeAt(page, manifest.editorActivityId, manifest.date);
+    await page.locator(".activity-row", { hasText: "Deep work" }).click();
+    await page.locator(CLOSE_EDITOR).waitFor();
+    await openTagPop(page);
+  });
+  await scene(page, dir, "sandbox-tags", async () => {
+    await page.goto(`${DEV_URL}/library/groups/${manifest.groupId}`);
+    await settle(page);
+    await page.locator(".activity-row", { hasText: "Run" }).click(); // Summary list selects the member
+    await openTagPop(page);
+  });
+  await scene(page, dir, "library-template", () => openTemplate(page, "Code review"));
+  await scene(page, dir, "library-template-tags", async () => {
+    await openTemplate(page, "Code review");
+    await openTagPop(page);
+  });
+  await scene(page, dir, "library-tag-panel", async () => {
+    await page.goto(`${DEV_URL}/library/categories`);
+    await settle(page);
+    await page.locator("[data-cat-row]", { hasText: "Health" }).locator(".tag-btn").click();
+    await page.locator(".panel-layer").waitFor();
+  });
+}
+
 /** Step 3: open each screen on the fixed date and screenshot it. */
 async function captureScenes(page, manifest, dir) {
   // Home + Review on the fixed day; editor opened from the Review list (a real user path),
@@ -595,6 +636,7 @@ async function captureScenes(page, manifest, dir) {
   await trackPointerId(page);
   await homeScenes(page, manifest, dir);
   await groupScenes(page, manifest, dir);
+  await sharedUiScenes(page, manifest, dir);
 
   // Last, because it edits the fixture: write a note in Markdown and render it (markdown-it +
   // Tiptap), where a CSP style or script rule would bite first. Filling the Source tab is
