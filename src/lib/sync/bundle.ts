@@ -389,6 +389,33 @@ function assertPlanMembers(
   });
 }
 
+/**
+ * A uuid is a row's identity, unique per table: one record list may not repeat it. Names both
+ * positions (`at` gives each row's path), so a broken file says where instead of failing in SQL.
+ */
+function assertUniqueUuids<R extends { uuid: string }>(rows: R[], at: (index: number) => string): void {
+  const first = new Map<string, number>();
+  rows.forEach((row, i) => {
+    const prior = first.get(row.uuid);
+    if (prior !== undefined) {
+      throw new Error(`Invalid bundle: ${at(i)}.uuid duplicates ${at(prior)}`);
+    }
+    first.set(row.uuid, i);
+  });
+}
+
+/** Group members share one table, so their uuids are unique across every group. */
+function assertUniqueMemberUuids(groups: ExportGroup[]): void {
+  const paths: string[] = [];
+  const members = groups.flatMap((group, gi) =>
+    group.members.map((m, mi) => {
+      paths.push(`group_templates[${gi}].members[${mi}]`);
+      return m;
+    }),
+  );
+  assertUniqueUuids(members, (i) => paths[i]);
+}
+
 /** Parse and validate a format_version 3 export bundle (older versions are rejected). */
 export function parseExportBundle(jsonText: string): ExportBundle {
   let parsed: unknown;
@@ -422,17 +449,24 @@ export function parseExportBundle(jsonText: string): ExportBundle {
     throw new Error("Invalid bundle: plan_instances must be an array");
   }
 
-  const categories = sortCategoriesParentFirst(parsed.categories.map(parseCategory));
+  const parsedCategories = parsed.categories.map(parseCategory);
+  assertUniqueUuids(parsedCategories, (i) => `categories[${i}]`);
+  const categories = sortCategoriesParentFirst(parsedCategories);
   const categoryUuids = new Set(categories.map((c) => c.uuid));
   const templates = parsed.templates.map(parseTemplate);
+  assertUniqueUuids(templates, (i) => `templates[${i}]`);
   const group_templates = parsed.group_templates.map(parseGroup);
+  assertUniqueUuids(group_templates, (i) => `group_templates[${i}]`);
+  assertUniqueMemberUuids(group_templates);
   assertCategoryUuids(templates, "templates", categoryUuids);
   group_templates.forEach((group, gi) =>
     assertCategoryUuids(group.members, `group_templates[${gi}].members`, categoryUuids),
   );
   const activities = parsed.activities.map(parseActivity);
+  assertUniqueUuids(activities, (i) => `activities[${i}]`);
   assertCategoryUuids(activities, "activities", categoryUuids);
   const plan_instances = parsed.plan_instances.map(parsePlanInstance);
+  assertUniqueUuids(plan_instances, (i) => `plan_instances[${i}]`);
   assertPlanMembers(plan_instances, activities);
 
   return {

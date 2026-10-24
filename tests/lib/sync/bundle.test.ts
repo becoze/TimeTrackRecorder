@@ -114,6 +114,34 @@ describe("malformed input is rejected with the field named (T33)", () => {
   });
 });
 
+describe("duplicate uuids are rejected with both positions named (T45, QA-N12)", () => {
+  const twice = <K extends "activities" | "categories" | "templates" | "plan_instances">(list: K) => {
+    const o = valid();
+    return { ...o, [list]: [o[list][0], { ...o[list][0] }] };
+  };
+  const member = valid().group_templates[0].members[0];
+  test.each([
+    ["activities", twice("activities"), "activities[1].uuid duplicates activities[0]"],
+    ["categories", { ...valid(), categories: [valid().categories[0], { ...valid().categories[0] }] }, "categories[1].uuid duplicates categories[0]"],
+    ["templates", twice("templates"), "templates[1].uuid duplicates templates[0]"],
+    ["plans", twice("plan_instances"), "plan_instances[1].uuid duplicates plan_instances[0]"],
+    ["groups", { ...valid(), group_templates: [valid().group_templates[0], { ...valid().group_templates[0], members: [] }] }, "group_templates[1].uuid duplicates group_templates[0]"],
+    ["members of one group", withGroup({ members: [member, { ...member }] }), "group_templates[0].members[1].uuid duplicates group_templates[0].members[0]"],
+    [
+      "members of two groups",
+      { ...valid(), group_templates: [valid().group_templates[0], { ...valid().group_templates[0], uuid: "g2", members: [{ ...member }] }] },
+      "group_templates[1].members[0].uuid duplicates group_templates[0].members[0]",
+    ],
+  ])("%s", (_name, bundle, message) => {
+    expect(() => parse(bundle)).toThrow(message);
+  });
+
+  test("the same uuid in two different lists is fine (different tables)", () => {
+    const o = valid();
+    expect(() => parse({ ...o, templates: [{ ...o.templates[0], uuid: "a1" }] })).not.toThrow();
+  });
+});
+
 describe("category tree (T33)", () => {
   const cat = (uuid: string, parent_uuid: string | null) => ({ uuid, name: uuid.toUpperCase(), colour: null, parent_uuid, updated_at: T, deleted_at: null });
   const withCats = (categories: ReturnType<typeof cat>[]) => ({ ...valid(), categories });

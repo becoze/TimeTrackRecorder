@@ -157,11 +157,12 @@ export async function updateCategory(
 }
 
 /** Reparent and/or reorder. `beforeId` = insert before that sibling (same new parent). */
+/** Move a category under `parentId`, before `beforeId` (null = last); returns the parent's new child order and the stamp. */
 export async function moveCategory(
   id: number,
   parentId: number | null,
   beforeId: number | null,
-): Promise<void> {
+): Promise<{ order: number[]; stamp: string }> {
   const live = await listLiveCategories();
   if (parentId != null && !canAttachAsChild(live, id, parentId)) {
     throw new Error("Illegal category drop");
@@ -173,6 +174,7 @@ export async function moveCategory(
   const at = beforeId != null ? ids.indexOf(beforeId) : -1;
   if (at >= 0) ids.splice(at, 0, id);
   else ids.push(id);
+  const stamp = new Date().toISOString();
   // One statement: each sibling's position is its index in the new order.
   await runBatch([
     {
@@ -180,9 +182,10 @@ export async function moveCategory(
        SET parent_id = $1, updated_at = $3,
            sort_order = (SELECT key + 1 FROM json_each($2) WHERE value = categories.id)
        WHERE id IN (SELECT value FROM json_each($2))`,
-      args: [parentId, JSON.stringify(ids), new Date().toISOString()],
+      args: [parentId, JSON.stringify(ids), stamp],
     },
   ]);
+  return { order: ids, stamp };
 }
 
 /**

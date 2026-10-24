@@ -1,20 +1,20 @@
 {
   "coverage": {
     "lines": {
-      "pct": 83.94,
-      "uncovered": 687
+      "pct": 84.08,
+      "uncovered": 685
     },
     "statements": {
-      "pct": 81.97,
-      "uncovered": 883
+      "pct": 82.12,
+      "uncovered": 881
     },
     "branches": {
-      "pct": 74.76,
+      "pct": 74.78,
       "uncovered": 624
     },
     "functions": {
-      "pct": 85.55,
-      "uncovered": 154
+      "pct": 85.83,
+      "uncovered": 153
     }
   },
   "duplication": {

@@ -7,6 +7,7 @@ import { failNextBatchAt } from "../support/tauriCore";
 import { getDb } from "../../src/lib/db/client";
 import { getSetting, setSetting } from "../../src/lib/db/settings";
 import { listActivities } from "../../src/lib/db/activities";
+import { listLiveCategories } from "../../src/lib/db/categories";
 import { listLiveTemplates } from "../../src/lib/db/templates";
 import { DOING_END } from "../../src/lib/timeline/doing";
 import { prefersReducedMotion } from "../../src/lib/timeline/spring";
@@ -135,6 +136,31 @@ describe("activities store (CQ-2.1, CQ-2.4, CQ-5.5)", () => {
     store.showSaveError(new Error("disk full"), "Direct manip save failed");
     expect(store.saveError.value).toBe("disk full");
     store.saveError.value = null;
+  });
+});
+
+describe("category create / move update the store from the write (T45, QA-N14)", () => {
+  test("rows match a fresh DB read after each write, with no reload", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(S));
+    const cats = useCategories();
+    const created: number[] = [];
+    for (const name of ["A", "B", "C"]) {
+      const calls = await callsOf(async () => {
+        created.push((await cats.create({ name })).id);
+      });
+      expect(calls).toEqual(["select", "select"]); // next position, the insert returning its row
+    }
+    const [a, , c] = created;
+    await cats.create({ name: "A1", parent_id: a });
+    expect(cats.categories.value).toEqual(await listLiveCategories());
+
+    vi.setSystemTime(new Date(E));
+    expect(await callsOf(() => cats.move(c, null, a))).toEqual(["select", "db_batch"]); // C to the front: no reload
+    expect(cats.categories.value).toEqual(await listLiveCategories());
+    expect(await callsOf(() => cats.move(c, a, null))).toEqual(["select", "db_batch"]); // under A, last
+    expect(cats.categories.value).toEqual(await listLiveCategories());
+    expect(cats.categories.value.find((r) => r.id === c)).toMatchObject({ parent_id: a, sort_order: 2, updated_at: E });
   });
 });
 

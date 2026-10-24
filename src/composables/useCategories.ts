@@ -21,6 +21,11 @@ import { listStore } from "./listStore";
 
 export type { CategoryTreeNode };
 
+/** The order `listLiveCategories` reads: position (or id), then id. */
+function byListOrder(a: Category, b: Category): number {
+  return (a.sort_order ?? a.id) - (b.sort_order ?? b.id) || a.id - b.id;
+}
+
 const {
   rows: categories,
   loading,
@@ -49,7 +54,7 @@ export function useCategories() {
       colour: input.colour,
       parent_id: input.parent_id ?? null,
     });
-    await refresh();
+    categories.value = [...categories.value, row].sort(byListOrder);
     return row;
   }
 
@@ -78,8 +83,14 @@ export function useCategories() {
     parentId: number | null,
     beforeId: number | null,
   ): Promise<void> {
-    await moveCategory(id, parentId, beforeId);
-    await refresh();
+    const { order, stamp } = await moveCategory(id, parentId, beforeId);
+    const position = new Map(order.map((cid, i) => [cid, i + 1]));
+    categories.value = categories.value
+      .map((c) => {
+        const sort_order = position.get(c.id);
+        return sort_order === undefined ? c : { ...c, parent_id: parentId, sort_order, updated_at: stamp };
+      })
+      .sort(byListOrder);
   }
 
   return {
