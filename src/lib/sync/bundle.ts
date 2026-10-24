@@ -8,7 +8,7 @@ import type {
   ExportTemplate,
 } from "./types";
 import { assertAoEndAt, assertAoStartAt, isUtcIsoInstant } from "../timeline/doing";
-import { GROUP_MAX_ABS_MIN } from "../timeline/groupSpan";
+import { GROUP_MAX_ABS_MIN } from "../timeline/group";
 import { MAX_CATEGORY_DEPTH } from "../categories/nest";
 
 const SUPPORTED_VERSION = 3;

@@ -66,13 +66,6 @@ export type PrecisionState = {
   startSpineX: number | null;
 };
 
-export type GestureSpan = {
-  id: number;
-  uuid: string;
-  startAbs: number;
-  endAbs: number;
-};
-
 /** One painted segment for Line/Dot hit-test (screen space). */
 export type HitSpan = {
   id: number;

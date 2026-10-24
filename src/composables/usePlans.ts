@@ -1,12 +1,12 @@
 import { computed } from "vue";
-import { activityWriteStatements } from "../lib/db/activities";
+import { insertActivityStatements } from "../lib/db/activities";
 import { runBatch } from "../lib/db/batch";
 import { getGroupById, listLiveMembers } from "../lib/db/groups";
 import {
   deleteWholePlanInstance,
   listLivePlans,
+  insertPlanStatements,
   listPlanActivities,
-  planWriteStatements,
   shiftPlanInstance,
   ungroupAndDeleteMember,
   ungroupPlanInstance,
@@ -104,32 +104,26 @@ async function insertGroup(groupId: number): Promise<ActivityObject> {
   const placed = planOffsets(members, origin).map((p) => ({ ...p, uuid: crypto.randomUUID() }));
   await runBatch([
     ...placed.flatMap((p) =>
-      activityWriteStatements(
-        {
-          uuid: p.uuid,
-          topic: p.member.topic,
-          colour: p.member.colour,
-          start_at: p.start,
-          end_at: p.end,
-          note: p.member.note,
-          category_ids: p.member.category_ids,
-          updated_at: now,
-          deleted_at: null,
-        },
-        false,
-      ),
-    ),
-    ...planWriteStatements(
-      {
-        uuid: planUuid,
-        name,
-        origin_at: origin,
+      insertActivityStatements({
+        uuid: p.uuid,
+        topic: p.member.topic,
+        colour: p.member.colour,
+        start_at: p.start,
+        end_at: p.end,
+        note: p.member.note,
+        category_ids: p.member.category_ids,
         updated_at: now,
         deleted_at: null,
-        members: placed.map((p) => p.uuid),
-      },
-      false,
+      }),
     ),
+    ...insertPlanStatements({
+      uuid: planUuid,
+      name,
+      origin_at: origin,
+      updated_at: now,
+      deleted_at: null,
+      members: placed.map((p) => p.uuid),
+    }),
   ]);
 
   const lanes = copyGroupLanes(placed.map((p) => ({ memberUuid: p.member.uuid, activityUuid: p.uuid })));

@@ -1,12 +1,7 @@
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
-import {
-  applyImportBundle,
-  buildExportBundle,
-  defaultExportFilename,
-  parseExportBundle,
-  stringifyExportBundle,
-} from "./exportImport";
+import { defaultExportFilename, parseExportBundle, stringifyExportBundle } from "./bundle";
+import { applyImportBundle, buildExportBundle } from "./exportImport";
 import type { ImportMode, ImportStats } from "./types";
 
 export interface ExportResult {
@@ -23,7 +18,7 @@ export interface ImportResult {
   stats: ImportStats;
 }
 
-/** Native save dialog → write format_version 2 JSON. Cancel → null. */
+/** Native save dialog → write the export bundle. Cancel → null. */
 export async function exportToFile(): Promise<ExportResult | null> {
   const path = await save({
     title: "Export TimeTrack data",

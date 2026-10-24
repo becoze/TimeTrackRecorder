@@ -4,15 +4,8 @@ import {
   GROUP_DAY_NOON,
   GROUP_DAY_RAIL_RADIUS,
   GROUP_SPAN_DAYS,
-} from "../lib/timeline/groupSpan";
+} from "../lib/timeline/group";
 import { dayHeightPx, MINUTES_PER_DAY } from "../lib/timeline/timeMath";
-
-export {
-  GROUP_DAY_NOON,
-  GROUP_DAY_RAIL_RADIUS,
-  GROUP_MAX_ABS_MIN,
-  GROUP_SPAN_DAYS,
-} from "../lib/timeline/groupSpan";
 
 const SANDBOX_DEFAULT_ZOOM = 300;
 const SANDBOX_MAX_ZOOM = 300;

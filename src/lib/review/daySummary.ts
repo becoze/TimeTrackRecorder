@@ -2,7 +2,6 @@ import type { ActivityObject, Category } from "../models/types";
 import { buildCategoryTree, flattenTree } from "../categories/nest";
 import {
   aoDaySegments,
-  aoDurationMinutes,
   aoTouchesDate,
 } from "../timeline/aoInterval";
 import { formatMinutesToTime } from "../timeline/timeMath";
@@ -30,11 +29,6 @@ export interface DaySummary {
   totalMinutes: number;
   categories: CategoryBucket[];
   activities: DayActivityRow[];
-}
-
-/** Full AO duration in minutes (dots → 0). */
-export function activityDurationMinutes(ao: ActivityObject): number {
-  return aoDurationMinutes(ao.start_at, ao.end_at);
 }
 
 /** Format minutes as "2h 15m", "45m", or "0m". */

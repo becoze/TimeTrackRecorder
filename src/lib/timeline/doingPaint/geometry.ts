@@ -46,7 +46,7 @@ function norm(x: number, y: number): { x: number; y: number } {
 }
 
 /** Flattened rounded-diamond stroke, clockwise from the top vertex. */
-export function roundedDiamondPolyline(
+function roundedDiamondPolyline(
   cx: number,
   cy: number,
   r: number,

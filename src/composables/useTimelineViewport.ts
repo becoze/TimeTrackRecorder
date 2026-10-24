@@ -13,8 +13,8 @@ import {
 } from "../lib/timeline/timeMath";
 
 /** Days before / after the strip anchor in the scrollable strip. */
-export const DAYS_BEFORE = 400;
-export const DAYS_AFTER = 400;
+const DAYS_BEFORE = 400;
+const DAYS_AFTER = 400;
 export const TOTAL_DAYS = DAYS_BEFORE + 1 + DAYS_AFTER;
 
 export interface TimelineViewport {

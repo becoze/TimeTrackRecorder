@@ -17,7 +17,7 @@ import {
 
 const SELECT_COLS = `id, uuid, name, colour, parent_id, sort_order, updated_at, deleted_at`;
 
-export const DEFAULT_CATEGORY_COLOUR = COLOUR_CYCLE[0];
+const DEFAULT_CATEGORY_COLOUR = COLOUR_CYCLE[0];
 
 export async function listAllCategories(): Promise<Category[]> {
   const db = getDb();
@@ -59,35 +59,42 @@ async function nextSortOrder(parentId: number | null): Promise<number> {
   return (rows[0]?.m ?? 0) + 1;
 }
 
-/** Insert a category (or replace it when `exists`), parent and position included; keyed by uuid. */
-export function categoryWriteStatement(
-  input: UpsertCategoryInput,
-  exists: boolean,
-): Statement {
-  const parent =
-    input.parent == null ? "NULL" : idOf("categories", input.parent, "$4");
-  const args = [
-    input.uuid,
-    input.name,
-    input.colour,
-    input.parent,
-    input.sort_order,
-    input.updated_at,
-    input.deleted_at,
-  ];
-  return exists
-    ? {
-        sql: `UPDATE categories
+/** The parent reference ($4: a row id, or a uuid written earlier in the batch) and the shared arguments. */
+function categoryParts(input: UpsertCategoryInput): { parent: string; args: unknown[] } {
+  return {
+    parent: input.parent == null ? "NULL" : idOf("categories", input.parent, "$4"),
+    args: [
+      input.uuid,
+      input.name,
+      input.colour,
+      input.parent,
+      input.sort_order,
+      input.updated_at,
+      input.deleted_at,
+    ],
+  };
+}
+
+/** Insert a category, parent and position included; keyed by uuid. */
+export function insertCategoryStatement(input: UpsertCategoryInput): Statement {
+  const { parent, args } = categoryParts(input);
+  return {
+    sql: `INSERT INTO categories (uuid, name, colour, parent_id, sort_order, updated_at, deleted_at)
+     VALUES ($1, $2, $3, ${parent}, $5, $6, $7)`,
+    args,
+  };
+}
+
+/** Replace the category with this uuid, parent and position included. */
+export function replaceCategoryStatement(input: UpsertCategoryInput): Statement {
+  const { parent, args } = categoryParts(input);
+  return {
+    sql: `UPDATE categories
      SET name = $2, colour = $3, parent_id = ${parent}, sort_order = $5,
          updated_at = $6, deleted_at = $7
      WHERE uuid = $1`,
-        args,
-      }
-    : {
-        sql: `INSERT INTO categories (uuid, name, colour, parent_id, sort_order, updated_at, deleted_at)
-     VALUES ($1, $2, $3, ${parent}, $5, $6, $7)`,
-        args,
-      };
+    args,
+  };
 }
 
 export async function createCategory(input: {
@@ -119,18 +126,15 @@ export async function createCategory(input: {
   const name = input.name.trim() || "untitled";
   const colour = input.colour ?? DEFAULT_CATEGORY_COLOUR;
   return insertReturning<Category>(
-    categoryWriteStatement(
-      {
-        uuid,
-        name,
-        colour,
-        parent: parentId,
-        sort_order: await nextSortOrder(parentId),
-        updated_at: now,
-        deleted_at: null,
-      },
-      false,
-    ),
+    insertCategoryStatement({
+      uuid,
+      name,
+      colour,
+      parent: parentId,
+      sort_order: await nextSortOrder(parentId),
+      updated_at: now,
+      deleted_at: null,
+    }),
     SELECT_COLS,
   );
 }

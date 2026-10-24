@@ -12,9 +12,17 @@ import {
   type PomodoroDraft,
 } from "../../../src/lib/timeline/planMath";
 import { formatRelHourLabel, formatRelStamp } from "../../../src/lib/timeline/relAxis";
-import { activityBlocks, formatMemberRange, latestMinutes, startDayNumber, trackedMinutes } from "../../../src/lib/timeline/groupSummary";
-import { GROUP_IMPORT_DURATION_MIN, importStampOffset } from "../../../src/lib/timeline/groupImport";
-import { GROUP_MAX_ABS_MIN, GROUP_SPAN_DAYS } from "../../../src/lib/timeline/groupSpan";
+import {
+  activityBlocks,
+  formatMemberRange,
+  GROUP_IMPORT_DURATION_MIN,
+  GROUP_MAX_ABS_MIN,
+  GROUP_SPAN_DAYS,
+  importStampOffset,
+  latestMinutes,
+  startDayNumber,
+  trackedMinutes,
+} from "../../../src/lib/timeline/group";
 import { maxLabelWidth } from "../../../src/lib/timeline/labelLayout";
 import { COLOUR_CYCLE, nextColour } from "../../../src/lib/timeline/colourCycle";
 import { localDateMinutesToUtcIso } from "../../../src/lib/timeline/aoInterval";

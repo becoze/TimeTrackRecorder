@@ -1,28 +1,33 @@
 import {
-  activityWriteStatements,
+  insertActivityStatements,
   listAllActivities,
+  replaceActivityStatements,
   WIPE_ACTIVITIES,
 } from "../db/activities";
 import {
-  categoryWriteStatement,
+  insertCategoryStatement,
   listAllCategories,
+  replaceCategoryStatement,
   WIPE_CATEGORIES,
 } from "../db/categories";
 import {
+  insertTemplateStatements,
   listAllTemplates,
-  templateWriteStatements,
+  replaceTemplateStatements,
   WIPE_TEMPLATES,
 } from "../db/templates";
 import {
-  groupImportStatements,
+  insertGroupStatements,
   listAllGroups,
   listAllLiveMembers,
+  replaceGroupStatements,
   WIPE_GROUPS,
 } from "../db/groups";
 import {
   listAllPlanInstances,
+  insertPlanStatements,
   listAllPlanMemberUuids,
-  planWriteStatements,
+  replacePlanStatements,
   WIPE_PLAN_INSTANCES,
   type PlanInstance,
 } from "../db/planInstances";
@@ -38,12 +43,7 @@ import type {
   GroupTemplate,
   Template,
 } from "../models/types";
-import {
-  defaultExportFilename,
-  isNewerTimestamp,
-  parseExportBundle,
-  stringifyExportBundle,
-} from "./bundle";
+import { isNewerTimestamp } from "./bundle";
 import type {
   ExportActivity,
   ExportBundle,
@@ -86,11 +86,7 @@ function categoryUuidsOf(ids: number[], uuidOf: Map<number, string>): string[] {
 
 /** Parent-first, siblings in their order, so an import gives siblings the same order back. */
 function inTreeOrder(categories: CategoryRows): CategoryRows {
-  const ids = new Set(categories.map((c) => c.id));
-  const rooted = categories.map((c) =>
-    c.parent_id != null && !ids.has(c.parent_id) ? { ...c, parent_id: null } : c,
-  );
-  return flattenTree(buildCategoryTree(rooted)).map((n) => n.category);
+  return flattenTree(buildCategoryTree(categories)).map((n) => n.category);
 }
 
 function exportGroupRow(
@@ -345,18 +341,16 @@ function planCategories(
       stays && before.sort_order != null
         ? before.sort_order
         : nextPosition(row.parent_uuid);
-    return categoryWriteStatement(
-      {
-        uuid: row.uuid,
-        name: row.name,
-        colour: row.colour,
-        parent: row.parent_uuid,
-        sort_order,
-        updated_at: row.updated_at,
-        deleted_at: row.deleted_at,
-      },
-      before !== undefined,
-    );
+    const input = {
+      uuid: row.uuid,
+      name: row.name,
+      colour: row.colour,
+      parent: row.parent_uuid,
+      sort_order,
+      updated_at: row.updated_at,
+      deleted_at: row.deleted_at,
+    };
+    return before === undefined ? insertCategoryStatement(input) : replaceCategoryStatement(input);
   });
   const deleted = new Set(
     [...merged].filter(([, node]) => node.deleted).map(([uuid]) => uuid),
@@ -372,12 +366,13 @@ function planRows<R extends { uuid: string; updated_at: string }>(
   local: Map<string, { updated_at: string }>,
   kind: StatKind,
   stats: ImportStats,
-  write: (row: R, exists: boolean) => Statement[],
+  write: { insert: (row: R) => Statement[]; replace: (row: R) => Statement[] },
 ): Statement[] {
   return rows.flatMap((row) => {
     const decision = decide(row.updated_at, local.get(row.uuid));
     count(stats, kind, decision);
-    return decision === "skip" ? [] : write(row, decision === "replace");
+    if (decision === "skip") return [];
+    return decision === "replace" ? write.replace(row) : write.insert(row);
   });
 }
 
@@ -403,73 +398,69 @@ function planImport(
     uuids.filter((u) => !categories.deleted.has(u));
   const nextTemplate = appendPositions(local.templates);
   const nextGroup = appendPositions(local.groups);
+
+  const templateInput = (row: ExportBundle["templates"][number]) => ({
+    uuid: row.uuid,
+    colour: row.colour,
+    topic: row.topic,
+    note: row.note,
+    category_ids: liveTags(row.category_uuids),
+    updated_at: row.updated_at,
+    deleted_at: row.deleted_at,
+  });
+  const groupInput = (row: ExportBundle["group_templates"][number]) => ({
+    uuid: row.uuid,
+    name: row.name,
+    updated_at: row.updated_at,
+    deleted_at: row.deleted_at,
+    members: row.members.map((m) => ({
+      uuid: m.uuid,
+      topic: m.topic,
+      colour: m.colour,
+      note: m.note,
+      category_ids: liveTags(m.category_uuids),
+      offset_min: m.offset_min,
+      duration_min: m.duration_min,
+    })),
+  });
+  const activityInput = (row: ExportBundle["activities"][number]) => ({
+    uuid: row.uuid,
+    topic: row.topic,
+    colour: row.colour,
+    start_at: row.start_at,
+    end_at: row.end_at,
+    note: row.note,
+    category_ids: liveTags(row.category_uuids),
+    updated_at: row.updated_at,
+    deleted_at: row.deleted_at,
+  });
+  const planInput = (row: ExportBundle["plan_instances"][number]) => ({
+    uuid: row.uuid,
+    name: row.name,
+    origin_at: row.origin_at,
+    updated_at: row.updated_at,
+    deleted_at: row.deleted_at,
+    members: row.member_uuids,
+  });
+
   return [
     ...categories.statements,
-    ...planRows(bundle.templates, local.templates, "templates", stats, (row, exists) =>
-      templateWriteStatements(
-        {
-          uuid: row.uuid,
-          colour: row.colour,
-          topic: row.topic,
-          note: row.note,
-          category_ids: liveTags(row.category_uuids),
-          updated_at: row.updated_at,
-          deleted_at: row.deleted_at,
-        },
-        exists,
-        exists ? 0 : nextTemplate(),
-      ),
-    ),
-    ...planRows(bundle.group_templates, local.groups, "groups", stats, (row, exists) =>
-      groupImportStatements(
-        {
-          uuid: row.uuid,
-          name: row.name,
-          updated_at: row.updated_at,
-          deleted_at: row.deleted_at,
-          members: row.members.map((m) => ({
-            uuid: m.uuid,
-            topic: m.topic,
-            colour: m.colour,
-            note: m.note,
-            category_ids: liveTags(m.category_uuids),
-            offset_min: m.offset_min,
-            duration_min: m.duration_min,
-          })),
-        },
-        exists,
-        exists ? 0 : nextGroup(),
-      ),
-    ),
-    ...planRows(bundle.activities, local.activities, "activities", stats, (row, exists) =>
-      activityWriteStatements(
-        {
-          uuid: row.uuid,
-          topic: row.topic,
-          colour: row.colour,
-          start_at: row.start_at,
-          end_at: row.end_at,
-          note: row.note,
-          category_ids: liveTags(row.category_uuids),
-          updated_at: row.updated_at,
-          deleted_at: row.deleted_at,
-        },
-        exists,
-      ),
-    ),
-    ...planRows(bundle.plan_instances, local.plans, "plans", stats, (row, exists) =>
-      planWriteStatements(
-        {
-          uuid: row.uuid,
-          name: row.name,
-          origin_at: row.origin_at,
-          updated_at: row.updated_at,
-          deleted_at: row.deleted_at,
-          members: row.member_uuids,
-        },
-        exists,
-      ),
-    ),
+    ...planRows(bundle.templates, local.templates, "templates", stats, {
+      insert: (row) => insertTemplateStatements(templateInput(row), nextTemplate()),
+      replace: (row) => replaceTemplateStatements(templateInput(row)),
+    }),
+    ...planRows(bundle.group_templates, local.groups, "groups", stats, {
+      insert: (row) => insertGroupStatements(groupInput(row), nextGroup()),
+      replace: (row) => replaceGroupStatements(groupInput(row)),
+    }),
+    ...planRows(bundle.activities, local.activities, "activities", stats, {
+      insert: (row) => insertActivityStatements(activityInput(row)),
+      replace: (row) => replaceActivityStatements(activityInput(row)),
+    }),
+    ...planRows(bundle.plan_instances, local.plans, "plans", stats, {
+      insert: (row) => insertPlanStatements(planInput(row)),
+      replace: (row) => replacePlanStatements(planInput(row)),
+    }),
   ];
 }
 
@@ -498,5 +489,3 @@ export async function applyImportBundle(
   await runBatch(mode === "replace" ? [...WIPE_ALL, ...writes] : writes);
   return stats;
 }
-
-export { defaultExportFilename, parseExportBundle, stringifyExportBundle };

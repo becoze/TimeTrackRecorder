@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, watch } from "vue";
+import { computed, onMounted, onUnmounted } from "vue";
 import { useRoute } from "vue-router";
 import { useDatabase } from "../composables/useDatabase";
 import { useTimelineViewport } from "../composables/useTimelineViewport";
@@ -40,14 +40,6 @@ onUnmounted(() => {
   unbindOs?.();
   unbindOs = null;
 });
-
-watch(
-  effectiveReduce,
-  (on) => {
-    document.documentElement.classList.toggle("reduce-motion", on);
-  },
-  { immediate: true },
-);
 
 const {
   focusedDate,
@@ -346,18 +338,6 @@ function onZoomReset() {
     opacity: 1 !important;
     transform: none !important;
   }
-}
-
-/* T13: Settings “Reduce motion” (class set on <html>). */
-:global(html.reduce-motion) .page-enter-active,
-:global(html.reduce-motion) .page-leave-active {
-  transition: none !important;
-}
-
-:global(html.reduce-motion) .page-enter-from,
-:global(html.reduce-motion) .page-leave-to {
-  opacity: 1 !important;
-  transform: none !important;
 }
 
 .status {

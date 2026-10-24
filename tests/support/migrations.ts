@@ -5,7 +5,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { execSqlite } from "./sqlPlugin";
 
-export const MIGRATIONS_DIR = "src-tauri/migrations";
+const MIGRATIONS_DIR = "src-tauri/migrations";
 
 export interface MigrationFile {
   version: number;

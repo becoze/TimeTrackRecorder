@@ -1,4 +1,7 @@
-import { AXIS_WIDTH } from "../canvasKit/metrics";
+// Home's now line and the now cluster's mark offset (V3.3 T45: one file, was a 3-file folder).
+import { AXIS_WIDTH } from "./canvasKit/metrics";
+
+export type NowMarkOffset = 0;
 
 /** Red now-line + axis chevron. Home only. */
 export function paintNowLine(

@@ -14,13 +14,6 @@ export interface PlanInstance {
   deleted_at: string | null;
 }
 
-export interface PlanInstanceMember {
-  activity_id: number;
-  sort_order: number;
-  activity: ActivityObject;
-  category_ids: number[];
-}
-
 const INSTANCE_COLS = `id, uuid, name, origin_at, updated_at, deleted_at`;
 
 export async function listAllPlanInstances(): Promise<PlanInstance[]> {
@@ -174,50 +167,54 @@ export const WIPE_PLAN_INSTANCES: Statement[] = [
   { sql: `DELETE FROM plan_instances`, args: [] },
 ];
 
-/**
- * Insert the plan (or replace it when `exists`) and link its members in order;
- * keyed by uuid. A deleted plan keeps no members.
- */
-export function planWriteStatements(
-  input: {
-    uuid: string;
-    name: string;
-    origin_at: string;
-    updated_at: string;
-    deleted_at: string | null;
-    /** Activity ids, or uuids of activities in the same batch. */
-    members: RowRef[];
-  },
-  exists: boolean,
-): Statement[] {
-  const plan = `(SELECT id FROM plan_instances WHERE uuid = $1)`;
-  const head: Statement[] = exists
-    ? [
-        {
-          sql: `DELETE FROM plan_instance_members WHERE instance_id = ${plan}`,
-          args: [input.uuid],
-        },
-        {
-          sql: `UPDATE plan_instances
+/** A plan as the importer and the group insert write it. */
+type PlanWriteInput = {
+  uuid: string;
+  name: string;
+  origin_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+  /** Activity ids, or uuids of activities in the same batch. */
+  members: RowRef[];
+};
+
+const PLAN_BY_UUID = `(SELECT id FROM plan_instances WHERE uuid = $1)`;
+
+/** Link the plan's members in order; a deleted plan keeps no members. */
+function planMemberStatements(input: PlanWriteInput): Statement[] {
+  const members = input.deleted_at ? [] : input.members;
+  return members.map((activity, i) => ({
+    sql: `INSERT INTO plan_instance_members (instance_id, activity_id, sort_order)
+       VALUES (${PLAN_BY_UUID}, ${idOf("activity_objects", activity, "$2")}, $3)`,
+    args: [input.uuid, activity, i + 1],
+  }));
+}
+
+/** Insert the plan and link its members in order; keyed by uuid. */
+export function insertPlanStatements(input: PlanWriteInput): Statement[] {
+  return [
+    {
+      sql: `INSERT INTO plan_instances (uuid, name, origin_at, updated_at, deleted_at)
+     VALUES ($1, $2, $3, $4, $5)`,
+      args: [input.uuid, input.name, input.origin_at, input.updated_at, input.deleted_at],
+    },
+    ...planMemberStatements(input),
+  ];
+}
+
+/** Replace the plan with this uuid: drop its member links, update it, link the members again. */
+export function replacePlanStatements(input: PlanWriteInput): Statement[] {
+  return [
+    {
+      sql: `DELETE FROM plan_instance_members WHERE instance_id = ${PLAN_BY_UUID}`,
+      args: [input.uuid],
+    },
+    {
+      sql: `UPDATE plan_instances
      SET name = $2, origin_at = $3, updated_at = $4, deleted_at = $5
      WHERE uuid = $1`,
-          args: [input.uuid, input.name, input.origin_at, input.updated_at, input.deleted_at],
-        },
-      ]
-    : [
-        {
-          sql: `INSERT INTO plan_instances (uuid, name, origin_at, updated_at, deleted_at)
-     VALUES ($1, $2, $3, $4, $5)`,
-          args: [input.uuid, input.name, input.origin_at, input.updated_at, input.deleted_at],
-        },
-      ];
-  const members = input.deleted_at ? [] : input.members;
-  return [
-    ...head,
-    ...members.map((activity, i) => ({
-      sql: `INSERT INTO plan_instance_members (instance_id, activity_id, sort_order)
-       VALUES (${plan}, ${idOf("activity_objects", activity, "$2")}, $3)`,
-      args: [input.uuid, activity, i + 1],
-    })),
+      args: [input.uuid, input.name, input.origin_at, input.updated_at, input.deleted_at],
+    },
+    ...planMemberStatements(input),
   ];
 }

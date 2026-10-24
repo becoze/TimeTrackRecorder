@@ -1,6 +1,6 @@
 // Mini-menu button paint (V3.3 T48): play and pause share one spot and hit area, left of the end.
 import { describe, expect, test } from "vitest";
-import { paintMenuButton } from "../../../src/lib/timeline/doingPaint";
+import { paintMenuButton } from "../../../src/lib/timeline/doingPaint/chrome";
 
 /** Records what a 2D context is asked to do (enough for roundedPolygon + fill). */
 function recordingCtx() {

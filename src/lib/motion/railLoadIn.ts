@@ -63,7 +63,7 @@ function cubicBezierDerivative(
 }
 
 /** Solve cubic-bezier x→y for rail ease (Newton + bisection). */
-export function railLoadInEase(x: number): number {
+function railLoadInEase(x: number): number {
   const tTarget = Math.min(1, Math.max(0, x));
   if (tTarget <= 0) return 0;
   if (tTarget >= 1) return 1;

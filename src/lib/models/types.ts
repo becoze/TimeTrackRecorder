@@ -45,11 +45,6 @@ export interface Template {
   deleted_at: string | null;
 }
 
-export interface AppSetting {
-  key: string;
-  value: string;
-}
-
 /** T07 group template (Library). Name only on the group row. */
 export interface GroupTemplate {
   id: number;

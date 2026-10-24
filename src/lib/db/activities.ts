@@ -45,7 +45,7 @@ export async function listActivities(): Promise<ActivityObject[]> {
 }
 
 /** Colour of the most recently inserted non-deleted AO (for cycle). */
-export async function getLastColour(): Promise<string | null> {
+async function getLastColour(): Promise<string | null> {
   const db = getDb();
   const rows = await db.select<{ colour: string | null }[]>(
     `SELECT colour FROM activity_objects
@@ -176,31 +176,33 @@ function activityInsertStatement(input: UpsertActivityInput): Statement {
   };
 }
 
-/** Insert the row (or replace it when `exists`), then its tags; keyed by uuid. */
-export function activityWriteStatements(
-  input: UpsertActivityInput,
-  exists: boolean,
-): Statement[] {
-  const row: Statement = exists
-    ? {
-        sql: `UPDATE activity_objects
+/** Insert the row, then its tags; keyed by uuid. */
+export function insertActivityStatements(input: UpsertActivityInput): Statement[] {
+  return [
+    activityInsertStatement(input),
+    ...tagStatements(ACTIVITY_TAGS, input.uuid, input.category_ids, input.updated_at),
+  ];
+}
+
+/** Replace the row with this uuid, then its tags. */
+export function replaceActivityStatements(input: UpsertActivityInput): Statement[] {
+  return [
+    {
+      sql: `UPDATE activity_objects
      SET topic = $1, colour = $2, start_at = $3, end_at = $4,
          note = $5, updated_at = $6, deleted_at = $7, parent_id = NULL
      WHERE uuid = $8`,
-        args: [
-          input.topic,
-          input.colour,
-          input.start_at,
-          input.end_at,
-          input.note,
-          input.updated_at,
-          input.deleted_at,
-          input.uuid,
-        ],
-      }
-    : activityInsertStatement(input);
-  return [
-    row,
+      args: [
+        input.topic,
+        input.colour,
+        input.start_at,
+        input.end_at,
+        input.note,
+        input.updated_at,
+        input.deleted_at,
+        input.uuid,
+      ],
+    },
     ...tagStatements(ACTIVITY_TAGS, input.uuid, input.category_ids, input.updated_at),
   ];
 }

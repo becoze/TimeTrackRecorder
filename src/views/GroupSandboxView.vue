@@ -27,11 +27,11 @@ import {
   type PomodoroDraft,
 } from "../lib/timeline/planMath";
 import { dayRailSlots } from "../lib/timeline/railSlots";
-import { GROUP_SPAN_DAYS } from "../lib/timeline/groupSpan";
 import {
   GROUP_IMPORT_DURATION_MIN,
+  GROUP_SPAN_DAYS,
   importStampOffset,
-} from "../lib/timeline/groupImport";
+} from "../lib/timeline/group";
 import type { GroupTemplate } from "../lib/models/types";
 
 const route = useRoute();

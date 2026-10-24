@@ -553,11 +553,6 @@ onUnmounted(() => {
     visibility: visible !important;
   }
 }
-
-/* Settings “Reduce motion”. */
-:global(html.reduce-motion) .day-rail--load-in .day-rail__cal-corner {
-  visibility: visible !important;
-}
 </style>
 
 <style>

@@ -14,12 +14,12 @@ export function monthIndexFromIso(iso: string): number {
 }
 
 /** First day of the month for a month index → YYYY-MM-DD. */
-export function isoFromMonthIndex(monthIndex: number): string {
+function isoFromMonthIndex(monthIndex: number): string {
   const { year, month } = monthIndexParts(monthIndex);
   return formatLocalDate(new Date(year, month, 1));
 }
 
-export function monthIndexParts(monthIndex: number): {
+function monthIndexParts(monthIndex: number): {
   year: number;
   month: number; // 0–11
 } {
@@ -43,7 +43,7 @@ export interface SpiralCardStyle {
 }
 
 /** DayRail-matched numeral color by |relative| (focus / near / mid+far). */
-export function dayNumColor(relative: number): string {
+function dayNumColor(relative: number): string {
   const a = Math.abs(relative);
   if (a < 0.5) return "var(--day-rail-num-focus)";
   if (a < 1.5) return "var(--day-rail-num)";
@@ -51,14 +51,14 @@ export function dayNumColor(relative: number): string {
 }
 
 /** Expand fade × far-tier dim (DayRail `.is-far` uses opacity 0.55). */
-export function dayNumOpacity(relative: number, expandT: number): number {
+function dayNumOpacity(relative: number, expandT: number): number {
   const expand = Math.min(1, Math.max(0, expandT) * 1.15);
   const far = Math.abs(relative) >= 2.5 ? 0.55 : 1;
   return expand * far;
 }
 
 /** Visible months above/below focus (total span = 2×radius). */
-export const SPIRAL_RADIUS = 5;
+const SPIRAL_RADIUS = 5;
 
 /**
  * Helix metrics sized so outermost cards sit near ~10% / ~90% of picker height
@@ -76,16 +76,16 @@ export function spiralMetrics(pickerHeightPx: number): {
 }
 
 /** @deprecated Prefer spiralMetrics(h).slotY — kept for drag defaults before measure. */
-export const SPIRAL_SLOT_Y = 72;
-export const SPIRAL_HELIX_R = 130;
+const SPIRAL_SLOT_Y = 72;
+const SPIRAL_HELIX_R = 130;
 /** Radians per month along the turn (~12 months / full circle). */
-export const SPIRAL_RAD_PER_MONTH = Math.PI / 6;
+const SPIRAL_RAD_PER_MONTH = Math.PI / 6;
 
 /**
  * Map card relative offset to 3D helix pose.
  * Focus (|relative|&lt;0.5) gets a +z boost so it never clips under neighbours.
  */
-export function spiralCardStyle(
+function spiralCardStyle(
   relative: number,
   metrics?: { slotY: number; helixR: number },
 ): SpiralCardStyle {
@@ -159,7 +159,7 @@ export function visibleSpiralCards(
 }
 
 /** Divider month-index position between Dec (Y) and Jan (Y+1): Y*12 + 11.5 */
-export function yearDividerIndex(afterYear: number): number {
+function yearDividerIndex(afterYear: number): number {
   return afterYear * 12 + 11.5;
 }
 
@@ -308,7 +308,7 @@ export function spiralWheelDelta(
 // ─── Part 2 DayBrowse ───────────────────────────────────────────────
 
 /** Local epoch for continuous absolute day indices (cross-month safe). */
-export const DAY_EPOCH_ISO = "1970-01-01";
+const DAY_EPOCH_ISO = "1970-01-01";
 
 /** Half-window → 7 visible day numerals (±3). */
 export const DAY_RADIUS = 3;
@@ -333,7 +333,7 @@ export function daySpiralMetrics(monthMetrics: {
 }
 
 /** Half-height of the month card (matches `.msp__card` height 78). */
-export const MONTH_CARD_HALF_PX = 39;
+const MONTH_CARD_HALF_PX = 39;
 
 /** Vertical span inserted under focused month when DayBrowse is fully open. */
 export function dayWindowSpanPx(dayMetrics: { slotY: number }): number {

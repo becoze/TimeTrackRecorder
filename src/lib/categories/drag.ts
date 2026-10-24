@@ -57,7 +57,7 @@ export function applyMoveInMemory(
   });
 }
 
-export function flattenHidingChildren(
+function flattenHidingChildren(
   nodes: CategoryTreeNode[],
   hideKidsOf: number | null,
 ): Category[] {
@@ -191,7 +191,7 @@ function sibsForMove(
   );
 }
 
-export function firstChildSlot(
+function firstChildSlot(
   cats: Category[],
   parentId: number,
   moverId: number,

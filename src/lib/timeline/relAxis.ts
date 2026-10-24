@@ -21,7 +21,3 @@ export function formatRelStamp(absMin: number): string {
   if (d === 1) return `1 day and ${hm}`;
   return `${d} days and ${hm}`;
 }
-
-export function formatRelDayLabel(dayIndex: number): string {
-  return `Day ${dayIndex + 1}`;
-}

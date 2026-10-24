@@ -2,7 +2,7 @@ import { computed, ref, watch } from "vue";
 import { useSetting } from "./useSetting";
 import { setSettingsReduceMotion } from "../lib/timeline/spring";
 
-export const REDUCE_ANIMATION_KEY = "reduce_animation";
+const REDUCE_ANIMATION_KEY = "reduce_animation";
 
 function parseReduce(raw: string | null): boolean {
   return raw === "on" || raw === "true" || raw === "1";

@@ -15,7 +15,7 @@ export const JOIN_SCALE_ACTIVE = 2;
  * many px of that AO's spine. Prevents a “line missing tip” flash while a
  * partner is still springing in from another column (same packed lane, divergent X).
  */
-export const JOIN_OMIT_PROXIMITY_PX = 14;
+const JOIN_OMIT_PROXIMITY_PX = 14;
 
 export type JunctionRole = "start" | "end" | "dot";
 
@@ -134,7 +134,7 @@ function touchesFor(span: JunctionSpanInput): Touch[] {
  * Join hit-box tolerance (minutes).
  * Lines shorter than 5 min require exact meet; otherwise ±5 min.
  */
-export function joinToleranceMinutes(
+function joinToleranceMinutes(
   durationA: number,
   durationB: number,
 ): number {
@@ -151,7 +151,7 @@ export function joinToleranceMinutes(
  * Hit box: moving time is within `tolerance` before or after the target.
  * Exact mode uses JUNCTION_EPS as tol.
  */
-export function inJoinHitBox(
+function inJoinHitBox(
   movingMinutes: number,
   targetMinutes: number,
   tolerance: number,

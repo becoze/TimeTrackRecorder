@@ -11,7 +11,6 @@ export const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: "/", name: "home", component: HomeView },
-    { path: "/review", redirect: "/" },
     {
       path: "/library/groups/:id",
       name: "library-group-sandbox",

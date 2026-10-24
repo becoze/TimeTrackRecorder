@@ -101,9 +101,6 @@ const isEvent = computed(() => {
   if (!ao || isDoingEnd(ao.end_at)) return false;
   return isDotUtc(ao.start_at, ao.end_at);
 });
-const isDot = computed(
-  () => isEvent.value,
-);
 const isMultiDay = computed(() => {
   const ao = selected.value;
   if (ao) return isCrossLocalDay(ao.start_at, ao.end_at);
@@ -566,7 +563,7 @@ onUnmounted(() => {
     <header class="editor-head">
       <div class="editor-title">
         <span class="eyebrow">Activity</span>
-        <span class="kind">{{ isDoing ? "Doing" : isDot ? "Dot" : "Line" }}</span>
+        <span class="kind">{{ isDoing ? "Doing" : isEvent ? "Dot" : "Line" }}</span>
       </div>
       <div class="editor-head-actions">
         <button

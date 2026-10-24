@@ -1,5 +1,4 @@
-import { GROUP_MAX_ABS_MIN } from "./groupSpan";
-import { latestMinutes } from "./groupSummary";
+import { GROUP_MAX_ABS_MIN, latestMinutes } from "./group";
 import { assignLanes } from "./laneLayout";
 import { isDoingEnd } from "./doing";
 import { SNAP_MINUTES } from "./timeMath";
@@ -164,13 +163,4 @@ export function countdownFace(
     hms: `${pad(h)}:${pad(m)}:${pad(s)}`,
     topic: best.topic.trim() || "untitled",
   };
-}
-
-/** Remaining `HH:MM:SS` for the leftmost Line that contains now, or null. */
-export function countdownHms(
-  activities: ActivityObject[],
-  laneOf: (id: number) => number | undefined,
-  now: Date = new Date(),
-): string | null {
-  return countdownFace(activities, laneOf, now)?.hms ?? null;
 }

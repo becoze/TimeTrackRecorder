@@ -2,7 +2,8 @@
 // washed colour; the elapsed part of a Line that contains now is painted as Doing.
 import { DOT_RADIUS, LINE_STROKE_W } from "./canvasKit/metrics";
 import { paintStationRing } from "./canvasKit/paintStation";
-import { paintDoingChrome, type DoingMetrics } from "./doingPaint";
+import { paintDoingChrome } from "./doingPaint/chrome";
+import type { DoingMetrics } from "./doingPaint/types";
 import type { JunctionNode } from "./junctionLayout";
 
 /** One mix, 40% toward white. Same station paint as a normal disc — not a second stroke. */
@@ -25,7 +26,7 @@ export function washNode(node: JunctionNode): JunctionNode {
   };
 }
 
-export function paintWashedRail(ctx: CanvasRenderingContext2D, x: number, y0: number, y1: number, colour: string) {
+function paintWashedRail(ctx: CanvasRenderingContext2D, x: number, y0: number, y1: number, colour: string) {
   const top = Math.min(y0, y1);
   const bot = Math.max(y0, y1);
   if (bot - top < 0.5) return;
@@ -38,7 +39,7 @@ export function paintWashedRail(ctx: CanvasRenderingContext2D, x: number, y0: nu
   ctx.stroke();
 }
 
-export function paintSelectRing(ctx: CanvasRenderingContext2D, x: number, y: number, accent: string) {
+function paintSelectRing(ctx: CanvasRenderingContext2D, x: number, y: number, accent: string) {
   ctx.beginPath();
   ctx.strokeStyle = accent;
   ctx.lineWidth = 2;

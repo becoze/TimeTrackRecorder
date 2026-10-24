@@ -1,7 +1,7 @@
 import { ref, type Ref } from "vue";
 import { useSetting } from "./useSetting";
 
-export const CREATE_METHOD_KEY = "create_method";
+const CREATE_METHOD_KEY = "create_method";
 
 export type CreateMethod = "draw" | "precision";
 

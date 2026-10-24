@@ -10,7 +10,7 @@ import {
 } from "../lib/db/groups";
 import type { GroupTemplateMember, Template } from "../lib/models/types";
 import { withoutTags } from "../lib/categories/usage";
-import { latestMinutes } from "../lib/timeline/groupSummary";
+import { latestMinutes } from "../lib/timeline/group";
 import { errorText } from "./listStore";
 import { useGroupTemplates } from "./useGroupTemplates";
 import { useTemplates } from "./useTemplates";

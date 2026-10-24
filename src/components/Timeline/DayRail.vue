@@ -572,20 +572,4 @@ defineExpose({ railEl, cancelPickCoast });
     animation: none !important;
   }
 }
-
-/* Settings “Reduce motion”. */
-:global(html.reduce-motion) .day-rail--load-in,
-:global(html.reduce-motion) .day-rail--load-in.day-rail--load-in-play {
-  transform: none !important;
-  transition: none !important;
-}
-
-:global(html.reduce-motion) .day-rail--load-in .day-rail__slot,
-:global(html.reduce-motion) .day-rail--load-in .day-rail__callout,
-:global(html.reduce-motion) .day-rail--load-in.day-rail--load-in-play .day-rail__slot,
-:global(html.reduce-motion) .day-rail--load-in.day-rail--load-in-play .day-rail__callout {
-  opacity: 1 !important;
-  transform: none !important;
-  animation: none !important;
-}
 </style>

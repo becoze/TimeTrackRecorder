@@ -13,13 +13,13 @@ import {
   AXIS_WIDTH,
   DIAMOND_R,
   DOT_RADIUS,
-  HOME_LANES_KEY,
   LINE_STROKE_W,
   RING_STROKE_W,
   ROUND_CORNER_FRAC,
-  canvasFont,
-  snapAbsMinutes,
-} from "../../lib/timeline/canvasKit";
+} from "../../lib/timeline/canvasKit/metrics";
+import { snapAbsMinutes } from "../../lib/timeline/canvasKit/clock";
+import { canvasFont } from "../../lib/timeline/canvasKit/font";
+import { HOME_LANES_KEY } from "../../lib/timeline/canvasKit/lanePrefs";
 import type { GridDay } from "../../lib/timeline/canvasKit/axisLoadIn";
 import type { CanvasEntry, LaneBand } from "../../lib/timeline/canvasKit/bands";
 import type { EntryGeom, GridLine, GridStyle, PaintFrame } from "../../lib/timeline/canvasKit/paintPasses";
@@ -31,13 +31,9 @@ import {
   fromAbsoluteMinutes,
 } from "../../lib/timeline/aoInterval";
 import { DOING_END, doingMenu, isDoingEnd, type DoingMenuItem } from "../../lib/timeline/doing";
-import {
-  chargingIds,
-  paintDoingChrome,
-  paintMenuButton,
-  pruneDoingCharge,
-  type DoingMetrics,
-} from "../../lib/timeline/doingPaint";
+import { chargingIds, pruneDoingCharge } from "../../lib/timeline/doingPaint/charge";
+import { paintDoingChrome, paintMenuButton } from "../../lib/timeline/doingPaint/chrome";
+import type { DoingMetrics } from "../../lib/timeline/doingPaint/types";
 import { chargeLive, paintCharges } from "../../lib/timeline/doingPaint/charges";
 import { planDragCommit } from "../../lib/timeline/planMath";
 import { paintPlanEntry, washNode, type DoingWrap } from "../../lib/timeline/planPaint";

@@ -12,7 +12,7 @@ export function childrenOf(
     .sort((a, b) => (a.sort_order ?? a.id) - (b.sort_order ?? b.id));
 }
 
-export function subtreeDepth(cats: Category[], id: number): number {
+function subtreeDepth(cats: Category[], id: number): number {
   const kids = childrenOf(cats, id);
   if (kids.length === 0) return 0;
   return 1 + Math.max(...kids.map((k) => subtreeDepth(cats, k.id)));
@@ -58,12 +58,6 @@ export function canAttachAsChild(
   const cost =
     depthFromRoot(cats, targetId) + 1 + subtreeDepth(cats, moverId);
   return cost <= MAX_CATEGORY_DEPTH;
-}
-
-export function canLiftToRoot(cats: Category[], moverId: number): boolean {
-  const row = cats.find((c) => c.id === moverId);
-  if (!row || row.parent_id == null) return true;
-  return subtreeDepth(cats, moverId) <= 2;
 }
 
 export type CategoryTreeNode = {

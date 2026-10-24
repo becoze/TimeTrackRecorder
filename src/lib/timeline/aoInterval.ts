@@ -15,7 +15,6 @@ import {
   formatLocalDate,
   formatMinutesToTime,
   parseLocalDate,
-  parseTimeToMinutes,
 } from "./timeMath";
 
 const DOT_EPS = 1e-6;
@@ -72,20 +71,6 @@ export function isDotUtc(start_at: string, end_at: string): boolean {
 export function isCrossLocalDay(start_at: string, end_at: string): boolean {
   if (isDotUtc(start_at, end_at)) return false;
   return aoLocalStartDate(start_at) !== aoLocalEndDate(end_at);
-}
-
-/** @deprecated Prefer isCrossLocalDay — kept name for overnight UI badge. */
-export function isOvernightTimes(
-  start_time: string,
-  end_time: string,
-): boolean {
-  if (
-    Math.abs(parseTimeToMinutes(start_time) - parseTimeToMinutes(end_time)) <
-    DOT_EPS
-  ) {
-    return false;
-  }
-  return parseTimeToMinutes(end_time) < parseTimeToMinutes(start_time);
 }
 
 /** Duration in minutes (dots → 0). Doing uses now as end. */

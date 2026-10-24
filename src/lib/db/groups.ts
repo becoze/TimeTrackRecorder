@@ -282,45 +282,45 @@ function memberImportStatements(
   ];
 }
 
-/**
- * Import: insert the group (or replace it when `exists`, keeping its list position)
- * with all its members; keyed by uuid. `sortOrder` is used on insert only.
- */
-export function groupImportStatements(
-  input: UpsertGroupInput,
-  exists: boolean,
-  sortOrder: number,
-): Statement[] {
+/** The group's members, in order, written under the group with this uuid. */
+function groupMemberStatements(input: UpsertGroupInput): Statement[] {
+  return input.members.flatMap((m, i) =>
+    memberImportStatements(input.uuid, m, i + 1, input.updated_at),
+  );
+}
+
+/** Import: insert the group at list position `sortOrder` with all its members; keyed by uuid. */
+export function insertGroupStatements(input: UpsertGroupInput, sortOrder: number): Statement[] {
+  const name = input.name.trim() || "untitled";
+  return [
+    {
+      sql: `INSERT INTO group_templates (uuid, name, sort_order, updated_at, deleted_at)
+     VALUES ($1, $2, $3, $4, $5)`,
+      args: [input.uuid, name, sortOrder, input.updated_at, input.deleted_at],
+    },
+    ...groupMemberStatements(input),
+  ];
+}
+
+/** Import: replace the group with this uuid (it keeps its list position) and all its members. */
+export function replaceGroupStatements(input: UpsertGroupInput): Statement[] {
   const name = input.name.trim() || "untitled";
   const group = `(SELECT id FROM group_templates WHERE uuid = $1)`;
-  const head: Statement[] = exists
-    ? [
-        {
-          sql: `UPDATE group_templates SET name = $2, updated_at = $3, deleted_at = $4 WHERE uuid = $1`,
-          args: [input.uuid, name, input.updated_at, input.deleted_at],
-        },
-        {
-          sql: `DELETE FROM group_template_member_categories WHERE member_id IN
-            (SELECT id FROM group_template_members WHERE group_id = ${group})`,
-          args: [input.uuid],
-        },
-        {
-          sql: `DELETE FROM group_template_members WHERE group_id = ${group}`,
-          args: [input.uuid],
-        },
-      ]
-    : [
-        {
-          sql: `INSERT INTO group_templates (uuid, name, sort_order, updated_at, deleted_at)
-     VALUES ($1, $2, $3, $4, $5)`,
-          args: [input.uuid, name, sortOrder, input.updated_at, input.deleted_at],
-        },
-      ];
   return [
-    ...head,
-    ...input.members.flatMap((m, i) =>
-      memberImportStatements(input.uuid, m, i + 1, input.updated_at),
-    ),
+    {
+      sql: `UPDATE group_templates SET name = $2, updated_at = $3, deleted_at = $4 WHERE uuid = $1`,
+      args: [input.uuid, name, input.updated_at, input.deleted_at],
+    },
+    {
+      sql: `DELETE FROM group_template_member_categories WHERE member_id IN
+            (SELECT id FROM group_template_members WHERE group_id = ${group})`,
+      args: [input.uuid],
+    },
+    {
+      sql: `DELETE FROM group_template_members WHERE group_id = ${group}`,
+      args: [input.uuid],
+    },
+    ...groupMemberStatements(input),
   ];
 }
 

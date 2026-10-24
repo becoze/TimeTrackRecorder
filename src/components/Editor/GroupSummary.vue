@@ -8,7 +8,7 @@ import {
   formatMemberRange,
   latestMinutes,
   trackedMinutes,
-} from "../../lib/timeline/groupSummary";
+} from "../../lib/timeline/group";
 
 const props = defineProps<{
   members: GroupTemplateMember[];

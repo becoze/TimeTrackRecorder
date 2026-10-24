@@ -13,19 +13,19 @@ import {
 } from "./path";
 import type { DoingChargeSpec, DoingMetrics, PathPoint } from "./types";
 
-export const PULSE_SPEED = 90;
-export const FADE_BLOCK_LEN = 48;
-export const FADE_BLOCK_W = 8;
-export const ON_LINE_GAP_MS = 3000;
-export const TRUCK_W = 4;
-export const TRUCK_H = 14;
-export const TRUCK_GAP_PX = 1.5;
-export const TRUCK_SPEED = 40;
-export const TRUCK_SPEEDS = [0.9, 1, 1.1] as const;
-export const TRUCK_GAP_MIN_MS = 6000;
-export const TRUCK_GAP_MAX_MS = 10000;
-export const TRUCK_LEFT_PRELUDE_MS = 6000;
-export const TRUCK_RIGHT_PRELUDE_MS = 1000;
+const PULSE_SPEED = 90;
+const FADE_BLOCK_LEN = 48;
+const FADE_BLOCK_W = 8;
+const ON_LINE_GAP_MS = 3000;
+const TRUCK_W = 4;
+const TRUCK_H = 14;
+const TRUCK_GAP_PX = 1.5;
+const TRUCK_SPEED = 40;
+const TRUCK_SPEEDS = [0.9, 1, 1.1] as const;
+const TRUCK_GAP_MIN_MS = 6000;
+const TRUCK_GAP_MAX_MS = 10000;
+const TRUCK_LEFT_PRELUDE_MS = 6000;
+const TRUCK_RIGHT_PRELUDE_MS = 1000;
 
 type Run = { t0: number; speed: number };
 type FadeState = { run: Run | null; nextAt: number };

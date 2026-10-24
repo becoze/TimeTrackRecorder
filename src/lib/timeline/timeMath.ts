@@ -1,6 +1,6 @@
 /** Timeline time / geometry helpers (local calendar dates). */
 
-export const MIN_ZOOM = 10;
+const MIN_ZOOM = 10;
 export const MAX_ZOOM = 200;
 export const DEFAULT_ZOOM = 100;
 export const ZOOM_STEP = 10;
@@ -12,7 +12,7 @@ export const ZOOM_STEP = 10;
 export const DAY_VIEWPORTS_AT_100 = 3;
 
 export const MINUTES_PER_DAY = 24 * 60;
-export const HOURS_PER_DAY = 24;
+const HOURS_PER_DAY = 24;
 
 export function clampZoom(percent: number, max = MAX_ZOOM): number {
   const stepped = Math.round(percent / ZOOM_STEP) * ZOOM_STEP;
@@ -84,21 +84,12 @@ export function daysBetween(a: string, b: string): number {
   return Math.round(ms / (24 * 60 * 60 * 1000));
 }
 
-export function yForDayIndex(
+function yForDayIndex(
   dayIndex: number,
   zoomPercent: number,
   viewportHeight: number,
 ): number {
   return dayIndex * dayHeightPx(zoomPercent, viewportHeight);
-}
-
-export function dayIndexForY(
-  y: number,
-  zoomPercent: number,
-  viewportHeight: number,
-): number {
-  const h = dayHeightPx(zoomPercent, viewportHeight);
-  return Math.floor(y / h);
 }
 
 export function yWithinDay(

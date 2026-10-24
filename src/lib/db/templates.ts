@@ -22,19 +22,6 @@ const SELECT_COLS = `id, uuid, colour, topic, note, sort_order, updated_at, dele
 
 type TemplateRow = TaggedRow<Template>;
 
-export async function listCategoryIdsForTemplate(
-  templateId: number,
-): Promise<number[]> {
-  const db = getDb();
-  const rows = await db.select<{ category_id: number }[]>(
-    `SELECT category_id FROM template_categories
-     WHERE template_id = $1
-     ORDER BY sort_order ASC, category_id ASC`,
-    [templateId],
-  );
-  return rows.map((r) => r.category_id);
-}
-
 export async function listAllTemplates(): Promise<Template[]> {
   const db = getDb();
   const rows = await db.select<TemplateRow[]>(
@@ -104,32 +91,30 @@ function templateInsertStatement(input: UpsertTemplateInput, sortOrder: number):
   };
 }
 
-/**
- * Insert a template row (or replace it when `exists`, keeping its list position),
- * then its tags; keyed by uuid. `sortOrder` is used on insert only.
- */
-export function templateWriteStatements(
-  input: UpsertTemplateInput,
-  exists: boolean,
-  sortOrder: number,
-): Statement[] {
-  const row: Statement = exists
-    ? {
-        sql: `UPDATE templates
+/** Insert a template row at list position `sortOrder`, then its tags; keyed by uuid. */
+export function insertTemplateStatements(input: UpsertTemplateInput, sortOrder: number): Statement[] {
+  return [
+    templateInsertStatement(input, sortOrder),
+    ...tagStatements(TEMPLATE_TAGS, input.uuid, input.category_ids, input.updated_at),
+  ];
+}
+
+/** Replace the template with this uuid (it keeps its list position), then its tags. */
+export function replaceTemplateStatements(input: UpsertTemplateInput): Statement[] {
+  return [
+    {
+      sql: `UPDATE templates
      SET colour = $1, topic = $2, note = $3, updated_at = $4, deleted_at = $5
      WHERE uuid = $6`,
-        args: [
-          input.colour,
-          input.topic,
-          input.note,
-          input.updated_at,
-          input.deleted_at,
-          input.uuid,
-        ],
-      }
-    : templateInsertStatement(input, sortOrder);
-  return [
-    row,
+      args: [
+        input.colour,
+        input.topic,
+        input.note,
+        input.updated_at,
+        input.deleted_at,
+        input.uuid,
+      ],
+    },
     ...tagStatements(TEMPLATE_TAGS, input.uuid, input.category_ids, input.updated_at),
   ];
 }
@@ -143,9 +128,8 @@ export async function createTemplateFrom(fields: {
 }): Promise<Template> {
   const uuid = crypto.randomUUID();
   await runBatch(
-    templateWriteStatements(
+    insertTemplateStatements(
       { ...fields, uuid, updated_at: new Date().toISOString(), deleted_at: null },
-      false,
       await nextSortOrder(),
     ),
   );

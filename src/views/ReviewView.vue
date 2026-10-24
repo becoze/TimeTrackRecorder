@@ -356,19 +356,4 @@ onMounted(() => {
   opacity: 0;
   transform: translateY(var(--review-travel));
 }
-
-:global(html.reduce-motion) .review-day-later-enter-active,
-:global(html.reduce-motion) .review-day-later-leave-active,
-:global(html.reduce-motion) .review-day-earlier-enter-active,
-:global(html.reduce-motion) .review-day-earlier-leave-active {
-  transition: none !important;
-}
-
-:global(html.reduce-motion) .review-day-later-enter-from,
-:global(html.reduce-motion) .review-day-later-leave-to,
-:global(html.reduce-motion) .review-day-earlier-enter-from,
-:global(html.reduce-motion) .review-day-earlier-leave-to {
-  opacity: 1 !important;
-  transform: none !important;
-}
 </style>

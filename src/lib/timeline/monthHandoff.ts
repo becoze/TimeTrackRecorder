@@ -16,9 +16,9 @@ export const HANDOFF_STEP_MS: Record<HandoffStep, number> = {
 };
 
 /** The callout slides in from this far right of its rail position. */
-export const CALLOUT_SLIDE_PX = 36;
+const CALLOUT_SLIDE_PX = 36;
 /** The month label rises from this far below its rail position. */
-export const MONTH_RISE_PX = 14;
+const MONTH_RISE_PX = 14;
 
 export function easeOutCubic(t: number): number {
   const u = Math.min(1, Math.max(0, t));
