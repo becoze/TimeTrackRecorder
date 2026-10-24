@@ -1,5 +1,5 @@
 // Characterization: pins today's behaviour (V3.3 T31). Zone: Australia/Sydney.
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { ActivityObject, Category } from "../../src/lib/models/types";
 import {
   applyUsageFilter,
@@ -71,6 +71,32 @@ describe("usage filter", () => {
   test("PINNED: QA-N1 — unticking Line or Dot has no effect (showLine/showDot are both OR-ed)", () => {
     expect(ids(filter({ includeLine: true, includeDot: false }))).toEqual([1, 2, 3, 4]);
     expect(ids(filter({ includeLine: false, includeDot: true }))).toEqual([1, 2, 3, 4]);
+  });
+
+  // V3.3 T43 Step 0: the branches the cases above don't reach, pinned before the refactor.
+  describe("T43 gap cases", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    test("an activity with no colour counts as colour \"\"", () => {
+      const noColour = { ...ao(9, at("2026-01-05", "09:00"), at("2026-01-05", "10:00")), colour: null as unknown as string };
+      expect(applyUsageFilter([noColour], filter({ selectedColours: ["#AAAAAA"] }))).toEqual([]);
+      expect(applyUsageFilter([noColour], filter({ selectedColours: ["#AAAAAA", ""] })).map((r) => r.id)).toEqual([9]);
+    });
+
+    test("a Doing that started this instant has no day segments, so it never matches", () => {
+      const start = at("2026-01-05", "09:00");
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date(start));
+      expect(applyUsageFilter([ao(9, start, "open")], filter({}))).toEqual([]);
+    });
+
+    test("time window inside a day range (either order): segments outside the days don't count", () => {
+      expect(ids(filter({ dayFrom: "2026-01-06", dayTo: "2026-01-06", timeFrom: "01:00", timeTo: "02:00" }))).toEqual([]);
+      expect(ids(filter({ dayFrom: "2026-01-07", dayTo: "2026-01-06", timeFrom: "01:00", timeTo: "02:00" }))).toEqual([3]);
+      expect(ids(filter({ dayFrom: "2026-01-05", dayTo: "2026-01-08", timeFrom: "08:00", timeTo: "09:30" }))).toEqual([1, 4]);
+    });
   });
 
   test("pair completion and parsing helpers", () => {

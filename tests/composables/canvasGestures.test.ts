@@ -1,0 +1,205 @@
+// Characterization (V3.3 T43 Step 0): the canvas gesture handlers both canvases share, driven
+// through a recording host. Each scenario logs the host calls and the gesture state per event.
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { ref } from "vue";
+import { useCanvasGestures, type GestureHost } from "../../src/composables/useCanvasGestures";
+import type { CreateMethod } from "../../src/composables/useCreateMethod";
+import { snapAbsMinutes } from "../../src/lib/timeline/canvasKit/clock";
+import type { HitResult } from "../../src/lib/timeline/canvasKit/types";
+
+type Hit = HitResult | { id: number; zone: "menu" } | null;
+
+/** Content y = minutes (1 px per minute), canvas starts at client (0, 0), 400 × 1000 view. */
+function setup(opts: { method?: CreateMethod; hit?: (x: number, y: number) => Hit; noEl?: boolean; reject?: boolean; blockEnd?: boolean } = {}) {
+  const log: string[] = [];
+  const classes = new Set<string>();
+  const el = {
+    clientWidth: 400,
+    clientHeight: 1000,
+    scrollTop: 0,
+    scrollHeight: 20_000,
+    getBoundingClientRect: () => ({ left: 0, top: 0, right: 400, bottom: 1000, width: 400, height: 1000 }),
+    setPointerCapture: (id: number) => log.push(`capture ${id}`),
+    classList: {
+      add: (c: string) => classes.add(c),
+      remove: (c: string) => classes.delete(c),
+    },
+  };
+  const createMethod = ref<CreateMethod>(opts.method ?? "draw");
+  const host: GestureHost = {
+    clock: {
+      absAtY: (y) => y,
+      snap: (abs) => snapAbsMinutes(abs),
+      clamp: (abs) => Math.max(0, Math.min(10_000, abs)),
+      maxAbs: () => 10_000,
+    },
+    createMethod,
+    precisionBusy: ref(false),
+    getScrollEl: () => (opts.noEl ? null : (el as unknown as HTMLElement)),
+    hitTest: (x, y) => (opts.hit ? opts.hit(x, y) : null),
+    getSpan: (id) => (id === 404 ? null : { startAbs: 300, endAbs: id === 2 ? 300 : 400, originLane: 0 }),
+    onBeginManip: (id) => log.push(`beginManip ${id}`),
+    onManipPreview: () => log.push("manipPreview"),
+    persist: async () => undefined,
+    onInvalidate: () => log.push("invalidate"),
+    onSelect: (id) => log.push(`select ${id}`),
+    onEmptyDown: () => log.push("emptyDown"),
+    rejectCreateAt: opts.reject ? () => true : undefined,
+    onCreated: () => log.push("created"),
+    onCommitManip: async () => undefined,
+    onSpecialHit: (id, zone) => {
+      log.push(`special ${id} ${zone}`);
+      return true;
+    },
+    blockEndDrag: opts.blockEnd ? () => true : undefined,
+    setHoverCursor: (zone) => log.push(`cursor ${zone}`),
+  };
+  const g = useCanvasGestures(host);
+  const state = () => ({
+    origin: g.pointerOrigin.value
+      ? (({ drawing, precisionHold, manipulating, pendingEndClick, hitZone }) => ({ drawing, precisionHold, manipulating, pendingEndClick, hitZone }))(g.pointerOrigin.value)
+      : null,
+    preview: g.preview.value,
+    manip: g.manip.value ? { mode: g.manip.value.mode, start: g.manip.value.previewStartAbs, end: g.manip.value.previewEndAbs, moved: g.manip.value.moved } : null,
+    precision: { ...g.precision.value },
+    hover: g.hoverHit.value,
+    busy: host.precisionBusy.value,
+    drawingClass: classes.has("is-drawing"),
+  });
+  /** Run one event (and any promise it starts) and return what it did. */
+  const step = async (name: string, fn: () => unknown) => {
+    log.length = 0;
+    await fn();
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    return { event: name, calls: [...log], ...state() };
+  };
+  const ev = (x: number, y: number, patch: Partial<PointerEvent> = {}) =>
+    ({ button: 0, pointerId: 1, clientX: x, clientY: y, ...patch }) as PointerEvent;
+  return { g, step, ev, createMethod };
+}
+
+/** Run steps one after another. */
+async function seq<T>(steps: (() => Promise<T>)[]): Promise<T[]> {
+  const out: T[] = [];
+  for (const run of steps) out.push(await run());
+  return out;
+}
+
+beforeEach(() => {
+  vi.stubGlobal("requestAnimationFrame", () => 1);
+  vi.stubGlobal("cancelAnimationFrame", () => undefined);
+});
+
+describe("onPointerDown: T43 gap cases", () => {
+  test("ignored: right button, no scroll element", async () => {
+    const a = setup();
+    const b = setup({ noEl: true });
+    expect(await seq([
+      () => a.step("right button", () => a.g.onPointerDown(a.ev(200, 300, { button: 2 }))),
+      () => b.step("no element", () => b.g.onPointerDown(b.ev(200, 300))),
+    ])).toMatchSnapshot();
+  });
+
+  test("on the axis: nothing, or abort a precision placement", async () => {
+    const s = setup({ method: "precision" });
+    expect(await seq([
+      () => s.step("axis, idle", () => s.g.onPointerDown(s.ev(20, 300))),
+      () => s.step("precision down", () => s.g.onPointerDown(s.ev(200, 300))),
+      () => s.step("precision up", () => s.g.onPointerUp(s.ev(200, 300))),
+      () => s.step("axis while start committed", () => s.g.onPointerDown(s.ev(20, 300))),
+    ])).toMatchSnapshot();
+  });
+
+  test("on an activity: mini menu, body, end handle; a hit aborts a precision placement", async () => {
+    const zoneAt = (y: number): Hit => {
+      if (y < 250) return { id: 7, zone: "menu" };
+      if (y < 350) return { id: 1, zone: "body" };
+      return { id: 1, zone: "endpoint-end" };
+    };
+    const s = setup({ method: "precision", hit: (x, y) => (x > 300 ? null : zoneAt(y)) });
+    expect(await seq([
+      () => s.step("menu", () => s.g.onPointerDown(s.ev(200, 200))),
+      () => s.step("empty precision down", () => s.g.onPointerDown(s.ev(350, 300))),
+      () => s.step("empty precision up", () => s.g.onPointerUp(s.ev(350, 300))),
+      () => s.step("body while start committed", () => s.g.onPointerDown(s.ev(200, 300))),
+      () => s.step("cancel", () => s.g.onPointerCancel(s.ev(200, 300))),
+      () => s.step("end handle", () => s.g.onPointerDown(s.ev(200, 400))),
+    ])).toMatchSnapshot();
+  });
+
+  test("empty space: rejected by the host (sandbox spacer)", async () => {
+    const s = setup({ reject: true });
+    expect(await s.step("rejected", () => s.g.onPointerDown(s.ev(200, 300)))).toMatchSnapshot();
+  });
+
+  test("precision: a second press while holding is ignored; draw after a switch aborts the placement", async () => {
+    const s = setup({ method: "precision" });
+    expect(await seq([
+      () => s.step("hold start", () => s.g.onPointerDown(s.ev(200, 300))),
+      () => s.step("second pointer while holding", () => s.g.onPointerDown(s.ev(220, 320, { pointerId: 2 }))),
+      () => s.step("release start", () => s.g.onPointerUp(s.ev(200, 300))),
+      () => s.step("hold end", () => s.g.onPointerDown(s.ev(200, 500))),
+      () => s.step("release end", () => s.g.onPointerUp(s.ev(200, 500))),
+      () => s.step("hold start again", () => s.g.onPointerDown(s.ev(200, 300))),
+      () => s.step("release", () => s.g.onPointerUp(s.ev(200, 300))),
+      () => s.step("switch to draw, press", () => {
+        s.createMethod.value = "draw";
+        s.g.onPointerDown(s.ev(200, 600));
+      }),
+    ])).toMatchSnapshot();
+  });
+});
+
+describe("onPointerMove: T43 gap cases", () => {
+  test("draw, precision hold and manip each follow the pointer; another pointer is ignored", async () => {
+    const draw = setup();
+    const prec = setup({ method: "precision" });
+    const manip = setup({ hit: () => ({ id: 1, zone: "body" }) });
+    expect(await seq([
+      () => draw.step("draw down", () => draw.g.onPointerDown(draw.ev(200, 300))),
+      () => draw.step("draw move", () => draw.g.onPointerMove(draw.ev(210, 420))),
+      () => draw.step("other pointer", () => draw.g.onPointerMove(draw.ev(210, 600, { pointerId: 9 }))),
+      () => prec.step("precision down", () => prec.g.onPointerDown(prec.ev(200, 300))),
+      () => prec.step("precision move", () => prec.g.onPointerMove(prec.ev(200, 333))),
+      () => manip.step("body down", () => manip.g.onPointerDown(manip.ev(200, 300))),
+      () => manip.step("body move", () => manip.g.onPointerMove(manip.ev(200, 360))),
+    ])).toMatchSnapshot();
+  });
+
+  test("a pending end click: small moves wait; a drag starts a resize unless the end is blocked", async () => {
+    const free = setup({ hit: () => ({ id: 1, zone: "endpoint-end" }) });
+    const blocked = setup({ hit: () => ({ id: 1, zone: "endpoint-end" }), blockEnd: true });
+    const dot = setup({ hit: () => ({ id: 2, zone: "dot" }) });
+    const gone = setup({ hit: () => ({ id: 404, zone: "dot" }) });
+    expect(await seq([
+      () => free.step("end down", () => free.g.onPointerDown(free.ev(200, 400))),
+      () => free.step("small move", () => free.g.onPointerMove(free.ev(203, 403))),
+      () => free.step("drag", () => free.g.onPointerMove(free.ev(200, 450))),
+      () => blocked.step("blocked end down", () => blocked.g.onPointerDown(blocked.ev(200, 400))),
+      () => blocked.step("blocked drag", () => blocked.g.onPointerMove(blocked.ev(200, 450))),
+      () => dot.step("dot down", () => dot.g.onPointerDown(dot.ev(200, 300))),
+      () => dot.step("dot drag", () => dot.g.onPointerMove(dot.ev(260, 330))),
+      () => gone.step("vanished activity down", () => gone.g.onPointerDown(gone.ev(200, 300))),
+      () => gone.step("vanished activity drag", () => gone.g.onPointerMove(gone.ev(200, 340))),
+    ])).toMatchSnapshot();
+  });
+
+  test("hover: no element, the axis clears it, a change sets it, the same hit doesn't repeat; none during a placement", async () => {
+    const noEl = setup({ noEl: true });
+    const s = setup({ method: "precision", hit: (_x, y) => (y < 500 ? { id: 1, zone: "body" } : null) });
+    expect(await seq([
+      () => noEl.step("no element", () => noEl.g.onPointerMove(noEl.ev(200, 300))),
+      () => s.step("axis, no hover", () => s.g.onPointerMove(s.ev(20, 300))),
+      () => s.step("over activity", () => s.g.onPointerMove(s.ev(200, 300))),
+      () => s.step("same activity", () => s.g.onPointerMove(s.ev(200, 310))),
+      () => s.step("axis clears", () => s.g.onPointerMove(s.ev(20, 300))),
+      () => s.step("over activity again", () => s.g.onPointerMove(s.ev(200, 300))),
+      () => s.step("empty space", () => s.g.onPointerMove(s.ev(200, 700))),
+      () => s.step("precision start", () => {
+        s.g.onPointerDown(s.ev(200, 700));
+        s.g.onPointerUp(s.ev(200, 700));
+      }),
+      () => s.step("move while start committed", () => s.g.onPointerMove(s.ev(200, 300))),
+    ])).toMatchSnapshot();
+  });
+});

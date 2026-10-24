@@ -813,6 +813,17 @@ exports[`drag slots > pickLegalSlot / snapToLegalSlot over a depth × index grid
 }
 `;
 
+exports[`pickSlotFromPointer > T43 gap cases 1`] = `
+[
+  "collapsed Work, pointer under Work → 5/null",
+  "last root has no row box, pointer below the list → null/null",
+  "gap between Dev's block and Meetings → 4/null",
+  "two rows on one box: the deeper one wins → 2/3",
+  "only root is the mover → null/null",
+  "pointer above the first root → null/1",
+]
+`;
+
 exports[`pickSlotFromPointer > pointer grid for moving Leisure and Dev 1`] = `
 [
   "m6 x4 y2 → 1/2",

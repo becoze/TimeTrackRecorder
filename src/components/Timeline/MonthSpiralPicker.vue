@@ -40,12 +40,22 @@ import {
   parseLocalDate,
 } from "../../lib/timeline/timeMath";
 import { registerCalBack } from "../../lib/desktop/homeBack";
+import {
+  calloutFrame,
+  calloutPath,
+  dropFrame,
+  monthFrame,
+  monthPath,
+  slideFrame,
+  stepDone,
+  stepEase,
+  type HandoffStep,
+} from "../../lib/timeline/monthHandoff";
 import { useRightClickExit } from "../../composables/useRightClickExit";
 
 const { rightClickExit } = useRightClickExit();
 
 type BrowsePhase = "month" | "day" | "handoff";
-type HandoffStep = "prep" | "anim1" | "anim2" | "anim3";
 
 export interface HandoffSlotGeom {
   cx: number;
@@ -60,12 +70,6 @@ export interface HandoffGeometry {
   callout: { left: number; top: number; width: number; height: number };
   month: { left: number; top: number; width: number; height: number };
 }
-
-/** Demo timings — Part 3 40% faster (×0.6 of original). */
-const PREP_MS = 72;
-const ANIM1_MS = 288;
-const ANIM2_MS = 312;
-const ANIM3_MS = 240;
 
 const props = defineProps<{
   open: boolean;
@@ -228,11 +232,6 @@ const chrome = computed(() => {
     })),
   };
 });
-
-function easeOutCubic(t: number): number {
-  const u = Math.min(1, Math.max(0, t));
-  return 1 - (1 - u) ** 3;
-}
 
 function shortMonth(iso: string): string {
   return parseLocalDate(iso).toLocaleDateString("en-GB", { month: "short" });
@@ -928,7 +927,7 @@ function updateHandoff(now: number) {
   const elapsed = now - handoffT0;
 
   if (handoffStep === "prep") {
-    if (elapsed >= PREP_MS) {
+    if (stepDone("prep", elapsed)) {
       handoffStep = "anim1";
       handoffT0 = now;
     }
@@ -936,13 +935,13 @@ function updateHandoff(now: number) {
   }
 
   if (handoffStep === "anim1") {
-    const u = easeOutCubic(Math.min(1, elapsed / ANIM1_MS));
+    const u = stepEase("anim1", elapsed);
     for (const it of flyItems) {
-      const x = it.x0 + (it.x1 - it.x0) * u;
-      it.el.style.left = `${x}px`;
-      it.el.style.top = `${it.y0}px`;
+      const f = slideFrame(it, u);
+      it.el.style.left = `${f.left}px`;
+      it.el.style.top = `${f.top}px`;
     }
-    if (elapsed >= ANIM1_MS) {
+    if (stepDone("anim1", elapsed)) {
       for (const it of flyItems) {
         it.el.style.left = `${it.x1}px`;
         it.el.style.top = `${it.y0}px`;
@@ -954,16 +953,15 @@ function updateHandoff(now: number) {
   }
 
   if (handoffStep === "anim2") {
-    const u = easeOutCubic(Math.min(1, elapsed / ANIM2_MS));
+    const u = stepEase("anim2", elapsed);
     for (const it of flyItems) {
-      const y = it.y0 + (it.y1 - it.y0) * u;
-      const fs = it.font0 + (it.font1 - it.font0) * u;
-      it.el.style.left = `${it.x1}px`;
-      it.el.style.top = `${y}px`;
-      it.el.style.fontSize = `${fs}px`;
-      it.el.style.opacity = String(it.opacity0);
+      const f = dropFrame(it, u);
+      it.el.style.left = `${f.left}px`;
+      it.el.style.top = `${f.top}px`;
+      it.el.style.fontSize = `${f.fontPx}px`;
+      it.el.style.opacity = String(f.opacity);
     }
-    if (elapsed >= ANIM2_MS) {
+    if (stepDone("anim2", elapsed)) {
       for (const it of flyItems) {
         it.el.style.left = `${it.x1}px`;
         it.el.style.top = `${it.y1}px`;
@@ -977,22 +975,21 @@ function updateHandoff(now: number) {
       const call = geom?.callout;
       const mon = geom?.month;
       if (flyCallout && call) {
-        flyCallout.dataset.x1 = String(call.left);
-        flyCallout.dataset.y1 = String(call.top + call.height / 2);
-        flyCallout.dataset.x0 = String(call.left + 36);
-        flyCallout.style.left = `${call.left + 36}px`;
-        flyCallout.style.top = `${call.top + call.height / 2}px`;
+        const p = calloutPath(call);
+        flyCallout.dataset.x1 = String(p.x1);
+        flyCallout.dataset.y1 = String(p.y1);
+        flyCallout.dataset.x0 = String(p.x0);
+        flyCallout.style.left = `${p.x0}px`;
+        flyCallout.style.top = `${p.y1}px`;
         flyCallout.style.opacity = "0";
       }
       if (flyMonth && mon) {
-        // Centre of month glyph (matches translate(-50%, -50%))
-        const mx = mon.left + mon.width / 2;
-        const my = mon.top + mon.height / 2;
-        flyMonth.dataset.x1 = String(mx);
-        flyMonth.dataset.y1 = String(my);
-        flyMonth.dataset.y0 = String(my + 14);
-        flyMonth.style.left = `${mx}px`;
-        flyMonth.style.top = `${my + 14}px`;
+        const p = monthPath(mon);
+        flyMonth.dataset.x1 = String(p.x1);
+        flyMonth.dataset.y1 = String(p.y1);
+        flyMonth.dataset.y0 = String(p.y0);
+        flyMonth.style.left = `${p.x1}px`;
+        flyMonth.style.top = `${p.y0}px`;
         flyMonth.style.opacity = "0";
       }
     }
@@ -1000,24 +997,34 @@ function updateHandoff(now: number) {
   }
 
   if (handoffStep === "anim3") {
-    const u = easeOutCubic(Math.min(1, elapsed / ANIM3_MS));
+    const u = stepEase("anim3", elapsed);
     if (flyCallout) {
-      const x0 = Number(flyCallout.dataset.x0);
-      const x1 = Number(flyCallout.dataset.x1);
-      const y1 = Number(flyCallout.dataset.y1);
-      flyCallout.style.left = `${x0 + (x1 - x0) * u}px`;
-      flyCallout.style.top = `${y1}px`;
-      flyCallout.style.opacity = String(u);
+      const f = calloutFrame(
+        {
+          x0: Number(flyCallout.dataset.x0),
+          x1: Number(flyCallout.dataset.x1),
+          y1: Number(flyCallout.dataset.y1),
+        },
+        u,
+      );
+      flyCallout.style.left = `${f.left}px`;
+      flyCallout.style.top = `${f.top}px`;
+      flyCallout.style.opacity = String(f.opacity);
     }
     if (flyMonth) {
-      const x1 = Number(flyMonth.dataset.x1);
-      const y0 = Number(flyMonth.dataset.y0);
-      const y1 = Number(flyMonth.dataset.y1);
-      flyMonth.style.left = `${x1}px`;
-      flyMonth.style.top = `${y0 + (y1 - y0) * u}px`;
-      flyMonth.style.opacity = String(u);
+      const f = monthFrame(
+        {
+          x1: Number(flyMonth.dataset.x1),
+          y0: Number(flyMonth.dataset.y0),
+          y1: Number(flyMonth.dataset.y1),
+        },
+        u,
+      );
+      flyMonth.style.left = `${f.left}px`;
+      flyMonth.style.top = `${f.top}px`;
+      flyMonth.style.opacity = String(f.opacity);
     }
-    if (elapsed >= ANIM3_MS) {
+    if (stepDone("anim3", elapsed)) {
       void finishHandoff();
     }
   }

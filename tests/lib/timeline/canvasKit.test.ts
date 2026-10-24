@@ -109,6 +109,22 @@ describe("hitTestSpans grid", () => {
     }
     expect(out).toMatchSnapshot();
   });
+
+  // V3.3 T43 Step 0: junction branches the grid above doesn't reach, pinned before the refactor.
+  test("T43 gap cases", () => {
+    const cases: [string, HitSpan[], number, number][] = [
+      ["two starts at one minute, pointer above them (no end to prefer)", [line(1, 110, 200, 300, 120, 180), line(2, 120, 200, 300, 120, 180)], 115, 195],
+      ["two ends at one minute, pointer below them (no start to prefer)", [line(1, 110, 100, 200, 60, 120), line(2, 120, 100, 200, 60, 120)], 115, 205],
+      ["nearest touches at different minutes (no junction; falls back to the span)", [line(1, 110, 100, 200, 60, 120), line(2, 110, 205, 300, 123, 180)], 110, 202],
+    ];
+    expect(
+      cases.map(([name, spans, x, y]) => {
+        const h = hitTestSpans(x, y, spans, { showExpand: () => false });
+        const got = h ? h.id + "/" + h.zone : "none";
+        return `${name} → ${got}`;
+      }),
+    ).toMatchSnapshot();
+  });
 });
 
 describe("lane snap and swap", () => {
@@ -180,5 +196,42 @@ describe("manip preview and commit", () => {
       startAbs: 660,
       endAbs: 705,
     });
+  });
+
+  // V3.3 T43 Step 0: the branches the cases above don't reach, pinned before the refactor.
+  test("T43 gap cases: commit", () => {
+    const self = { id: 1, start: 600, end: 660, colour: "#1", lane: 0 };
+    const before = { id: 2, start: 540, end: 597, colour: "#2", lane: 0 };
+    const after = { id: 3, start: 663, end: 720, colour: "#3", lane: 0 };
+    const out = {
+      // Not moved yet: no soft join, only the 5-min snap.
+      notMoved: applySoftJoinSnap(manip({ moved: false, previewStartAbs: 603, previewEndAbs: 663 }), 0, [self, before]),
+      // Move pulled by its start onto the previous Line's end.
+      moveByStart: applySoftJoinSnap(manip({ mode: "move", previewStartAbs: 600, previewEndAbs: 660 }), 0, [self, before]),
+      // A Dot on a Line's end (a Dot's join window is exact) is set onto it.
+      dot: applySoftJoinSnap(manip({ id: 4, mode: "dot", previewStartAbs: 597.004, previewEndAbs: 597.004 }), 0, [{ id: 4, start: 597.004, end: 597.004, colour: "#4", lane: 0 }, before]),
+      // Resize-start whose pulled start passes the (stale) preview end.
+      startPastEnd: applySoftJoinSnap(manip({ mode: "resize-start", previewStartAbs: 600, previewEndAbs: 590 }), 0, [self, before]),
+      // Resize-end whose pulled end falls before the (stale) preview start.
+      endBeforeStart: applySoftJoinSnap(manip({ mode: "resize-end", previewStartAbs: 670, previewEndAbs: 660 }), 0, [self, after]),
+    };
+    expect(out).toMatchSnapshot();
+  });
+
+  test("T43 gap case: resize-start pulled onto the previous end, still before its own end", () => {
+    const self = { id: 1, start: 600, end: 660, colour: "#1", lane: 0 };
+    const before = { id: 2, start: 540, end: 597, colour: "#2", lane: 0 };
+    expect(applySoftJoinSnap(manip({ mode: "resize-start", previewStartAbs: 600, previewEndAbs: 660 }), 0, [self, before])).toEqual({
+      startAbs: 595,
+      endAbs: 660,
+    });
+  });
+
+  test("T43 gap cases: a pointer inside the drag threshold doesn't mark the manip moved", () => {
+    for (const mode of ["move", "dot"] as const) {
+      const m = manip({ mode, moved: false });
+      applyManipPreview(m, clock, 620, 300, 2, 0, 0, 2, 800);
+      expect({ moved: m.moved, laneMoved: m.laneMoved }).toEqual({ moved: false, laneMoved: false });
+    }
   });
 });

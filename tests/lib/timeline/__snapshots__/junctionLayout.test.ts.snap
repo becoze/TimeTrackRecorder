@@ -1,5 +1,354 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`layoutJunctions: T43 gap cases > every gap case 1`] = `
+[
+  {
+    "bridges": [
+      {
+        "colour0": "#333",
+        "colour1": "#222",
+        "lane0": 1,
+        "lane1": 2,
+        "minutes": 60,
+        "x0": 140,
+        "x1": 180,
+      },
+      {
+        "colour0": "#111",
+        "colour1": "#333",
+        "lane0": 0,
+        "lane1": 1,
+        "minutes": 60,
+        "x0": 100,
+        "x1": 140,
+      },
+    ],
+    "case": "an end on lane 1 with starts on lanes 0 and 2 (equal distance: partner by id)",
+    "nodes": [
+      {
+        "cx": 100,
+        "joiningActive": false,
+        "lane": 0,
+        "localIds": [
+          1,
+        ],
+        "minutes": 60,
+        "ownerId": 1,
+        "segments": [
+          {
+            "colour": "#333",
+            "id": 3,
+            "role": "end",
+          },
+          {
+            "colour": "#111",
+            "id": 1,
+            "role": "start",
+          },
+        ],
+      },
+      {
+        "cx": 140,
+        "joiningActive": false,
+        "lane": 1,
+        "localIds": [
+          3,
+        ],
+        "minutes": 60,
+        "ownerId": 3,
+        "segments": [
+          {
+            "colour": "#333",
+            "id": 3,
+            "role": "end",
+          },
+          {
+            "colour": "#111",
+            "id": 1,
+            "role": "start",
+          },
+        ],
+      },
+      {
+        "cx": 180,
+        "joiningActive": false,
+        "lane": 2,
+        "localIds": [
+          2,
+        ],
+        "minutes": 60,
+        "ownerId": 2,
+        "segments": [
+          {
+            "colour": "#333",
+            "id": 3,
+            "role": "end",
+          },
+          {
+            "colour": "#222",
+            "id": 2,
+            "role": "start",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    "bridges": [
+      {
+        "colour0": "#111",
+        "colour1": "#222",
+        "lane0": 0,
+        "lane1": 1,
+        "minutes": 60,
+        "x0": 100,
+        "x1": 140,
+      },
+    ],
+    "case": "the higher-lane span listed first (bridge left/right swap)",
+    "nodes": [
+      {
+        "cx": 100,
+        "joiningActive": false,
+        "lane": 0,
+        "localIds": [
+          1,
+        ],
+        "minutes": 60,
+        "ownerId": 1,
+        "segments": [
+          {
+            "colour": "#111",
+            "id": 1,
+            "role": "end",
+          },
+          {
+            "colour": "#222",
+            "id": 2,
+            "role": "start",
+          },
+        ],
+      },
+      {
+        "cx": 140,
+        "joiningActive": false,
+        "lane": 1,
+        "localIds": [
+          2,
+        ],
+        "minutes": 60,
+        "ownerId": 2,
+        "segments": [
+          {
+            "colour": "#111",
+            "id": 1,
+            "role": "end",
+          },
+          {
+            "colour": "#222",
+            "id": 2,
+            "role": "start",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    "bridges": [
+      {
+        "colour0": "#111",
+        "colour1": "#222",
+        "lane0": 0,
+        "lane1": 1,
+        "minutes": 60,
+        "x0": 100,
+        "x1": 140,
+      },
+    ],
+    "case": "two bridges between the same lanes (second skipped)",
+    "nodes": [
+      {
+        "cx": 100,
+        "joiningActive": false,
+        "lane": 0,
+        "localIds": [
+          1,
+        ],
+        "minutes": 60,
+        "ownerId": 1,
+        "segments": [
+          {
+            "colour": "#111",
+            "id": 1,
+            "role": "end",
+          },
+          {
+            "colour": "#222",
+            "id": 2,
+            "role": "start",
+          },
+        ],
+      },
+      {
+        "cx": 140,
+        "joiningActive": false,
+        "lane": 1,
+        "localIds": [
+          2,
+          3,
+        ],
+        "minutes": 60,
+        "ownerId": 2,
+        "segments": [
+          {
+            "colour": "#222",
+            "id": 2,
+            "role": "start",
+          },
+          {
+            "colour": "#333",
+            "id": 3,
+            "role": "dot",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    "bridges": [],
+    "case": "two lanes at the same x (bridge under 1px skipped)",
+    "nodes": [
+      {
+        "cx": 100,
+        "joiningActive": false,
+        "lane": 0,
+        "localIds": [
+          1,
+        ],
+        "minutes": 60,
+        "ownerId": 1,
+        "segments": [
+          {
+            "colour": "#111",
+            "id": 1,
+            "role": "end",
+          },
+          {
+            "colour": "#222",
+            "id": 2,
+            "role": "start",
+          },
+        ],
+      },
+      {
+        "cx": 100,
+        "joiningActive": false,
+        "lane": 1,
+        "localIds": [
+          2,
+        ],
+        "minutes": 60,
+        "ownerId": 2,
+        "segments": [
+          {
+            "colour": "#111",
+            "id": 1,
+            "role": "end",
+          },
+          {
+            "colour": "#222",
+            "id": 2,
+            "role": "start",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    "bridges": [],
+    "case": "two 5-min Lines stacked mid-drag (each end soft-joins the other's start)",
+    "nodes": [
+      {
+        "cx": 100,
+        "joiningActive": true,
+        "lane": 0,
+        "localIds": [
+          1,
+          2,
+        ],
+        "minutes": 0,
+        "ownerId": 1,
+        "segments": [
+          {
+            "colour": "#222",
+            "id": 2,
+            "role": "end",
+          },
+          {
+            "colour": "#111",
+            "id": 1,
+            "role": "start",
+          },
+        ],
+      },
+      {
+        "cx": 100,
+        "joiningActive": true,
+        "lane": 0,
+        "localIds": [
+          1,
+          2,
+        ],
+        "minutes": 5,
+        "ownerId": 1,
+        "segments": [
+          {
+            "colour": "#111",
+            "id": 1,
+            "role": "end",
+          },
+          {
+            "colour": "#222",
+            "id": 2,
+            "role": "start",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    "bridges": [],
+    "case": "one Line's start and end in one join (a dragged end and a Dot bridge them)",
+    "nodes": [
+      {
+        "cx": 100,
+        "joiningActive": true,
+        "lane": 0,
+        "localIds": [
+          1,
+          2,
+          3,
+        ],
+        "minutes": 100,
+        "ownerId": 1,
+        "segments": [
+          {
+            "colour": "#222",
+            "id": 2,
+            "role": "end",
+          },
+          {
+            "colour": "#333",
+            "id": 3,
+            "role": "dot",
+          },
+        ],
+      },
+    ],
+  },
+]
+`;
+
 exports[`layoutJunctions: grid snapshot > every case 1`] = `
 [
   {

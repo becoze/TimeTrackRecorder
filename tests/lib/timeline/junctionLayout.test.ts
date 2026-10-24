@@ -88,6 +88,68 @@ describe("layoutJunctions: grid snapshot", () => {
   });
 });
 
+// V3.3 T43 Step 0: the branches the grid above doesn't reach, pinned before the refactor.
+describe("layoutJunctions: T43 gap cases", () => {
+  test("a lone Dot has one touch, so nothing to join", () => {
+    expect(layoutJunctions([span(1, 30, 30)], spine)).toEqual({ nodes: [], bridges: [] });
+  });
+
+  const gapCases: { name: string; spans: JunctionSpanInput[]; soft: SoftJoinContext | null; spineFn?: (lane: number) => number }[] = [
+    {
+      name: "an end on lane 1 with starts on lanes 0 and 2 (equal distance: partner by id)",
+      spans: [span(3, 0, 60, 1), span(2, 60, 120, 2), span(1, 60, 120, 0)],
+      soft: null,
+    },
+    {
+      name: "the higher-lane span listed first (bridge left/right swap)",
+      spans: [span(2, 60, 120, 1), span(1, 0, 60, 0)],
+      soft: null,
+    },
+    {
+      name: "two bridges between the same lanes (second skipped)",
+      spans: [span(1, 0, 60, 0), span(2, 60, 120, 1), span(3, 60, 60, 1)],
+      soft: null,
+    },
+    {
+      name: "two lanes at the same x (bridge under 1px skipped)",
+      spans: [span(1, 0, 60, 0), span(2, 60, 120, 1)],
+      soft: null,
+      spineFn: () => 100,
+    },
+    {
+      name: "two 5-min Lines stacked mid-drag (each end soft-joins the other's start)",
+      spans: [span(1, 0, 5, 0), span(2, 0, 5, 0)],
+      soft: { aoId: 2, moving: "both" },
+    },
+    {
+      name: "one Line's start and end in one join (a dragged end and a Dot bridge them)",
+      spans: [span(1, 100, 105, 0), span(2, 40, 105, 0), span(3, 105, 105, 0)],
+      soft: { aoId: 2, moving: "end" },
+    },
+  ];
+
+  test("every gap case", () => {
+    expect(
+      gapCases.map((c) => ({ case: c.name, ...plain(layoutJunctions(c.spans, c.spineFn ?? spine, c.soft)) })),
+    ).toMatchSnapshot();
+  });
+});
+
+describe("findJoinSnapTarget: T43 gap cases", () => {
+  test("no endpoint of the dragged AO in the list → null", () => {
+    expect(findJoinSnapTarget([span(1, 0, 60), span(2, 62, 120)], { aoId: 9, moving: "start" })).toBeNull();
+  });
+
+  test("two partners in reach → the nearer one wins, whatever the order", () => {
+    const soft: SoftJoinContext = { aoId: 3, moving: "start" };
+    const near = span(1, 0, 60);
+    const far = span(2, 0, 57);
+    const dragged = span(3, 61, 120);
+    expect(findJoinSnapTarget([near, far, dragged], soft)).toEqual({ snapTo: 60, partnerId: 1, applyTo: "start" });
+    expect(findJoinSnapTarget([far, near, dragged], soft)).toEqual({ snapTo: 60, partnerId: 1, applyTo: "start" });
+  });
+});
+
 describe("junctionOmitFlags", () => {
   test("omits the disc a node replaces, unless the ring is far from this AO's spine", () => {
     const { nodes } = layoutJunctions([span(1, 0, 60), span(2, 60, 120)], spine);

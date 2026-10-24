@@ -1,5 +1,13 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`hitTestSpans grid > T43 gap cases 1`] = `
+[
+  "two starts at one minute, pointer above them (no end to prefer) → 1/endpoint-start",
+  "two ends at one minute, pointer below them (no start to prefer) → 1/endpoint-end",
+  "nearest touches at different minutes (no junction; falls back to the span) → 2/endpoint-start",
+]
+`;
+
 exports[`hitTestSpans grid > every scene × pointer grid (expand handles on for id 1) 1`] = `
 {
   "end meets start, same spine": [
@@ -293,6 +301,31 @@ exports[`hitTestSpans grid > every scene × pointer grid (expand handles on for 
     "110,310:1/endpoint-end",
     "124,310:1/body",
   ],
+}
+`;
+
+exports[`manip preview and commit > T43 gap cases: commit 1`] = `
+{
+  "dot": {
+    "endAbs": 595,
+    "startAbs": 595,
+  },
+  "endBeforeStart": {
+    "endAbs": 665,
+    "startAbs": 665,
+  },
+  "moveByStart": {
+    "endAbs": 655,
+    "startAbs": 595,
+  },
+  "notMoved": {
+    "endAbs": 665,
+    "startAbs": 605,
+  },
+  "startPastEnd": {
+    "endAbs": 595,
+    "startAbs": 595,
+  },
 }
 `;
 

@@ -16,6 +16,7 @@ import {
   pickLegalSlot,
   pickSlotFromPointer,
   snapToLegalSlot,
+  type PointerSlotInput,
   type RowBox,
 } from "../../src/lib/categories/drag";
 
@@ -138,5 +139,40 @@ describe("pickSlotFromPointer", () => {
           out.push(`m${moverId} x${x} y${y} → ${s.parentId}/${s.beforeId}`);
         }
     expect(out).toMatchSnapshot();
+  });
+
+  // V3.3 T43 Step 0: the branches the grid above doesn't reach, pinned before the refactor.
+  test("T43 gap cases", () => {
+    const pick = (name: string, over: Partial<PointerSlotInput> & { moverId: number; x: number; y: number }) => {
+      const s = pickSlotFromPointer({ ...base, ...over }, last);
+      return `${name} → ${s.parentId}/${s.beforeId}`;
+    };
+    // Work collapsed: its children have no rows.
+    const collapsedRows = rows.filter((r) => ![2, 3, 4].includes(r.id)).map((r, i) => ({ ...r, top: i * 24, bottom: i * 24 + 24 }));
+    // 10px gap after every row.
+    const gappedRows = rows.map((r, i) => ({ ...r, top: i * 34, bottom: i * 34 + 24 }));
+    // Home and Dev drawn on the same box (mid-animation overlap).
+    const overlapRows = rows.map((r) => (r.id === 5 ? { ...rows.find((q) => q.id === 2)!, id: 5, depth: 0 } : r));
+    // The tree starts 50px down.
+    const loweredRows = rows.map((r) => ({ ...r, top: r.top + 50, bottom: r.bottom + 50 }));
+    const soloCats = [cat(1, "Work", null, 1), cat(2, "Dev", 1, 1)];
+    const soloRows: RowBox[] = [
+      { id: 1, depth: 0, left: 0, top: 0, right: 300, bottom: 24 },
+      { id: 2, depth: 1, left: 16, top: 24, right: 300, bottom: 48 },
+    ];
+    expect([
+      pick("collapsed Work, pointer under Work", { moverId: 6, x: 40, y: 30, rows: collapsedRows, expanded: (id) => id !== 1 }),
+      pick("last root has no row box, pointer below the list", { moverId: 2, x: 150, y: 500, rows: rows.filter((r) => r.id !== 6) }),
+      pick("gap between Dev's block and Meetings", { moverId: 6, x: 150, y: 3 * 34 + 28, rows: gappedRows }),
+      pick("two rows on one box: the deeper one wins", { moverId: 6, x: 150, y: 30, rows: overlapRows }),
+      pick("only root is the mover", { moverId: 1, x: 150, y: 200, cats: soloCats, rows: soloRows }),
+      pick("pointer above the first root", { moverId: 6, x: 150, y: 10, rows: loweredRows }),
+    ]).toMatchSnapshot();
+  });
+
+  test("T43 gap case: the gap between two siblings that can't take the mover", () => {
+    // Work's subtree is 3 deep, so it can't nest anywhere; Home (row 4) ends at 160, Leisure starts at 170.
+    const gappedRows = rows.map((r, i) => ({ ...r, top: i * 34, bottom: i * 34 + 24 }));
+    expect(pickSlotFromPointer({ ...base, moverId: 1, x: 150, y: 165, rows: gappedRows }, last)).toEqual({ parentId: null, beforeId: 6 });
   });
 });
