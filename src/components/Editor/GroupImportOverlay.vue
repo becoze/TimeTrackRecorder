@@ -40,17 +40,6 @@ const emit = defineEmits<{
 
 <style scoped src="../../styles/shared/popover-list.css"></style>
 <style scoped>
-.import-pop {
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-text-muted) transparent;
-}
-.import-pop::-webkit-scrollbar {
-  width: 4px;
-}
-.import-pop::-webkit-scrollbar-thumb {
-  background: var(--color-text-muted);
-  border-radius: 999px;
-}
 .empty {
   margin: 0;
   padding: 8px 6px;
@@ -59,7 +48,6 @@ const emit = defineEmits<{
 }
 .row {
   align-items: center;
-  padding: 6px 4px;
 }
 .swatch {
   flex: 0 0 auto;

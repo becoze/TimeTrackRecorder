@@ -41,7 +41,6 @@ const emit = defineEmits<{
 .row {
   align-items: baseline;
   justify-content: space-between;
-  padding: 6px 8px;
 }
 .name {
   min-width: 0;

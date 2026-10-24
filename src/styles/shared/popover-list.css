@@ -1,9 +1,20 @@
-/* List pop-ups shared by Insert plan (Review) and Import (sandbox) (V3.3 T49). Included scoped in each; the box is PopoverShell. */
+/* List pop-ups shared by Insert plan (Review) and Import (sandbox) (V3.3 T49; one look T45). Included scoped in each; the box is PopoverShell. */
 
 .list-pop {
   width: min(280px, 70vw);
   max-height: min(16rem, 50vh);
   padding: 4px 6px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-text-muted) transparent;
+}
+
+.list-pop::-webkit-scrollbar {
+  width: 4px;
+}
+
+.list-pop::-webkit-scrollbar-thumb {
+  background: var(--color-text-muted);
+  border-radius: 999px;
 }
 
 .list {
@@ -12,9 +23,11 @@
   padding: 0;
 }
 
+/* Each pop-up sets its own alignment: text on the baseline, or a colour dot centred. */
 .row {
   display: flex;
   gap: 8px;
+  padding: 6px 8px;
   border-radius: 6px;
   cursor: pointer;
 }
