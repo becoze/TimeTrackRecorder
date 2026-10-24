@@ -68,9 +68,11 @@ describe("usage filter", () => {
     expect(ids(filter({ durationMax: 121 }))).toEqual([1, 2, 3, 4]);
   });
 
-  test("PINNED: QA-N1 — unticking Line or Dot has no effect (showLine/showDot are both OR-ed)", () => {
-    expect(ids(filter({ includeLine: true, includeDot: false }))).toEqual([1, 2, 3, 4]);
-    expect(ids(filter({ includeLine: false, includeDot: true }))).toEqual([1, 2, 3, 4]);
+  test("QA-N1 (fixed in T43): Line only shows Lines, Dot only shows Dots, neither ticked shows both", () => {
+    expect(ids(filter({ includeLine: true, includeDot: false }))).toEqual([1, 3, 4]);
+    expect(ids(filter({ includeLine: false, includeDot: true }))).toEqual([2]);
+    expect(ids(filter({ includeLine: false, includeDot: false }))).toEqual([1, 2, 3, 4]);
+    expect(ids(filter({ includeLine: true, includeDot: true }))).toEqual([1, 2, 3, 4]);
   });
 
   // V3.3 T43 Step 0: the branches the cases above don't reach, pinned before the refactor.

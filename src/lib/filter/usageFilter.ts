@@ -63,8 +63,8 @@ export function applyUsageFilter(
   rows: ActivityObject[],
   filter: UsageFilterState,
 ): ActivityObject[] {
-  const showLine = filter.includeLine || filter.includeDot;
-  const showDot = filter.includeDot || filter.includeLine;
+  const showLine = filter.includeLine;
+  const showDot = filter.includeDot;
   const both =
     (filter.includeLine && filter.includeDot) ||
     (!filter.includeLine && !filter.includeDot);
