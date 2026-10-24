@@ -3,7 +3,9 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
 import GroupCanvas from "../components/Timeline/GroupCanvas.vue";
 import DayRail from "../components/Timeline/DayRail.vue";
+import CanvasRailRow from "../components/Timeline/CanvasRailRow.vue";
 import SegmentControl from "../components/ui/SegmentControl.vue";
+import SplitPane from "../components/ui/SplitPane.vue";
 import GroupMemberPane from "../components/Editor/GroupMemberPane.vue";
 import GroupSummary from "../components/Editor/GroupSummary.vue";
 import GroupImportOverlay from "../components/Editor/GroupImportOverlay.vue";
@@ -15,16 +17,11 @@ import { useGroupTemplates } from "../composables/useGroupTemplates";
 import { useGroupMembers } from "../composables/useGroupMembers";
 import { CREATE_METHOD_OPTIONS, type CreateMethod } from "../composables/useCreateMethod";
 import { useRightClickExit } from "../composables/useRightClickExit";
-import { useReduceMotion } from "../composables/useReduceMotion";
 import {
   isHomeTextEditTarget,
   peelCalOrCreate,
   registerCalBack,
 } from "../lib/desktop/homeBack";
-import {
-  infoPaneTransition,
-  infoPaneTransitionCssVars,
-} from "../lib/motion/infoPaneTransition";
 import {
   buildPomodoroRows,
   type PomodoroDraft,
@@ -36,9 +33,6 @@ import {
   importStampOffset,
 } from "../lib/timeline/groupImport";
 import type { GroupTemplate } from "../lib/models/types";
-
-const MIN_PANE_PX = 300;
-const GUTTER_PX = 5;
 
 const route = useRoute();
 const router = useRouter();
@@ -67,11 +61,6 @@ const importOpen = ref(false);
 const builderOpen = ref(route.query.pomodoro === "1");
 const builderFail = ref<string | null>(null);
 const importEnabled = computed(() => templates.value.length > 0);
-const { effectiveReduce } = useReduceMotion();
-const infoTransitionName = computed(() =>
-  effectiveReduce.value ? undefined : "info-pane",
-);
-const infoCssVars = infoPaneTransitionCssVars();
 
 const group = ref<GroupTemplate | null>(null);
 const selectedId = ref<number | null>(null);
@@ -79,9 +68,6 @@ const nameDraft = ref("");
 const loadError = ref<string | null>(null);
 const stampError = ref<string | null>(null);
 
-const homeRef = ref<HTMLElement | null>(null);
-const leftWidthPx = ref<number | null>(null);
-const dragging = ref(false);
 let nameTimer: ReturnType<typeof setTimeout> | null = null;
 let pruned = false;
 
@@ -162,40 +148,6 @@ onBeforeRouteLeave(async (to, from) => {
   await flushName();
   await pruneIfEmpty();
 });
-
-function clampLeft(px: number, containerW: number): number {
-  const max = containerW - MIN_PANE_PX - GUTTER_PX;
-  return Math.max(MIN_PANE_PX, Math.min(max, px));
-}
-
-function onGutterPointerDown(e: PointerEvent) {
-  const home = homeRef.value;
-  if (!home) return;
-  e.preventDefault();
-  dragging.value = true;
-  const rect = home.getBoundingClientRect();
-  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-  const onMove = (ev: PointerEvent) => {
-    leftWidthPx.value = clampLeft(ev.clientX - rect.left, rect.width);
-  };
-  const onUp = () => {
-    dragging.value = false;
-    window.removeEventListener("pointermove", onMove);
-    window.removeEventListener("pointerup", onUp);
-    window.removeEventListener("pointercancel", onUp);
-  };
-  window.addEventListener("pointermove", onMove);
-  window.addEventListener("pointerup", onUp);
-  window.addEventListener("pointercancel", onUp);
-  onMove(e);
-}
-
-function onWindowResize() {
-  const home = homeRef.value;
-  const left = leftWidthPx.value;
-  if (!home || left == null) return;
-  leftWidthPx.value = clampLeft(left, home.getBoundingClientRect().width);
-}
 
 function onContextMenu(e: MouseEvent) {
   if (!rightClickExit.value) return;
@@ -291,19 +243,7 @@ async function onMemberDeleted() {
   }
 }
 
-const timelinePaneStyle = computed(() => {
-  if (leftWidthPx.value == null) {
-    return { flex: "1 1 50%", minWidth: `${MIN_PANE_PX}px` };
-  }
-  return {
-    flex: `0 0 ${leftWidthPx.value}px`,
-    width: `${leftWidthPx.value}px`,
-    minWidth: `${MIN_PANE_PX}px`,
-  };
-});
-
 onMounted(() => {
-  window.addEventListener("resize", onWindowResize);
   registerCalBack(peelDayPick);
   void loadTemplates();
   void loadGroup().catch((e) => {
@@ -320,7 +260,6 @@ watch(
 );
 
 onUnmounted(() => {
-  window.removeEventListener("resize", onWindowResize);
   registerCalBack(null);
   if (nameTimer) clearTimeout(nameTimer);
 });
@@ -329,10 +268,7 @@ onUnmounted(() => {
 <template>
   <section
     v-if="group"
-    ref="homeRef"
     class="sandbox"
-    :class="{ 'sandbox--dragging': dragging }"
-    :style="infoCssVars"
     @contextmenu="onContextMenu"
   >
     <header class="sandbox-head">
@@ -391,10 +327,10 @@ onUnmounted(() => {
       <p v-if="stampError" class="stamp-err">{{ stampError }}</p>
     </header>
 
-    <div class="split">
-      <div class="pane pane-timeline" :style="timelinePaneStyle">
-        <div class="timeline-pane">
-          <div class="timeline-canvas-wrap">
+    <SplitPane class="sandbox-split" gutter-label="Resize canvas and member pane">
+      <template #main>
+        <CanvasRailRow>
+          <template #canvas>
             <GroupCanvas
               ref="canvasRef"
               :group-id="group.id"
@@ -403,49 +339,36 @@ onUnmounted(() => {
               @select="selectedId = $event"
               @empty="selectedId = null"
             />
-          </div>
-          <DayRail
-            :camera="sandboxCamera"
-            :slots="railSlots"
-            :callout="`Day ${focusedDay}`"
-            label="Group day rail"
-            current-aria="true"
-            :is-focus="(day) => day === focusedDay"
-            :jump-to="(day) => jumpToDay(day)"
-          />
-        </div>
-      </div>
-      <div
-        class="gutter"
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Resize canvas and member pane"
-        tabindex="0"
-        @pointerdown="onGutterPointerDown"
-      />
-      <div class="pane pane-info">
-        <Transition
-          :name="infoTransitionName"
-          :mode="infoPaneTransition.vueMode"
-        >
-          <GroupMemberPane
-            v-if="selectedMember"
-            :key="selectedMember.id"
-            :member="selectedMember"
-            class="info-fill"
-            @deleted="onMemberDeleted"
-            @close="selectedId = null"
-          />
-          <GroupSummary
-            v-else
-            key="summary"
-            class="info-fill"
-            :members="members"
-            @select="onSummarySelect"
-          />
-        </Transition>
-      </div>
-    </div>
+          </template>
+          <template #rail>
+            <DayRail
+              :camera="sandboxCamera"
+              :slots="railSlots"
+              :callout="`Day ${focusedDay}`"
+              label="Group day rail"
+              current-aria="true"
+              :is-focus="(day) => day === focusedDay"
+              :jump-to="(day) => jumpToDay(day)"
+            />
+          </template>
+        </CanvasRailRow>
+      </template>
+      <template #info>
+        <GroupMemberPane
+          v-if="selectedMember"
+          :key="selectedMember.id"
+          :member="selectedMember"
+          @deleted="onMemberDeleted"
+          @close="selectedId = null"
+        />
+        <GroupSummary
+          v-else
+          key="summary"
+          :members="members"
+          @select="onSummarySelect"
+        />
+      </template>
+    </SplitPane>
   </section>
   <p v-else-if="loadError" class="err">{{ loadError }}</p>
 </template>
@@ -458,10 +381,6 @@ onUnmounted(() => {
   height: 100%;
   min-height: 0;
   overflow: hidden;
-}
-.sandbox--dragging {
-  cursor: col-resize;
-  user-select: none;
 }
 .sandbox-head {
   display: flex;
@@ -525,78 +444,8 @@ onUnmounted(() => {
   font-size: 12px;
   color: #c53030;
 }
-.split {
-  display: flex;
-  flex-direction: row;
+.sandbox-split {
   flex: 1 1 auto;
-  min-height: 0;
-  overflow: hidden;
-}
-.pane {
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
-  overflow: hidden;
-}
-.pane-timeline {
-  display: flex;
-  flex-direction: column;
-}
-.timeline-pane {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: row;
-}
-.timeline-canvas-wrap {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-}
-.pane-info {
-  flex: 1 1 50%;
-  min-width: 300px;
-  position: relative;
-  background: var(--color-bg);
-  border-left: 1px solid var(--color-border);
-}
-.info-fill {
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-}
-.info-pane-enter-active {
-  transition:
-    opacity var(--info-enter-ms) var(--info-ease),
-    transform var(--info-enter-ms) var(--info-ease);
-}
-.info-pane-leave-active {
-  transition:
-    opacity var(--info-leave-ms) var(--info-ease),
-    transform var(--info-leave-ms) var(--info-ease);
-}
-.info-pane-enter-from {
-  opacity: 0;
-  transform: translateX(var(--info-travel));
-}
-.info-pane-leave-to {
-  opacity: 0;
-  transform: translateX(var(--info-travel));
-}
-:global(html.reduce-motion) .info-pane-enter-active,
-:global(html.reduce-motion) .info-pane-leave-active {
-  transition: none !important;
-}
-:global(html.reduce-motion) .info-pane-enter-from,
-:global(html.reduce-motion) .info-pane-leave-to {
-  opacity: 1 !important;
-  transform: none !important;
-}
-.gutter {
-  flex: 0 0 5px;
-  cursor: col-resize;
-  background: var(--color-border);
 }
 .err {
   padding: var(--space-4);

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted } from "vue";
+import PopoverShell from "../ui/PopoverShell.vue";
 
 defineProps<{
   rows: { id: number; name: string; span: string }[];
@@ -9,32 +9,17 @@ const emit = defineEmits<{
   pick: [id: number];
   close: [];
 }>();
-
-function onDocPointer(e: PointerEvent) {
-  const t = e.target;
-  if (t instanceof Element && t.closest("[data-insert-plan]")) return;
-  emit("close");
-}
-
-function onKey(e: KeyboardEvent) {
-  if (e.key !== "Escape") return;
-  e.preventDefault();
-  emit("close");
-}
-
-onMounted(() => {
-  document.addEventListener("pointerdown", onDocPointer, true);
-  window.addEventListener("keydown", onKey, true);
-});
-
-onUnmounted(() => {
-  document.removeEventListener("pointerdown", onDocPointer, true);
-  window.removeEventListener("keydown", onKey, true);
-});
 </script>
 
 <template>
-  <div class="pop" data-insert-plan role="listbox" aria-label="Insert group">
+  <PopoverShell
+    guard="[data-insert-plan]"
+    class="pop list-pop"
+    data-insert-plan
+    role="listbox"
+    aria-label="Insert group"
+    @close="emit('close')"
+  >
     <ul class="list">
       <li
         v-for="row in rows"
@@ -48,40 +33,15 @@ onUnmounted(() => {
         <span class="span">{{ row.span }}</span>
       </li>
     </ul>
-  </div>
+  </PopoverShell>
 </template>
 
+<style scoped src="../../styles/shared/popover-list.css"></style>
 <style scoped>
-.pop {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  z-index: 8;
-  width: min(280px, 70vw);
-  max-height: min(16rem, 50vh);
-  overflow: auto;
-  padding: 4px 6px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  box-shadow: 0 6px 18px color-mix(in srgb, var(--color-text) 12%, transparent);
-}
-.list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
 .row {
-  display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
   padding: 6px 8px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.row:hover {
-  background: color-mix(in srgb, var(--color-text) 6%, transparent);
 }
 .name {
   min-width: 0;

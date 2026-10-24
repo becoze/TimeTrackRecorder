@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from "vue";
+import { ref } from "vue";
+import PopoverShell from "../ui/PopoverShell.vue";
 import { COLOUR_CYCLE } from "../../lib/timeline/colourCycle";
 import {
   buildPomodoroRows,
@@ -91,31 +92,17 @@ function submit() {
   emit("create", draft);
 }
 
-function onDocPointer(e: PointerEvent) {
-  const t = e.target;
-  if (t instanceof Element && t.closest("[data-pomodoro-builder]")) return;
-  emit("close");
-}
-
-function onKey(e: KeyboardEvent) {
-  if (e.key !== "Escape") return;
-  e.preventDefault();
-  emit("close");
-}
-
-onMounted(() => {
-  document.addEventListener("pointerdown", onDocPointer, true);
-  window.addEventListener("keydown", onKey, true);
-});
-
-onUnmounted(() => {
-  document.removeEventListener("pointerdown", onDocPointer, true);
-  window.removeEventListener("keydown", onKey, true);
-});
 </script>
 
 <template>
-  <form class="pop" data-pomodoro-builder @submit.prevent="submit">
+  <PopoverShell
+    tag="form"
+    guard="[data-pomodoro-builder]"
+    class="pop"
+    data-pomodoro-builder
+    @close="emit('close')"
+    @submit.prevent="submit"
+  >
     <div class="metrics">
       <label class="metric">
         Cycles
@@ -171,26 +158,17 @@ onUnmounted(() => {
       <button type="button" class="btn" @click="emit('close')">Cancel</button>
       <button type="submit" class="btn primary">Create</button>
     </div>
-  </form>
+  </PopoverShell>
 </template>
 
 <style scoped>
 .pop {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  z-index: 8;
   width: min(28rem, 80vw);
   max-height: min(32rem, 70vh);
-  overflow: auto;
   display: flex;
   flex-direction: column;
   gap: 12px;
   padding: 12px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  box-shadow: 0 6px 18px color-mix(in srgb, var(--color-text) 12%, transparent);
 }
 .metrics {
   display: grid;
