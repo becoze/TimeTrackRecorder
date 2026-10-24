@@ -82,8 +82,7 @@ function peelDayPick(): boolean {
 }
 
 function groupIdFromRoute(): number | null {
-  const raw = route.params.id;
-  const id = typeof raw === "string" ? Number(raw) : Number(raw);
+  const id = Number(route.params.id);
   return Number.isFinite(id) && id > 0 ? id : null;
 }
 

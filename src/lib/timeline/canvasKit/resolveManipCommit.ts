@@ -18,6 +18,29 @@ export function softJoinContextFromManip(
 }
 
 /**
+ * Pull the dragged range onto a soft-join partner at `snapAbs`: a move shifts the whole range by
+ * the snapped end's distance; a resize sets that end (a Dot moves both) and never crosses the other.
+ */
+function pullOntoPartner(
+  mode: ManipState["mode"],
+  applyTo: "start" | "end",
+  snapAbs: number,
+  startAbs: number,
+  endAbs: number,
+): { startAbs: number; endAbs: number } {
+  if (mode === "move") {
+    const delta = snapAbs - (applyTo === "start" ? startAbs : endAbs);
+    return { startAbs: startAbs + delta, endAbs: endAbs + delta };
+  }
+  if (applyTo === "start") {
+    if (mode === "dot") return { startAbs: snapAbs, endAbs: snapAbs };
+    return { startAbs: snapAbs, endAbs: snapAbs > endAbs ? snapAbs : endAbs };
+  }
+  if (mode === "dot") return { startAbs: snapAbs, endAbs: snapAbs };
+  return { startAbs: snapAbs < startAbs ? snapAbs : startAbs, endAbs: snapAbs };
+}
+
+/**
  * Soft-join pull + 5-min snap. `spans` are minutes relative to `joinDayStartAbs`
  * (Home: that midnight; sandbox: 0).
  */
@@ -26,36 +49,19 @@ export function applySoftJoinSnap(
   joinDayStartAbs: number,
   spans: JunctionSpanInput[],
 ): { startAbs: number; endAbs: number } {
-  let rawStartAbs = m.previewStartAbs;
-  let rawEndAbs = m.previewEndAbs;
+  let raw = { startAbs: m.previewStartAbs, endAbs: m.previewEndAbs };
   const soft = softJoinContextFromManip(m);
-  if (soft) {
-    const snap = findJoinSnapTarget(spans, soft);
-    if (snap) {
-      const snapAbs = joinDayStartAbs + snap.snapTo;
-      if (m.mode === "move") {
-        const from = snap.applyTo === "start" ? rawStartAbs : rawEndAbs;
-        const delta = snapAbs - from;
-        rawStartAbs += delta;
-        rawEndAbs += delta;
-      } else if (snap.applyTo === "start") {
-        rawStartAbs = snapAbs;
-        if (m.mode === "dot") rawEndAbs = snapAbs;
-        else if (rawStartAbs > rawEndAbs) rawEndAbs = rawStartAbs;
-      } else {
-        rawEndAbs = snapAbs;
-        if (m.mode === "dot") rawStartAbs = snapAbs;
-        else if (rawEndAbs < rawStartAbs) rawStartAbs = rawEndAbs;
-      }
-    }
+  const snap = soft ? findJoinSnapTarget(spans, soft) : null;
+  if (snap) {
+    raw = pullOntoPartner(m.mode, snap.applyTo, joinDayStartAbs + snap.snapTo, raw.startAbs, raw.endAbs);
   }
   if (m.mode === "move") {
-    const duration = Math.abs(rawEndAbs - rawStartAbs);
-    const startAbs = snapAbsMinutes(Math.min(rawStartAbs, rawEndAbs));
+    const duration = Math.abs(raw.endAbs - raw.startAbs);
+    const startAbs = snapAbsMinutes(Math.min(raw.startAbs, raw.endAbs));
     return { startAbs, endAbs: startAbs + duration };
   }
   return {
-    startAbs: Math.min(snapAbsMinutes(rawStartAbs), snapAbsMinutes(rawEndAbs)),
-    endAbs: Math.max(snapAbsMinutes(rawStartAbs), snapAbsMinutes(rawEndAbs)),
+    startAbs: Math.min(snapAbsMinutes(raw.startAbs), snapAbsMinutes(raw.endAbs)),
+    endAbs: Math.max(snapAbsMinutes(raw.startAbs), snapAbsMinutes(raw.endAbs)),
   };
 }

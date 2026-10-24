@@ -317,6 +317,128 @@ export function useCanvasGestures(host: GestureHost) {
     }
   }
 
+  /** A new gesture's origin: where it began, what it hit, and which kind it is. */
+  function newOrigin(
+    e: PointerEvent,
+    pt: { x: number; y: number },
+    absMinutes: number,
+    kind: Pick<PointerOrigin, "hitId" | "hitZone" | "drawing" | "precisionHold" | "manipulating" | "pendingEndClick">,
+  ): PointerOrigin {
+    return {
+      pointerId: e.pointerId,
+      clientX: e.clientX,
+      clientY: e.clientY,
+      contentX: pt.x,
+      contentY: pt.y,
+      absMinutes,
+      ...kind,
+    };
+  }
+
+  /** Start tracking a gesture: keep its origin and the pointer, capture it, mark the canvas busy. */
+  function holdPointer(el: HTMLElement, e: PointerEvent, origin: PointerOrigin) {
+    pointerOrigin.value = origin;
+    lastPointerClientY = e.clientY;
+    lastPointerClientX = e.clientX;
+    el.setPointerCapture(e.pointerId);
+    el.classList.add("is-drawing");
+  }
+
+  /** Press on an activity: select it; the mini menu acts at once, a body / start drag begins, an end or Dot waits for a click or drag. */
+  function downOnHit(
+    e: PointerEvent,
+    el: HTMLElement,
+    pt: { x: number; y: number },
+    absMinutes: number,
+    hit: HitResult | { id: number; zone: "menu" },
+  ) {
+    if (precision.value.phase !== "idle") abortPrecision();
+    host.onSelect(hit.id);
+    if (hit.zone === "menu") {
+      host.onSpecialHit?.(hit.id, "menu");
+      host.onInvalidate();
+      return;
+    }
+    const zone = hit.zone as KitHitZone;
+    const pendingEnd = zone === "endpoint-end" || zone === "dot";
+    if (!pendingEnd) {
+      beginManip(hit.id, zone, absMinutes);
+    }
+    holdPointer(
+      el,
+      e,
+      newOrigin(e, pt, absMinutes, {
+        hitId: hit.id,
+        hitZone: zone,
+        drawing: false,
+        precisionHold: false,
+        manipulating: !pendingEnd,
+        pendingEndClick: pendingEnd,
+      }),
+    );
+    host.setHoverCursor(zone);
+    edgeScrollRaf = requestAnimationFrame(tickEdgeScroll);
+    host.onInvalidate();
+  }
+
+  /** Precision on empty space: hold the start, or (start placed) hold the end; ignored while holding. */
+  function downPrecision(e: PointerEvent, el: HTMLElement, pt: { x: number; y: number }, absMinutes: number) {
+    const phase = precision.value.phase;
+    if (phase !== "idle" && phase !== "start_committed") return;
+    if (phase === "idle") {
+      precision.value = {
+        phase: "holding_start",
+        startAbs: null,
+        ghostAbs: host.clock.snap(absMinutes),
+        startSpineX: null,
+      };
+    } else {
+      precision.value.phase = "holding_end";
+      precision.value.ghostAbs = host.clock.snap(absMinutes);
+    }
+    syncPrecisionBusy();
+    ghostPointerContentX.value = pt.x;
+    holdPointer(
+      el,
+      e,
+      newOrigin(e, pt, absMinutes, {
+        hitId: null,
+        hitZone: null,
+        drawing: false,
+        precisionHold: true,
+        manipulating: false,
+        pendingEndClick: false,
+      }),
+    );
+    edgeScrollRaf = requestAnimationFrame(tickEdgeScroll);
+    host.onInvalidate();
+  }
+
+  /** Draw on empty space: a ghost from here that follows the pointer. */
+  function downDraw(e: PointerEvent, el: HTMLElement, pt: { x: number; y: number }, absMinutes: number) {
+    if (precision.value.phase !== "idle") abortPrecision();
+    holdPointer(
+      el,
+      e,
+      newOrigin(e, pt, absMinutes, {
+        hitId: null,
+        hitZone: null,
+        drawing: true,
+        precisionHold: false,
+        manipulating: false,
+        pendingEndClick: false,
+      }),
+    );
+    ghostPointerContentX.value = pt.x;
+    preview.value = {
+      startAbs: absMinutes,
+      endAbs: absMinutes,
+      spineX: clampGhostSpineX(pt.x, el.clientWidth),
+    };
+    edgeScrollRaf = requestAnimationFrame(tickEdgeScroll);
+    host.onInvalidate();
+  }
+
   function onPointerDown(e: PointerEvent) {
     if (e.button !== 0) return;
     const el = host.getScrollEl();
@@ -330,189 +452,94 @@ export function useCanvasGestures(host: GestureHost) {
 
     const absMinutes = host.clock.clamp(host.clock.absAtY(pt.y));
     const hit = host.hitTest(pt.x, pt.y);
-    const isPrecision = host.createMethod.value === "precision";
-
     if (hit != null) {
-      if (precision.value.phase !== "idle") abortPrecision();
-      host.onSelect(hit.id);
-      if (hit.zone === "menu") {
-        host.onSpecialHit?.(hit.id, "menu");
-        host.onInvalidate();
-        return;
-      }
-      const zone = hit.zone as KitHitZone;
-      const pendingEnd = zone === "endpoint-end" || zone === "dot";
-      if (!pendingEnd) {
-        beginManip(hit.id, zone, absMinutes);
-      }
-      pointerOrigin.value = {
-        pointerId: e.pointerId,
-        clientX: e.clientX,
-        clientY: e.clientY,
-        contentX: pt.x,
-        contentY: pt.y,
-        absMinutes,
-        hitId: hit.id,
-        hitZone: zone,
-        drawing: false,
-        precisionHold: false,
-        manipulating: !pendingEnd,
-        pendingEndClick: pendingEnd,
-      };
-      lastPointerClientY = e.clientY;
-      lastPointerClientX = e.clientX;
-      el.setPointerCapture(e.pointerId);
-      el.classList.add("is-drawing");
-      host.setHoverCursor(zone);
-      edgeScrollRaf = requestAnimationFrame(tickEdgeScroll);
-      host.onInvalidate();
+      downOnHit(e, el, pt, absMinutes, hit);
       return;
     }
 
     host.onEmptyDown();
     hoverHit.value = null;
-
     if (host.rejectCreateAt?.(pt.y)) {
       host.onInvalidate();
       return;
     }
+    if (host.createMethod.value === "precision") {
+      downPrecision(e, el, pt, absMinutes);
+      return;
+    }
+    downDraw(e, el, pt, absMinutes);
+  }
 
-    if (isPrecision) {
-      if (
-        precision.value.phase === "idle" ||
-        precision.value.phase === "start_committed"
-      ) {
-        if (precision.value.phase === "idle") {
-          precision.value = {
-            phase: "holding_start",
-            startAbs: null,
-            ghostAbs: host.clock.snap(absMinutes),
-            startSpineX: null,
-          };
-        } else {
-          precision.value.phase = "holding_end";
-          precision.value.ghostAbs = host.clock.snap(absMinutes);
-        }
-        syncPrecisionBusy();
-        ghostPointerContentX.value = pt.x;
-        pointerOrigin.value = {
-          pointerId: e.pointerId,
-          clientX: e.clientX,
-          clientY: e.clientY,
-          contentX: pt.x,
-          contentY: pt.y,
-          absMinutes,
-          hitId: null,
-          hitZone: null,
-          drawing: false,
-          precisionHold: true,
-          manipulating: false,
-          pendingEndClick: false,
-        };
-        lastPointerClientY = e.clientY;
-        lastPointerClientX = e.clientX;
-        el.setPointerCapture(e.pointerId);
-        el.classList.add("is-drawing");
-        edgeScrollRaf = requestAnimationFrame(tickEdgeScroll);
+  /** A press on an end or Dot that moved past the threshold becomes a drag, unless that end is locked. */
+  function promotePendingEnd(o: PointerOrigin, e: PointerEvent) {
+    const { hitId, hitZone } = o;
+    if (Math.hypot(e.clientX - o.clientX, e.clientY - o.clientY) <= DOT_DRAG_PX) return;
+    if (hitId != null && hitZone && !endLocked(hitId, hitZone)) {
+      beginManip(hitId, hitZone, o.absMinutes);
+      o.manipulating = true;
+      o.pendingEndClick = false;
+      updateManipFromClient(e.clientX, e.clientY);
+      host.onInvalidate();
+    }
+  }
+
+  /** A Doing's open end or a locked plan member's end can't be dragged. */
+  function endLocked(id: number, zone: KitHitZone): boolean {
+    return (
+      (zone === "endpoint-end" && !!host.blockEndDrag?.(id)) ||
+      (zone === "endpoint-start" && !!host.blockStartDrag?.(id))
+    );
+  }
+
+  /** Follow the gesture this pointer started. */
+  function followGesture(o: PointerOrigin, e: PointerEvent) {
+    lastPointerClientY = e.clientY;
+    lastPointerClientX = e.clientX;
+    if (o.drawing) {
+      updateDrawPreviewFromClient(e.clientX, e.clientY);
+      host.onInvalidate();
+    } else if (o.precisionHold) {
+      updatePrecisionGhostFromClient(e.clientX, e.clientY);
+      host.onInvalidate();
+    } else if (o.manipulating) {
+      updateManipFromClient(e.clientX, e.clientY);
+      host.setHoverCursor(o.hitZone);
+      host.onInvalidate();
+    } else if (o.pendingEndClick) {
+      promotePendingEnd(o, e);
+    }
+  }
+
+  /** No gesture: track what's under the pointer (nothing over the axis). */
+  function hoverAt(e: PointerEvent) {
+    const el = host.getScrollEl();
+    if (!el) return;
+    const pt = contentPoint(el, e.clientX, e.clientY);
+    if (pt.x < AXIS_WIDTH) {
+      if (hoverHit.value) {
+        hoverHit.value = null;
+        host.setHoverCursor(null);
         host.onInvalidate();
       }
       return;
     }
-
-    if (precision.value.phase !== "idle") abortPrecision();
-
-    pointerOrigin.value = {
-      pointerId: e.pointerId,
-      clientX: e.clientX,
-      clientY: e.clientY,
-      contentX: pt.x,
-      contentY: pt.y,
-      absMinutes,
-      hitId: null,
-      hitZone: null,
-      drawing: true,
-      precisionHold: false,
-      manipulating: false,
-      pendingEndClick: false,
-    };
-    lastPointerClientY = e.clientY;
-    lastPointerClientX = e.clientX;
-    ghostPointerContentX.value = pt.x;
-    el.setPointerCapture(e.pointerId);
-    preview.value = {
-      startAbs: absMinutes,
-      endAbs: absMinutes,
-      spineX: clampGhostSpineX(pt.x, el.clientWidth),
-    };
-    el.classList.add("is-drawing");
-    edgeScrollRaf = requestAnimationFrame(tickEdgeScroll);
-    host.onInvalidate();
+    const hit = host.hitTest(pt.x, pt.y);
+    const changed =
+      hit?.id !== hoverHit.value?.id || hit?.zone !== hoverHit.value?.zone;
+    if (changed) {
+      hoverHit.value = hit;
+      host.setHoverCursor(hit?.zone ?? null);
+      host.onInvalidate();
+    }
   }
 
   function onPointerMove(e: PointerEvent) {
     const o = pointerOrigin.value;
     if (o && e.pointerId === o.pointerId) {
-      lastPointerClientY = e.clientY;
-      lastPointerClientX = e.clientX;
-      if (o.drawing) {
-        updateDrawPreviewFromClient(e.clientX, e.clientY);
-        host.onInvalidate();
-        return;
-      }
-      if (o.precisionHold) {
-        updatePrecisionGhostFromClient(e.clientX, e.clientY);
-        host.onInvalidate();
-        return;
-      }
-      if (o.manipulating) {
-        updateManipFromClient(e.clientX, e.clientY);
-        host.setHoverCursor(o.hitZone);
-        host.onInvalidate();
-        return;
-      }
-      if (o.pendingEndClick) {
-        const dx = e.clientX - o.clientX;
-        const dy = e.clientY - o.clientY;
-        if (Math.hypot(dx, dy) > DOT_DRAG_PX) {
-          if (o.hitId != null && o.hitZone) {
-            if (
-              (o.hitZone === "endpoint-end" && host.blockEndDrag?.(o.hitId)) ||
-              (o.hitZone === "endpoint-start" && host.blockStartDrag?.(o.hitId))
-            ) {
-              return;
-            }
-            beginManip(o.hitId, o.hitZone, o.absMinutes);
-            o.manipulating = true;
-            o.pendingEndClick = false;
-            updateManipFromClient(e.clientX, e.clientY);
-            host.onInvalidate();
-          }
-        }
-        return;
-      }
+      followGesture(o, e);
+      return;
     }
-
-    if (!pointerOrigin.value && precision.value.phase === "idle") {
-      const el = host.getScrollEl();
-      if (!el) return;
-      const pt = contentPoint(el, e.clientX, e.clientY);
-      if (pt.x < AXIS_WIDTH) {
-        if (hoverHit.value) {
-          hoverHit.value = null;
-          host.setHoverCursor(null);
-          host.onInvalidate();
-        }
-        return;
-      }
-      const hit = host.hitTest(pt.x, pt.y);
-      const changed =
-        hit?.id !== hoverHit.value?.id || hit?.zone !== hoverHit.value?.zone;
-      if (changed) {
-        hoverHit.value = hit;
-        host.setHoverCursor(hit?.zone ?? null);
-        host.onInvalidate();
-      }
-    }
+    if (!o && precision.value.phase === "idle") hoverAt(e);
   }
 
   async function onPointerUp(e: PointerEvent) {

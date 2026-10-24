@@ -498,45 +498,45 @@ async function confirmDeleteAction(mode: "one" | "all" | "plain" = "plain") {
   }
 }
 
-function onKeydown(e: KeyboardEvent) {
-  if (precisionBusy.value) return;
-
-  if (e.key === "Escape") {
-    if (tagPicker.value?.isOpen) {
-      e.preventDefault();
-      tagPicker.value.escape();
-      return;
-    }
-    if (confirmSwap.value) {
-      e.preventDefault();
-      cancelSwap();
-      return;
-    }
-    if (confirmDelete.value) {
-      e.preventDefault();
-      confirmDelete.value = false;
-      return;
-    }
-    if (!isOpen.value) return;
+/** Esc closes the innermost thing first: tag pop, swap confirm, delete confirm, then the editor. */
+function onEscape(e: KeyboardEvent) {
+  if (tagPicker.value?.isOpen) {
     e.preventDefault();
-    void onClose();
+    tagPicker.value.escape();
     return;
   }
-
-  if (e.key === "Delete") {
-    if (!isOpen.value || !selected.value) return;
-    const t = e.target as HTMLElement | null;
-    if (
-      t &&
-      (t.tagName === "INPUT" ||
-        t.tagName === "TEXTAREA" ||
-        t.isContentEditable)
-    ) {
-      return;
-    }
+  if (confirmSwap.value) {
     e.preventDefault();
-    openDeleteConfirm();
+    cancelSwap();
+    return;
   }
+  if (confirmDelete.value) {
+    e.preventDefault();
+    confirmDelete.value = false;
+    return;
+  }
+  if (!isOpen.value) return;
+  e.preventDefault();
+  void onClose();
+}
+
+/** Typing in a text field (not a select or button), where Delete edits text. */
+function isTypingTarget(t: HTMLElement | null): boolean {
+  return !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+}
+
+/** Delete asks to delete the open activity, unless the key is editing text. */
+function onDeleteKey(e: KeyboardEvent) {
+  if (!isOpen.value || !selected.value) return;
+  if (isTypingTarget(e.target as HTMLElement | null)) return;
+  e.preventDefault();
+  openDeleteConfirm();
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if (precisionBusy.value) return;
+  if (e.key === "Escape") onEscape(e);
+  else if (e.key === "Delete") onDeleteKey(e);
 }
 
 watch(

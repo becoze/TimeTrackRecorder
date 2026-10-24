@@ -303,6 +303,33 @@ export interface JoinSnapTarget {
   applyTo: "start" | "end";
 }
 
+/** The nearest partner touch the moving touch meets, if nearer than `bestDist`. */
+function nearerSnap(
+  moving: Touch,
+  all: Touch[],
+  soft: SoftJoinContext,
+  bestDist: number,
+): { dist: number; target: JoinSnapTarget } | null {
+  let best: { dist: number; target: JoinSnapTarget } | null = null;
+  let limit = bestDist;
+  for (const other of all) {
+    if (other.id === moving.id) continue;
+    if (!touchesMeet(moving, other, soft).meet) continue;
+    const dist = Math.abs(moving.minutes - other.minutes);
+    if (dist >= limit) continue;
+    limit = dist;
+    best = {
+      dist,
+      target: {
+        snapTo: other.minutes,
+        partnerId: other.id,
+        applyTo: moving.role === "end" ? "end" : "start",
+      },
+    };
+  }
+  return best;
+}
+
 /**
  * Find the best soft-join snap for the manipulated AO (for commit).
  * Prefers the nearest partner by |Δt| within the hit box.
@@ -317,25 +344,195 @@ export function findJoinSnapTarget(
 
   let best: JoinSnapTarget | null = null;
   let bestDist = Infinity;
-
   for (const moving of movingTouches) {
-    for (const other of all) {
-      if (other.id === moving.id) continue;
-      const result = touchesMeet(moving, other, soft);
-      if (!result.meet) continue;
-      const dist = Math.abs(moving.minutes - other.minutes);
-      if (dist >= bestDist) continue;
-      bestDist = dist;
-      const applyTo: "start" | "end" =
-        moving.role === "end" ? "end" : "start";
-      best = {
-        snapTo: other.minutes,
-        partnerId: other.id,
-        applyTo,
-      };
-    }
+    const found = nearerSnap(moving, all, soft, bestDist);
+    if (!found) continue;
+    bestDist = found.dist;
+    best = found.target;
   }
   return best;
+}
+
+type Edge = {
+  a: Touch;
+  b: Touch;
+  soft: boolean;
+  anchorMinutes: number;
+};
+
+/** Every meeting pair of touches, unioned in `parent` (one set per join). */
+function meetingEdges(
+  allTouches: Touch[],
+  soft: SoftJoinContext | null,
+  parent: Map<string, string>,
+): Edge[] {
+  const edges: Edge[] = [];
+  for (const t of allTouches) parent.set(touchKey(t), touchKey(t));
+  for (let i = 0; i < allTouches.length; i++) {
+    for (let j = i + 1; j < allTouches.length; j++) {
+      const a = allTouches[i];
+      const b = allTouches[j];
+      const m = touchesMeet(a, b, soft);
+      if (!m.meet) continue;
+      union(parent, touchKey(a), touchKey(b));
+      edges.push({ a, b, soft: m.soft, anchorMinutes: m.anchorMinutes });
+    }
+  }
+  return edges;
+}
+
+/** Components of meeting *endpoints* (Blue start ≠ Blue end), keyed by union root. */
+function joinComponents(edges: Edge[], parent: Map<string, string>): Map<string, Touch[]> {
+  const comps = new Map<string, Touch[]>();
+  const seenTouch = new Set<string>();
+  for (const e of edges) {
+    for (const t of [e.a, e.b]) {
+      const k = touchKey(t);
+      if (seenTouch.has(k)) continue;
+      seenTouch.add(k);
+      const root = find(parent, k);
+      const list = comps.get(root) ?? [];
+      list.push(t);
+      comps.set(root, list);
+    }
+  }
+  return comps;
+}
+
+/** A soft edge's anchor wins (the join being made); otherwise the edges' mean anchor. */
+function joinAnchorMinutes(memberEdges: Edge[]): number {
+  return (
+    memberEdges.find((e) => e.soft)?.anchorMinutes ??
+    memberEdges.reduce((s, e) => s + e.anchorMinutes, 0) /
+      Math.max(1, memberEdges.length)
+  );
+}
+
+/** Cross-lane: pair a lone local wedge with the nearest partner's colour (never 3+ on one ring). */
+function withCrossLanePartner(
+  local: JunctionColourSeg,
+  members: Touch[],
+  lane: number,
+  anchorMinutes: number,
+): JunctionColourSeg[] {
+  const localTouch: Touch = {
+    id: local.id,
+    minutes: anchorMinutes,
+    colour: local.colour,
+    lane,
+    role: local.role,
+    duration: 0,
+  };
+  const partners = members.filter((m) => m.id !== local.id && rolesCanJoin(localTouch, m));
+  partners.sort(
+    (a, b) =>
+      Math.abs(a.lane - lane) - Math.abs(b.lane - lane) || a.id - b.id,
+  );
+  const nearest = partners.slice(0, 1).map((p) => ({ colour: p.colour, id: p.id, role: p.role }));
+  return local.role === "end" ? [local, ...nearest] : [...nearest, local];
+}
+
+/** One wedge per AO endpoint, then one per colour, capped at half/half. */
+function distinctWedges(segs: JunctionColourSeg[]): JunctionColourSeg[] {
+  const dedup: JunctionColourSeg[] = [];
+  for (const s of segs) {
+    if (!dedup.some((d) => d.id === s.id && d.role === s.role)) {
+      dedup.push(s);
+    }
+  }
+  const byColour: JunctionColourSeg[] = [];
+  for (const s of dedup) {
+    if (!byColour.some((d) => d.colour === s.colour)) byColour.push(s);
+  }
+  return toHalfHalf(byColour);
+}
+
+/** The ring wedges on one lane: ends first, then starts / dots; a lone wedge borrows a partner. */
+function laneWedges(
+  onLane: Touch[],
+  members: Touch[],
+  lane: number,
+  laneCount: number,
+  anchorMinutes: number,
+): JunctionColourSeg[] {
+  let segs: JunctionColourSeg[] = [
+    ...onLane.filter((m) => m.role === "end"),
+    ...onLane.filter((m) => m.role === "start" || m.role === "dot"),
+  ].map((m) => ({
+    colour: m.colour,
+    id: m.id,
+    role: m.role,
+  }));
+  if (segs.length === 1 && laneCount > 1) {
+    segs = withCrossLanePartner(segs[0], members, lane, anchorMinutes);
+  }
+  return distinctWedges(segs);
+}
+
+/** One layout pass: the results and the keys already placed, shared by every join. */
+type LayoutOut = {
+  spineXForLane: (lane: number) => number;
+  nodes: JunctionNode[];
+  bridges: JunctionBridge[];
+  seenNode: Set<string>;
+  seenBridge: Set<string>;
+};
+
+/** One node per lane the join touches. */
+function placeNodes(
+  out: LayoutOut,
+  root: string,
+  members: Touch[],
+  anchorMinutes: number,
+  joiningActive: boolean,
+): void {
+  const lanes = [...new Set(members.map((m) => m.lane))].sort((a, b) => a - b);
+  for (const lane of lanes) {
+    const onLane = members.filter((m) => m.lane === lane);
+    if (onLane.length === 0) continue;
+    const capped = laneWedges(onLane, members, lane, lanes.length, anchorMinutes);
+    if (capped.length === 0) continue;
+
+    const key = `${anchorMinutes.toFixed(2)}:${lane}:${root}`;
+    if (out.seenNode.has(key)) continue;
+    out.seenNode.add(key);
+
+    out.nodes.push({
+      minutes: anchorMinutes,
+      cx: out.spineXForLane(lane),
+      lane,
+      ownerId: onLane[0].id,
+      localIds: new Set(onLane.map((m) => m.id)),
+      segments: capped,
+      joiningActive,
+    });
+  }
+}
+
+/** A horizontal bridge for each cross-lane end→start (or shared Dot) edge, once per lane pair. */
+function placeBridges(out: LayoutOut, root: string, memberEdges: Edge[], anchorMinutes: number): void {
+  for (const e of memberEdges) {
+    if (!isBridgeEligibleEdge(e.a, e.b)) continue;
+    const lane0 = Math.min(e.a.lane, e.b.lane);
+    const lane1 = Math.max(e.a.lane, e.b.lane);
+    if (lane0 === lane1) continue;
+    const left = e.a.lane <= e.b.lane ? e.a : e.b;
+    const right = e.a.lane <= e.b.lane ? e.b : e.a;
+    const x0 = out.spineXForLane(lane0);
+    const x1 = out.spineXForLane(lane1);
+    const bKey = `${anchorMinutes.toFixed(2)}:${lane0}:${lane1}:${root}`;
+    if (out.seenBridge.has(bKey) || Math.abs(x1 - x0) < 1) continue;
+    out.seenBridge.add(bKey);
+    out.bridges.push({
+      minutes: anchorMinutes,
+      x0: Math.min(x0, x1),
+      x1: Math.max(x0, x1),
+      lane0,
+      lane1,
+      colour0: left.colour,
+      colour1: right.colour,
+    });
+  }
 }
 
 /**
@@ -353,169 +550,31 @@ export function layoutJunctions(
   if (allTouches.length < 2) {
     return { nodes: [], bridges: [] };
   }
-
-  type Edge = {
-    a: Touch;
-    b: Touch;
-    soft: boolean;
-    anchorMinutes: number;
-  };
-  const edges: Edge[] = [];
   const parent = new Map<string, string>();
-  for (const t of allTouches) parent.set(touchKey(t), touchKey(t));
-
-  for (let i = 0; i < allTouches.length; i++) {
-    for (let j = i + 1; j < allTouches.length; j++) {
-      const a = allTouches[i];
-      const b = allTouches[j];
-      const m = touchesMeet(a, b, soft);
-      if (!m.meet) continue;
-      union(parent, touchKey(a), touchKey(b));
-      edges.push({ a, b, soft: m.soft, anchorMinutes: m.anchorMinutes });
-    }
-  }
-
+  const edges = meetingEdges(allTouches, soft, parent);
   if (edges.length === 0) {
     return { nodes: [], bridges: [] };
   }
 
-  // Components of meeting *endpoints* (Blue start ≠ Blue end).
-  const comps = new Map<string, Touch[]>();
-  const seenTouch = new Set<string>();
-  for (const e of edges) {
-    for (const t of [e.a, e.b]) {
-      const k = touchKey(t);
-      if (seenTouch.has(k)) continue;
-      seenTouch.add(k);
-      const root = find(parent, k);
-      const list = comps.get(root) ?? [];
-      list.push(t);
-      comps.set(root, list);
-    }
-  }
-
-  const nodes: JunctionNode[] = [];
-  const bridges: JunctionBridge[] = [];
-  const seenNode = new Set<string>();
-  const seenBridge = new Set<string>();
-
-  for (const [root, members] of comps) {
+  const out: LayoutOut = {
+    spineXForLane,
+    nodes: [],
+    bridges: [],
+    seenNode: new Set(),
+    seenBridge: new Set(),
+  };
+  for (const [root, members] of joinComponents(edges, parent)) {
     if (new Set(members.map((m) => m.id)).size < 2) continue;
-
     const memberEdges = edges.filter(
       (e) =>
         find(parent, touchKey(e.a)) === root &&
         find(parent, touchKey(e.b)) === root,
     );
-    const joiningActive = memberEdges.some((e) => e.soft);
-    const anchorMinutes =
-      memberEdges.find((e) => e.soft)?.anchorMinutes ??
-      memberEdges.reduce((s, e) => s + e.anchorMinutes, 0) /
-        Math.max(1, memberEdges.length);
-
-    const lanes = [...new Set(members.map((m) => m.lane))].sort(
-      (a, b) => a - b,
-    );
-
-    for (const lane of lanes) {
-      const onLane = members.filter((m) => m.lane === lane);
-      if (onLane.length === 0) continue;
-      const ownerId = onLane[0].id;
-      const localIds = new Set(onLane.map((m) => m.id));
-
-      let segs: JunctionColourSeg[] = [
-        ...onLane.filter((m) => m.role === "end"),
-        ...onLane.filter((m) => m.role === "start" || m.role === "dot"),
-      ].map((m) => ({
-        colour: m.colour,
-        id: m.id,
-        role: m.role,
-      }));
-
-      // Cross-lane: add nearest partner colour for half/half (never 3+ on one ring).
-      if (segs.length === 1 && lanes.length > 1) {
-        const local = segs[0];
-        const partners = members.filter((m) => {
-          if (m.id === local.id) return false;
-          return rolesCanJoin(
-            {
-              id: local.id,
-              minutes: anchorMinutes,
-              colour: local.colour,
-              lane,
-              role: local.role,
-              duration: 0,
-            },
-            m,
-          );
-        });
-        partners.sort(
-          (a, b) =>
-            Math.abs(a.lane - lane) - Math.abs(b.lane - lane) || a.id - b.id,
-        );
-        if (partners[0]) {
-          const p = partners[0];
-          if (local.role === "end") {
-            segs = [local, { colour: p.colour, id: p.id, role: p.role }];
-          } else {
-            segs = [{ colour: p.colour, id: p.id, role: p.role }, local];
-          }
-        }
-      }
-
-      const dedup: JunctionColourSeg[] = [];
-      for (const s of segs) {
-        if (!dedup.some((d) => d.id === s.id && d.role === s.role)) {
-          dedup.push(s);
-        }
-      }
-      const byColour: JunctionColourSeg[] = [];
-      for (const s of dedup) {
-        if (!byColour.some((d) => d.colour === s.colour)) byColour.push(s);
-      }
-      const capped = toHalfHalf(byColour);
-      if (capped.length === 0) continue;
-
-      const key = `${anchorMinutes.toFixed(2)}:${lane}:${root}`;
-      if (seenNode.has(key)) continue;
-      seenNode.add(key);
-
-      nodes.push({
-        minutes: anchorMinutes,
-        cx: spineXForLane(lane),
-        lane,
-        ownerId,
-        localIds,
-        segments: capped,
-        joiningActive,
-      });
-    }
-
-    for (const e of memberEdges) {
-      if (!isBridgeEligibleEdge(e.a, e.b)) continue;
-      const lane0 = Math.min(e.a.lane, e.b.lane);
-      const lane1 = Math.max(e.a.lane, e.b.lane);
-      if (lane0 === lane1) continue;
-      const left = e.a.lane <= e.b.lane ? e.a : e.b;
-      const right = e.a.lane <= e.b.lane ? e.b : e.a;
-      const x0 = spineXForLane(lane0);
-      const x1 = spineXForLane(lane1);
-      const bKey = `${anchorMinutes.toFixed(2)}:${lane0}:${lane1}:${root}`;
-      if (seenBridge.has(bKey) || Math.abs(x1 - x0) < 1) continue;
-      seenBridge.add(bKey);
-      bridges.push({
-        minutes: anchorMinutes,
-        x0: Math.min(x0, x1),
-        x1: Math.max(x0, x1),
-        lane0,
-        lane1,
-        colour0: left.colour,
-        colour1: right.colour,
-      });
-    }
+    const anchorMinutes = joinAnchorMinutes(memberEdges);
+    placeNodes(out, root, members, anchorMinutes, memberEdges.some((e) => e.soft));
+    placeBridges(out, root, memberEdges, anchorMinutes);
   }
-
-  return { nodes, bridges };
+  return { nodes: out.nodes, bridges: out.bridges };
 }
 
 /** Whether an AO should omit its solid endpoint disc at start/end. */

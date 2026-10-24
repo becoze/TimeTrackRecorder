@@ -21,6 +21,12 @@ export const DAY_PICK_DWELL_MS = 300;
 const VELOCITY_WINDOW_MS = 100;
 const WHEEL_BURST_MS = 80;
 
+/** Cancel a pending animation frame (0 = none); returns 0, the "no frame" id. */
+function cancelFrame(raf: number): 0 {
+  if (raf) cancelAnimationFrame(raf);
+  return 0;
+}
+
 export function clampSpeed(speed: number, cap: number): number {
   if (speed > cap) return cap;
   if (speed < -cap) return -cap;
@@ -110,8 +116,7 @@ export function createReleaseCoast(opts: {
   }
 
   function stopCoast() {
-    if (raf) cancelAnimationFrame(raf);
-    raf = 0;
+    raf = cancelFrame(raf);
     velocity = 0;
   }
 
@@ -196,8 +201,7 @@ export function createScrollCoast(opts: {
   let lastInput = 0;
 
   function stop() {
-    if (raf) cancelAnimationFrame(raf);
-    raf = 0;
+    raf = cancelFrame(raf);
     velocity = 0;
   }
 

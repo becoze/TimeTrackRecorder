@@ -273,33 +273,85 @@ function armDoingOn(st: AoPulse, now: number): void {
   if (!st.onLine.run) st.onLine.nextAt = now;
 }
 
-export function paintDoingCharge(spec: DoingChargeSpec): void {
-  if (prefersReducedMotion()) return;
-  const { ctx, aoId, colour, cx, y0, y1, wrapStart, wrapEnd, nowMs, sending } =
-    spec;
+/** This activity's charge state, created on first paint (or if an older shape is found). */
+function pulseFor(aoId: number, nowMs: number): AoPulse {
+  const st = pulses.get(aoId);
+  if (st && Array.isArray(st.left.runs) && Array.isArray(st.right.runs)) return st;
+  const fresh: AoPulse = {
+    onLine: emptyFade(nowMs),
+    left: emptyTrucks(nowMs),
+    right: emptyTrucks(nowMs),
+    sending: false,
+  };
+  pulses.set(aoId, fresh);
+  return fresh;
+}
+
+/** The fade block running down the rail, carried round the start ring and the end diamond when wrapped. */
+function paintOnLineFade(spec: DoingChargeSpec, head: number, L: number): void {
+  const { ctx, colour, cx, y0, y1, wrapStart, wrapEnd } = spec;
   const m: DoingMetrics = spec.metrics;
-  const L = Math.abs(y1 - y0);
-  if (L < 4) return;
-
-  let st = pulses.get(aoId);
-  if (!st || !Array.isArray(st.left.runs) || !Array.isArray(st.right.runs)) {
-    st = {
-      onLine: emptyFade(nowMs),
-      left: emptyTrucks(nowMs),
-      right: emptyTrucks(nowMs),
-      sending: false,
-    };
-    pulses.set(aoId, st);
-  }
-  if (sending && !st.sending) armDoingOn(st, nowMs);
-  st.sending = sending;
-
   const startInset = wrapStart ? m.dotR : 0;
   const endInset = wrapEnd ? m.diamondR : 0;
-  const cr = m.diamondR * m.roundFrac;
   const ySign = y1 >= y0 ? 1 : -1;
   const innerY0 = y0 + ySign * startInset;
   const innerY1 = y1 - ySign * endInset;
+
+  const rail = railPts(cx, y0, y1);
+  ctx.save();
+  clipRail(ctx, cx, innerY0, innerY1, m.lineW);
+  paintFadeMapped(ctx, rail, colour, head, (d) => d, FADE_BLOCK_W);
+  ctx.restore();
+
+  if (wrapStart) {
+    const halves = circleHalves(cx, y0, m.dotR);
+    ctx.save();
+    clipCircleStroke(ctx, cx, y0, m.dotR, m.ringW);
+    for (const side of [halves.left, halves.right]) {
+      paintFadeMapped(ctx, side, colour, head, (d) => startInset - d, FADE_BLOCK_W);
+    }
+    ctx.restore();
+  }
+  if (wrapEnd) {
+    const cr = m.diamondR * m.roundFrac;
+    const halves = diamondHalves(cx, y1, m.diamondR, cr);
+    ctx.save();
+    clipDiamondStroke(ctx, cx, y1, m.diamondR, cr, m.ringW);
+    const junction = L - endInset;
+    for (const side of [halves.left, halves.right]) {
+      paintFadeMapped(ctx, side, colour, head, (d) => junction + d, FADE_BLOCK_W);
+    }
+    ctx.restore();
+  }
+}
+
+/** The trucks on one side of the rail (-1 left, 1 right), clipped to their ribbon. */
+function paintTruckSide(
+  ctx: CanvasRenderingContext2D,
+  full: PathPoint[],
+  heads: number[],
+  side: 1 | -1,
+  offset: number,
+  colour: string,
+): void {
+  if (heads.length === 0) return;
+  ctx.save();
+  clipRibbon(ctx, full, side, offset);
+  for (const head of heads) {
+    paintTruck(ctx, offsetPoint(pointAt(full, head - TRUCK_H / 2), side, offset), colour);
+  }
+  ctx.restore();
+}
+
+export function paintDoingCharge(spec: DoingChargeSpec): void {
+  if (prefersReducedMotion()) return;
+  const { ctx, aoId, colour, cx, y0, y1, nowMs, sending } = spec;
+  const L = Math.abs(y1 - y0);
+  if (L < 4) return;
+
+  const st = pulseFor(aoId, nowMs);
+  if (sending && !st.sending) armDoingOn(st, nowMs);
+  st.sending = sending;
 
   const head = stepRun(
     st.onLine,
@@ -309,85 +361,15 @@ export function paintDoingCharge(spec: DoingChargeSpec): void {
     () => ON_LINE_GAP_MS,
     sending,
   );
-
-  if (head != null) {
-    const rail = railPts(cx, y0, y1);
-    ctx.save();
-    clipRail(ctx, cx, innerY0, innerY1, m.lineW);
-    paintFadeMapped(
-      ctx,
-      rail,
-      colour,
-      head,
-      (d) => d,
-      FADE_BLOCK_W,
-    );
-    ctx.restore();
-
-    if (wrapStart) {
-      const halves = circleHalves(cx, y0, m.dotR);
-      ctx.save();
-      clipCircleStroke(ctx, cx, y0, m.dotR, m.ringW);
-      for (const side of [halves.left, halves.right]) {
-        paintFadeMapped(
-          ctx,
-          side,
-          colour,
-          head,
-          (d) => startInset - d,
-          FADE_BLOCK_W,
-        );
-      }
-      ctx.restore();
-    }
-    if (wrapEnd) {
-      const halves = diamondHalves(cx, y1, m.diamondR, cr);
-      ctx.save();
-      clipDiamondStroke(ctx, cx, y1, m.diamondR, cr, m.ringW);
-      const junction = L - endInset;
-      for (const side of [halves.left, halves.right]) {
-        paintFadeMapped(
-          ctx,
-          side,
-          colour,
-          head,
-          (d) => junction + d,
-          FADE_BLOCK_W,
-        );
-      }
-      ctx.restore();
-    }
-  }
+  if (head != null) paintOnLineFade(spec, head, L);
 
   const full = railPts(cx, y0, y1);
   const truckTravel = L + TRUCK_H;
-  const offset = m.lineW / 2 + TRUCK_GAP_PX + TRUCK_W / 2;
+  const offset = spec.metrics.lineW / 2 + TRUCK_GAP_PX + TRUCK_W / 2;
   const leftHeads = stepTrucks(st.left, nowMs, truckTravel, sending);
   const rightHeads = stepTrucks(st.right, nowMs, truckTravel, sending);
-  if (leftHeads.length > 0) {
-    ctx.save();
-    clipRibbon(ctx, full, -1, offset);
-    for (const head of leftHeads) {
-      paintTruck(
-        ctx,
-        offsetPoint(pointAt(full, head - TRUCK_H / 2), -1, offset),
-        colour,
-      );
-    }
-    ctx.restore();
-  }
-  if (rightHeads.length > 0) {
-    ctx.save();
-    clipRibbon(ctx, full, 1, offset);
-    for (const head of rightHeads) {
-      paintTruck(
-        ctx,
-        offsetPoint(pointAt(full, head - TRUCK_H / 2), 1, offset),
-        colour,
-      );
-    }
-    ctx.restore();
-  }
+  paintTruckSide(ctx, full, leftHeads, -1, offset, colour);
+  paintTruckSide(ctx, full, rightHeads, 1, offset, colour);
 
   if (!sending && chargeIdle(st)) pulses.delete(aoId);
 }

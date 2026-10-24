@@ -59,70 +59,79 @@ function rangesOverlap(a0: number, a1: number, b0: number, b1: number): boolean 
   return a0 < b1 && a1 > b0 || (a0 === a1 && a0 >= b0 && a0 <= b1);
 }
 
+type DayRange = { from: string; to: string };
+type SegmentList = ReturnType<typeof aoDaySegments>;
+
+/** The picked day pair in order, or null when either side is empty. */
+function orderedDays(filter: UsageFilterState): DayRange | null {
+  if (!filter.dayFrom || !filter.dayTo) return null;
+  return filter.dayFrom <= filter.dayTo
+    ? { from: filter.dayFrom, to: filter.dayTo }
+    : { from: filter.dayTo, to: filter.dayFrom };
+}
+
+/** Line only → Lines, Dot only → Dots, both or neither ticked → everything. */
+function matchesType(isDot: boolean, filter: UsageFilterState): boolean {
+  if (filter.includeLine === filter.includeDot) return true;
+  return isDot ? filter.includeDot : filter.includeLine;
+}
+
+/** Some day segment of the activity falls in the picked days. */
+function matchesDays(segs: SegmentList, days: DayRange | null): boolean {
+  if (!days) return true;
+  return segs.some((s) => datesOverlap(s.date, s.date, days.from, days.to));
+}
+
+/** Some day segment (inside the picked days, if any) overlaps the time window `lo`–`hi`. */
+function matchesTimeWindow(
+  segs: SegmentList,
+  days: DayRange | null,
+  timeWindow: { lo: number; hi: number } | null,
+): boolean {
+  if (!timeWindow) return true;
+  return segs.some((s) => {
+    if (days && (s.date < days.from || s.date > days.to)) return false;
+    return rangesOverlap(s.startMinutes, s.endMinutes, timeWindow.lo, timeWindow.hi);
+  });
+}
+
+/** Lines only: within the min (if above 0) and the max (if not the unbounded slot). */
+function matchesDuration(ao: ActivityObject, isDot: boolean, filter: UsageFilterState): boolean {
+  if (isDot || (filter.durationMin == null && filter.durationMax == null)) return true;
+  const dur = aoDurationMinutes(ao.start_at, ao.end_at);
+  if (filter.durationMin != null && filter.durationMin > 0 && dur < filter.durationMin) {
+    return false;
+  }
+  return !(
+    filter.durationMax != null &&
+    filter.durationMax <= DURATION_MINUTE_CAP &&
+    dur > filter.durationMax
+  );
+}
+
 export function applyUsageFilter(
   rows: ActivityObject[],
   filter: UsageFilterState,
 ): ActivityObject[] {
-  const showLine = filter.includeLine;
-  const showDot = filter.includeDot;
-  const both =
-    (filter.includeLine && filter.includeDot) ||
-    (!filter.includeLine && !filter.includeDot);
   const t0 = parseHm(filter.timeFrom);
   const t1 = parseHm(filter.timeTo);
+  const timeWindow = t0 != null && t1 != null ? { lo: Math.min(t0, t1), hi: Math.max(t0, t1) } : null;
+  const days = orderedDays(filter);
   const colourSet = new Set(
     filter.selectedColours.map((c) => c.toLowerCase()),
   );
 
   return rows.filter((ao) => {
     const isDot = isDotUtc(ao.start_at, ao.end_at);
-    if (!both) {
-      if (isDot && !showDot) return false;
-      if (!isDot && !showLine) return false;
-    }
-    if (colourSet.size === 0) return false;
-    const hex = (ao.colour ?? "").toLowerCase();
-    if (!colourSet.has(hex)) return false;
-
+    if (!matchesType(isDot, filter)) return false;
+    if (!colourSet.has((ao.colour ?? "").toLowerCase())) return false;
     const segs = aoDaySegments(ao.start_at, ao.end_at);
     if (segs.length === 0) return false;
-
-    if (filter.dayFrom && filter.dayTo) {
-      const from = filter.dayFrom <= filter.dayTo ? filter.dayFrom : filter.dayTo;
-      const to = filter.dayFrom <= filter.dayTo ? filter.dayTo : filter.dayFrom;
-      const hit = segs.some((s) => datesOverlap(s.date, s.date, from, to));
-      if (!hit) return false;
-    }
-
-    if (t0 != null && t1 != null) {
-      const lo = Math.min(t0, t1);
-      const hi = Math.max(t0, t1);
-      const hit = segs.some((s) => {
-        if (filter.dayFrom && filter.dayTo) {
-          const from =
-            filter.dayFrom <= filter.dayTo ? filter.dayFrom : filter.dayTo;
-          const to =
-            filter.dayFrom <= filter.dayTo ? filter.dayTo : filter.dayFrom;
-          if (s.date < from || s.date > to) return false;
-        }
-        return rangesOverlap(s.startMinutes, s.endMinutes, lo, hi);
-      });
-      if (!hit) return false;
-    }
-
-    if (!isDot && (filter.durationMin != null || filter.durationMax != null)) {
-      const dur = aoDurationMinutes(ao.start_at, ao.end_at);
-      if (filter.durationMin != null && filter.durationMin > 0 && dur < filter.durationMin)
-        return false;
-      if (
-        filter.durationMax != null &&
-        filter.durationMax <= DURATION_MINUTE_CAP &&
-        dur > filter.durationMax
-      )
-        return false;
-    }
-
-    return true;
+    return (
+      matchesDays(segs, days) &&
+      matchesTimeWindow(segs, days, timeWindow) &&
+      matchesDuration(ao, isDot, filter)
+    );
   });
 }
 

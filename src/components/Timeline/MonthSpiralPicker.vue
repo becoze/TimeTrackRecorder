@@ -922,46 +922,96 @@ function snapFlyToLive() {
   }
 }
 
-function updateHandoff(now: number) {
-  if (browsePhase.value !== "handoff" || !handoffStep) return;
-  const elapsed = now - handoffT0;
-
-  if (handoffStep === "prep") {
-    if (stepDone("prep", elapsed)) {
-      handoffStep = "anim1";
-      handoffT0 = now;
-    }
-    return;
+/** anim1 frame: the day labels slide across at their start height. */
+function applySlide(u: number) {
+  for (const it of flyItems) {
+    const f = slideFrame(it, u);
+    it.el.style.left = `${f.left}px`;
+    it.el.style.top = `${f.top}px`;
   }
+}
 
-  if (handoffStep === "anim1") {
-    const u = stepEase("anim1", elapsed);
-    for (const it of flyItems) {
-      const f = slideFrame(it, u);
-      it.el.style.left = `${f.left}px`;
-      it.el.style.top = `${f.top}px`;
-    }
-    if (stepDone("anim1", elapsed)) {
+/** anim2 frame: the labels drop to their rail slots while resizing. */
+function applyDrop(u: number) {
+  for (const it of flyItems) {
+    const f = dropFrame(it, u);
+    it.el.style.left = `${f.left}px`;
+    it.el.style.top = `${f.top}px`;
+    it.el.style.fontSize = `${f.fontPx}px`;
+    it.el.style.opacity = String(f.opacity);
+  }
+}
+
+/** anim3 frame: the callout slides in and the month label rises, both fading in. */
+function applyChrome(u: number) {
+  if (flyCallout) {
+    const f = calloutFrame(
+      {
+        x0: Number(flyCallout.dataset.x0),
+        x1: Number(flyCallout.dataset.x1),
+        y1: Number(flyCallout.dataset.y1),
+      },
+      u,
+    );
+    flyCallout.style.left = `${f.left}px`;
+    flyCallout.style.top = `${f.top}px`;
+    flyCallout.style.opacity = String(f.opacity);
+  }
+  if (flyMonth) {
+    const f = monthFrame(
+      {
+        x1: Number(flyMonth.dataset.x1),
+        y0: Number(flyMonth.dataset.y0),
+        y1: Number(flyMonth.dataset.y1),
+      },
+      u,
+    );
+    flyMonth.style.left = `${f.left}px`;
+    flyMonth.style.top = `${f.top}px`;
+    flyMonth.style.opacity = String(f.opacity);
+  }
+}
+
+/** Before anim3: place the callout and month label at their start, hidden, aimed at the measured rail. */
+function armChrome() {
+  // Chrome targets from measured rail (hidden under transparent overlay)
+  const geom = props.measureHandoff();
+  const call = geom?.callout;
+  const mon = geom?.month;
+  if (flyCallout && call) {
+    const p = calloutPath(call);
+    flyCallout.dataset.x1 = String(p.x1);
+    flyCallout.dataset.y1 = String(p.y1);
+    flyCallout.dataset.x0 = String(p.x0);
+    flyCallout.style.left = `${p.x0}px`;
+    flyCallout.style.top = `${p.y1}px`;
+    flyCallout.style.opacity = "0";
+  }
+  if (flyMonth && mon) {
+    const p = monthPath(mon);
+    flyMonth.dataset.x1 = String(p.x1);
+    flyMonth.dataset.y1 = String(p.y1);
+    flyMonth.dataset.y0 = String(p.y0);
+    flyMonth.style.left = `${p.x1}px`;
+    flyMonth.style.top = `${p.y0}px`;
+    flyMonth.style.opacity = "0";
+  }
+}
+
+/** Land the step that just ended exactly on its targets, then start the next one. */
+function endHandoffStep(step: HandoffStep, now: number) {
+  switch (step) {
+    case "prep":
+      handoffStep = "anim1";
+      break;
+    case "anim1":
       for (const it of flyItems) {
         it.el.style.left = `${it.x1}px`;
         it.el.style.top = `${it.y0}px`;
       }
       handoffStep = "anim2";
-      handoffT0 = now;
-    }
-    return;
-  }
-
-  if (handoffStep === "anim2") {
-    const u = stepEase("anim2", elapsed);
-    for (const it of flyItems) {
-      const f = dropFrame(it, u);
-      it.el.style.left = `${f.left}px`;
-      it.el.style.top = `${f.top}px`;
-      it.el.style.fontSize = `${f.fontPx}px`;
-      it.el.style.opacity = String(f.opacity);
-    }
-    if (stepDone("anim2", elapsed)) {
+      break;
+    case "anim2":
       for (const it of flyItems) {
         it.el.style.left = `${it.x1}px`;
         it.el.style.top = `${it.y1}px`;
@@ -970,64 +1020,23 @@ function updateHandoff(now: number) {
       }
       handoffStep = "anim3";
       handoffT0 = now;
-      // Chrome targets from measured rail (hidden under transparent overlay)
-      const geom = props.measureHandoff();
-      const call = geom?.callout;
-      const mon = geom?.month;
-      if (flyCallout && call) {
-        const p = calloutPath(call);
-        flyCallout.dataset.x1 = String(p.x1);
-        flyCallout.dataset.y1 = String(p.y1);
-        flyCallout.dataset.x0 = String(p.x0);
-        flyCallout.style.left = `${p.x0}px`;
-        flyCallout.style.top = `${p.y1}px`;
-        flyCallout.style.opacity = "0";
-      }
-      if (flyMonth && mon) {
-        const p = monthPath(mon);
-        flyMonth.dataset.x1 = String(p.x1);
-        flyMonth.dataset.y1 = String(p.y1);
-        flyMonth.dataset.y0 = String(p.y0);
-        flyMonth.style.left = `${p.x1}px`;
-        flyMonth.style.top = `${p.y0}px`;
-        flyMonth.style.opacity = "0";
-      }
-    }
-    return;
-  }
-
-  if (handoffStep === "anim3") {
-    const u = stepEase("anim3", elapsed);
-    if (flyCallout) {
-      const f = calloutFrame(
-        {
-          x0: Number(flyCallout.dataset.x0),
-          x1: Number(flyCallout.dataset.x1),
-          y1: Number(flyCallout.dataset.y1),
-        },
-        u,
-      );
-      flyCallout.style.left = `${f.left}px`;
-      flyCallout.style.top = `${f.top}px`;
-      flyCallout.style.opacity = String(f.opacity);
-    }
-    if (flyMonth) {
-      const f = monthFrame(
-        {
-          x1: Number(flyMonth.dataset.x1),
-          y0: Number(flyMonth.dataset.y0),
-          y1: Number(flyMonth.dataset.y1),
-        },
-        u,
-      );
-      flyMonth.style.left = `${f.left}px`;
-      flyMonth.style.top = `${f.top}px`;
-      flyMonth.style.opacity = String(f.opacity);
-    }
-    if (stepDone("anim3", elapsed)) {
+      armChrome();
+      return;
+    case "anim3":
       void finishHandoff();
-    }
+      return;
   }
+  handoffT0 = now;
+}
+
+function updateHandoff(now: number) {
+  if (browsePhase.value !== "handoff" || !handoffStep) return;
+  const step = handoffStep;
+  const elapsed = now - handoffT0;
+  if (step === "anim1") applySlide(stepEase(step, elapsed));
+  else if (step === "anim2") applyDrop(stepEase(step, elapsed));
+  else if (step === "anim3") applyChrome(stepEase(step, elapsed));
+  if (stepDone(step, elapsed)) endHandoffStep(step, now);
 }
 
 function onKey(e: KeyboardEvent) {
