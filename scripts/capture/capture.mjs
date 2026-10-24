@@ -589,6 +589,48 @@ async function sharedUiScenes(page, manifest, dir) {
   });
 }
 
+/** Drag a page's split gutter `dx` px (negative = narrower main pane). */
+async function dragGutter(page, dx) {
+  const box = await page.locator(".gutter").boundingBox();
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx, y, { steps: 6 });
+  await page.mouse.up();
+}
+
+/** Popover and screen shells (T49): the three pop-ups and a resized split on both pages. */
+async function shellScenes(page, manifest, dir) {
+  const openSandbox = async () => {
+    await page.goto(`${DEV_URL}/library/groups/${manifest.groupId}`);
+    await settle(page);
+  };
+  await scene(page, dir, "home-insert-plan", async () => {
+    await openHomeAt(page, manifest.editorActivityId, manifest.date);
+    await page.locator("button", { hasText: "Insert group / plan" }).click();
+    await page.locator(".pop[data-insert-plan]").waitFor();
+  });
+  await scene(page, dir, "sandbox-import", async () => {
+    await openSandbox();
+    await page.locator("button", { hasText: "Import" }).click();
+    await page.locator(".import-pop").waitFor();
+  });
+  await scene(page, dir, "sandbox-pomodoro", async () => {
+    await openSandbox();
+    await page.locator("button", { hasText: "Pomodoro Builder" }).click();
+    await page.locator("form.pop").waitFor();
+  });
+  await scene(page, dir, "home-resized", async () => {
+    await openHomeAt(page, manifest.editorActivityId, manifest.date);
+    await dragGutter(page, -120);
+  });
+  await scene(page, dir, "sandbox-resized", async () => {
+    await openSandbox();
+    await dragGutter(page, -120);
+  });
+}
+
 /** Step 3: open each screen on the fixed date and screenshot it. */
 async function captureScenes(page, manifest, dir) {
   // Home + Review on the fixed day; editor opened from the Review list (a real user path),
@@ -637,6 +679,7 @@ async function captureScenes(page, manifest, dir) {
   await homeScenes(page, manifest, dir);
   await groupScenes(page, manifest, dir);
   await sharedUiScenes(page, manifest, dir);
+  await shellScenes(page, manifest, dir);
 
   // Last, because it edits the fixture: write a note in Markdown and render it (markdown-it +
   // Tiptap), where a CSP style or script rule would bite first. Filling the Source tab is
