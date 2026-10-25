@@ -52,6 +52,10 @@ export interface GridLine {
   dash: number[];
 }
 
+/** The hour-line family both canvases draw (V3.3 T46): solid every 6 hours, dotted each hour. */
+export const MAJOR_LINE: GridLine = { stroke: "border", alpha: 0.95, width: 1.25, dash: [] };
+export const MINOR_LINE: GridLine = { stroke: "ghost", alpha: 0.55, width: 1, dash: [3, 5] };
+
 /** How a canvas's grid looks (Home and Group differ in data, not in the loop). */
 export interface GridStyle {
   labelKey: (dayIndex: number, hour: number) => string;

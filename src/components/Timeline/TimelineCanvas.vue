@@ -23,7 +23,7 @@ import { canvasFont } from "../../lib/timeline/canvasKit/font";
 import { HOME_LANES_KEY } from "../../lib/timeline/canvasKit/lanePrefs";
 import type { GridDay } from "../../lib/timeline/canvasKit/axisLoadIn";
 import { visibleGridDays, type CanvasEntry, type LaneBand } from "../../lib/timeline/canvasKit/bands";
-import type { EntryGeom, GridLine, GridStyle, PaintFrame } from "../../lib/timeline/canvasKit/paintPasses";
+import { MAJOR_LINE, MINOR_LINE, type EntryGeom, type GridLine, type GridStyle, type PaintFrame } from "../../lib/timeline/canvasKit/paintPasses";
 import { paintNowLine } from "../../lib/timeline/nowCluster";
 import { JUNCTION_EPS } from "../../lib/timeline/junctionLayout";
 import {
@@ -297,9 +297,6 @@ function bandAtAbs(abs: number): LaneBand<ActivityObject> {
 }
 
 // ── Grid ────────────────────────────────────────────────────────────────────
-
-const MAJOR_LINE: GridLine = { stroke: "border", alpha: 0.95, width: 1.25, dash: [] };
-const MINOR_LINE: GridLine = { stroke: "ghost", alpha: 0.55, width: 1, dash: [3, 5] };
 
 /** Quarter lines solid, others dotted; day-pick keeps only midnight (solid) and quarters (dotted). */
 function homeHourLine(frame: PaintFrame, hour: number): GridLine | null {

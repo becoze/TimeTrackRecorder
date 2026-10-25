@@ -10,7 +10,7 @@ import { snapAbsMinutes } from "../../lib/timeline/canvasKit/clock";
 import { GROUP_LANES_KEY } from "../../lib/timeline/canvasKit/lanePrefs";
 import type { GridDay } from "../../lib/timeline/canvasKit/axisLoadIn";
 import { visibleGridDays, type CanvasEntry, type LaneBand } from "../../lib/timeline/canvasKit/bands";
-import type { GridLine, GridStyle, PaintFrame } from "../../lib/timeline/canvasKit/paintPasses";
+import { MAJOR_LINE, MINOR_LINE, type GridLine, type GridStyle, type PaintFrame } from "../../lib/timeline/canvasKit/paintPasses";
 import { GROUP_MAX_ABS_MIN, GROUP_SPAN_DAYS } from "../../lib/timeline/group";
 import { formatRelHourLabel, formatRelStamp } from "../../lib/timeline/relAxis";
 import { MINUTES_PER_DAY } from "../../lib/timeline/timeMath";
@@ -91,12 +91,13 @@ function gridDays(top: number, cssH: number, dayH: number, margin: number): Grid
   return visibleGridDays(top, cssH, dayH, margin, { offsetPx: spacerPx.value, dayCount: GROUP_SPAN_DAYS });
 }
 
+/** Day boundaries mark the 7-day workspace (heavier at its end); hours use the shared family. */
 function groupHourLine(dayIndex: number, hour: number): GridLine {
   if (hour === 0 || hour === 24) {
     const cap = hour === 24 && dayIndex === GROUP_SPAN_DAYS - 1;
     return { stroke: "border", alpha: 0.88, width: cap ? 2.75 : 1.75, dash: [] };
   }
-  return { stroke: "ghost", alpha: hour % 6 === 0 ? 0.55 : 0.28, width: 1, dash: [2, 6] };
+  return hour % 6 === 0 ? MAJOR_LINE : MINOR_LINE;
 }
 
 /** Background above Day 1 and below Day 7. */
