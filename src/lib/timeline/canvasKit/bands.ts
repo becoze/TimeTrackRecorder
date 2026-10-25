@@ -44,6 +44,26 @@ export interface LaneBand<R> {
   yAt: (minutes: number) => number;
 }
 
+/**
+ * The grid days in view (V3.3 T46: one rule for both canvases). Days start `offsetPx` below the
+ * content top (the sandbox's spacer above Day 1; Home: 0) and there are `dayCount` of them;
+ * `margin` extra days above and below; each day's `top` is in viewport pixels.
+ */
+export function visibleGridDays(
+  top: number,
+  cssH: number,
+  dayH: number,
+  margin: number,
+  area: { offsetPx: number; dayCount: number },
+): GridDay[] {
+  const { offsetPx, dayCount } = area;
+  const first = Math.max(0, Math.floor((top - offsetPx) / dayH) - margin);
+  const last = Math.min(Math.ceil((top + cssH - offsetPx) / dayH) + margin, dayCount);
+  const days: GridDay[] = [];
+  for (let index = first; index < last; index++) days.push({ index, top: offsetPx + index * dayH - top });
+  return days;
+}
+
 /** Where a canvas's bands come from. */
 export interface BandSource<R> {
   /** Grid days from `top` (viewport tops), `margin` extra days above and below. */

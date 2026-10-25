@@ -67,8 +67,8 @@ export interface ShellHooks<R> extends BodyHooks<R> {
 export type MenuHit = { id: number; zone: "menu" };
 
 export interface CanvasShellOptions<R> {
-  scrollEl: Ref<HTMLElement | null>;
-  canvasEl: Ref<HTMLCanvasElement | null>;
+  scrollEl: Readonly<Ref<HTMLElement | null>>;
+  canvasEl: Readonly<Ref<HTMLCanvasElement | null>>;
   camera: CanvasCamera;
   clock: Clock;
   /** Content Y for absolute minutes at the frame's day height. */
@@ -654,8 +654,24 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     opts.precisionBusy.value = false;
   });
 
+  /** This frame's span for a row being dragged or settling (chronological); null when it rests. */
+  function movingSpan(id: number): { startAbs: number; endAbs: number } | null {
+    const m = manip.value;
+    if (m && m.id === id) {
+      return { startAbs: Math.min(m.previewStartAbs, m.previewEndAbs), endAbs: Math.max(m.previewStartAbs, m.previewEndAbs) };
+    }
+    const settle = motion.getYSettle();
+    if (settle?.id === id) {
+      const a = settle.startSpring.value;
+      const b = settle.endSpring.value;
+      return { startAbs: Math.min(a, b), endAbs: Math.max(a, b) };
+    }
+    return null;
+  }
+
   return {
     manip,
+    movingSpan,
     abortIncompleteCreate,
     invalidate,
     reloadLanePrefs,

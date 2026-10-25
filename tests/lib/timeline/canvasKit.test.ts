@@ -1,5 +1,6 @@
 // Characterization: pins today's behaviour (V3.3 T31). Pure canvasKit parts shared by both canvases.
 import { describe, expect, test } from "vitest";
+import { visibleGridDays } from "../../../src/lib/timeline/canvasKit/bands";
 import { snapAbsMinutes } from "../../../src/lib/timeline/canvasKit/clock";
 import { clampGhostSpineX, laneOriginX, laneSpineX } from "../../../src/lib/timeline/canvasKit/laneGeometry";
 import { finishDrawSpan, manipModeFromZone } from "../../../src/lib/timeline/canvasKit/finishSpan";
@@ -58,6 +59,17 @@ describe("geometry and snapping", () => {
       "move",
     ]);
     expect(manipModeFromZone("body", true)).toBe("dot");
+  });
+});
+
+describe("visibleGridDays (T46: one rule for both canvases)", () => {
+  const tops = (days: { index: number; top: number }[]) => days.map((d) => `${d.index}@${d.top}`);
+  test("Home: days from the content top, a margin each side", () => {
+    expect(tops(visibleGridDays(3500, 1000, 3000, 1, { offsetPx: 0, dayCount: 100 }))).toEqual(["0@-3500", "1@-500", "2@2500"]);
+  });
+  test("sandbox: days start below the spacer; never before Day 1 or past the last day", () => {
+    expect(tops(visibleGridDays(0, 1000, 3000, 1, { offsetPx: 500, dayCount: 7 }))).toEqual(["0@500", "1@3500"]);
+    expect(tops(visibleGridDays(20000, 1000, 3000, 2, { offsetPx: 500, dayCount: 7 }))).toEqual(["4@-7500", "5@-4500", "6@-1500"]);
   });
 });
 

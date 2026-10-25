@@ -320,7 +320,7 @@ function trackPointerId(page) {
 async function placeCanvas(page, kind, topMinutes, date) {
   const g = await page.evaluate(
     ({ kind, topMinutes, date, dvp, before }) => {
-      const el = document.querySelector(kind === "home" ? ".timeline-scroll" : ".group-scroll");
+      const el = document.querySelector(".canvas-scroll");
       const zoom = Number(document.querySelector("button[title='Reset zoom to 100%']").innerText.replace("%", ""));
       const vh = el.clientHeight;
       const dayH = vh * dvp * (zoom / 100);
@@ -355,7 +355,7 @@ async function cancelGesture(page) {
   await page.evaluate((selector) => {
     const el = document.querySelector(selector);
     el.dispatchEvent(new PointerEvent("pointercancel", { pointerId: window.__ttrPointerId, bubbles: true }));
-  }, ".timeline-scroll, .group-scroll");
+  }, ".canvas-scroll");
   await page.mouse.up();
 }
 

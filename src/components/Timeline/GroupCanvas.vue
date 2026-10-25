@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import CanvasViewport from "./CanvasViewport.vue";
 import { useCanvasShell } from "../../composables/useCanvasShell";
 import { useGroupCreateMethod } from "../../composables/useGroupCreateMethod";
 import { useGroupMembers } from "../../composables/useGroupMembers";
@@ -8,7 +9,7 @@ import { AXIS_WIDTH, DOT_RADIUS } from "../../lib/timeline/canvasKit/metrics";
 import { snapAbsMinutes } from "../../lib/timeline/canvasKit/clock";
 import { GROUP_LANES_KEY } from "../../lib/timeline/canvasKit/lanePrefs";
 import type { GridDay } from "../../lib/timeline/canvasKit/axisLoadIn";
-import type { CanvasEntry, LaneBand } from "../../lib/timeline/canvasKit/bands";
+import { visibleGridDays, type CanvasEntry, type LaneBand } from "../../lib/timeline/canvasKit/bands";
 import type { GridLine, GridStyle, PaintFrame } from "../../lib/timeline/canvasKit/paintPasses";
 import { GROUP_MAX_ABS_MIN, GROUP_SPAN_DAYS } from "../../lib/timeline/group";
 import { formatRelHourLabel, formatRelStamp } from "../../lib/timeline/relAxis";
@@ -29,8 +30,9 @@ const emit = defineEmits<{
 const { createMethod, precisionBusy } = useGroupCreateMethod();
 const { create: createMember, update: updateMember, showSaveError } = useGroupMembers();
 
-const scrollEl = ref<HTMLElement | null>(null);
-const canvasEl = ref<HTMLCanvasElement | null>(null);
+const host = ref<InstanceType<typeof CanvasViewport> | null>(null);
+const scrollEl = computed(() => host.value?.scrollEl ?? null);
+const canvasEl = computed(() => host.value?.canvasEl ?? null);
 
 const camera = useGroupSandboxCamera();
 const { contentHeight, spacerPx, yAtAbs, absAtY, resetSession, jumpToDay } = camera;
@@ -44,19 +46,10 @@ function outsideWorkspace(contentY: number): boolean {
   return contentY < spacerPx.value - 0.5 || contentY > yAtAbs(GROUP_MAX_ABS_MIN) + 0.5;
 }
 
-/** A member's span this frame: dragged, settling, or stored. */
+/** A member's span this frame: dragged or settling (from the shell), else stored. */
 function liveSpan(row: GroupTemplateMember): { start: number; end: number } {
-  const m = shell.manip.value;
-  if (m && m.id === row.id) {
-    return { start: Math.min(m.previewStartAbs, m.previewEndAbs), end: Math.max(m.previewStartAbs, m.previewEndAbs) };
-  }
-  const y = shell.getYSettle();
-  if (y && y.id === row.id) {
-    return {
-      start: Math.min(y.startSpring.value, y.endSpring.value),
-      end: Math.max(y.startSpring.value, y.endSpring.value),
-    };
-  }
+  const moving = shell.movingSpan(row.id);
+  if (moving) return { start: moving.startAbs, end: moving.endAbs };
   return { start: row.offset_min, end: row.offset_min + row.duration_min };
 }
 
@@ -95,12 +88,7 @@ function band(days: GridDay[], top: number): LaneBand<GroupTemplateMember> {
 }
 
 function gridDays(top: number, cssH: number, dayH: number, margin: number): GridDay[] {
-  const spacer = spacerPx.value;
-  const first = Math.max(0, Math.floor((top - spacer) / dayH) - margin);
-  const last = Math.min(Math.ceil((top + cssH - spacer) / dayH) + margin, GROUP_SPAN_DAYS);
-  const days: GridDay[] = [];
-  for (let index = first; index < last; index++) days.push({ index, top: spacer + index * dayH - top });
-  return days;
+  return visibleGridDays(top, cssH, dayH, margin, { offsetPx: spacerPx.value, dayCount: GROUP_SPAN_DAYS });
 }
 
 function groupHourLine(dayIndex: number, hour: number): GridLine {
@@ -221,49 +209,5 @@ defineExpose({ abortIncompleteCreate: shell.abortIncompleteCreate });
 </script>
 
 <template>
-  <div class="group-frame">
-    <div ref="scrollEl" class="group-scroll">
-      <div class="group-inner" :style="{ height: `${contentHeight}px` }">
-        <canvas ref="canvasEl" class="group-canvas" />
-      </div>
-    </div>
-  </div>
+  <CanvasViewport ref="host" :content-height="contentHeight" />
 </template>
-
-<style scoped>
-.group-frame {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-}
-.group-scroll {
-  width: 100%;
-  height: 100%;
-  overflow: auto;
-  overscroll-behavior: contain;
-  background: var(--color-bg);
-  cursor: crosshair;
-  touch-action: pan-y;
-  scrollbar-width: none;
-}
-.group-scroll::-webkit-scrollbar {
-  width: 0;
-  height: 0;
-}
-.group-scroll.is-drawing {
-  user-select: none;
-  cursor: crosshair;
-}
-.group-inner {
-  position: relative;
-  width: 100%;
-}
-.group-canvas {
-  position: sticky;
-  top: 0;
-  left: 0;
-  display: block;
-  pointer-events: none;
-}
-</style>

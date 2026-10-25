@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
+import CanvasViewport from "./CanvasViewport.vue";
 import NowCluster from "./NowCluster.vue";
 import { useActivities } from "../../composables/useActivities";
 import { useCanvasShell, type ShellHooks } from "../../composables/useCanvasShell";
@@ -21,7 +22,7 @@ import { snapAbsMinutes } from "../../lib/timeline/canvasKit/clock";
 import { canvasFont } from "../../lib/timeline/canvasKit/font";
 import { HOME_LANES_KEY } from "../../lib/timeline/canvasKit/lanePrefs";
 import type { GridDay } from "../../lib/timeline/canvasKit/axisLoadIn";
-import type { CanvasEntry, LaneBand } from "../../lib/timeline/canvasKit/bands";
+import { visibleGridDays, type CanvasEntry, type LaneBand } from "../../lib/timeline/canvasKit/bands";
 import type { EntryGeom, GridLine, GridStyle, PaintFrame } from "../../lib/timeline/canvasKit/paintPasses";
 import { paintNowLine } from "../../lib/timeline/nowCluster";
 import { JUNCTION_EPS } from "../../lib/timeline/junctionLayout";
@@ -93,8 +94,9 @@ const route = useRoute();
  * remounts Home), so it never takes the follow; decided now, not after an await (QA-N2).
  */
 const createdForDeepLink = route.query.ao != null;
-const scrollEl = ref<HTMLElement | null>(null);
-const canvasEl = ref<HTMLCanvasElement | null>(null);
+const host = ref<InstanceType<typeof CanvasViewport> | null>(null);
+const scrollEl = computed(() => host.value?.scrollEl ?? null);
+const canvasEl = computed(() => host.value?.canvasEl ?? null);
 
 const {
   nowViewportY,
@@ -204,24 +206,13 @@ async function shiftPlanBy(instanceId: number, settled: YSettleState) {
 /** Activities by the days they touch, rebuilt when the rows or the origin change (T40). */
 const activityIndex = computed(() => buildDayIndex(activities.value, originDate.value));
 
+/** An activity's span this frame: dragged or settling (from the shell), else stored. */
 function liveSpanAbs(ao: ActivityObject): AbsSpan {
-  let startAbs: number;
-  let endAbs: number;
-  const m = shell.manip.value;
-  const settle = shell.getYSettle();
-  if (m && m.id === ao.id) {
-    startAbs = m.previewStartAbs;
-    endAbs = m.previewEndAbs;
-  } else if (settle?.id === ao.id) {
-    startAbs = settle.startSpring.value;
-    endAbs = settle.endSpring.value;
-  } else {
-    const stored = storedSpanAbs(ao);
-    if (isDoingEnd(ao.end_at)) return stored;
-    startAbs = stored.startAbs;
-    endAbs = stored.endAbs;
-  }
-  return { startAbs: Math.min(startAbs, endAbs), endAbs: Math.max(startAbs, endAbs) };
+  const moving = shell.movingSpan(ao.id);
+  if (moving) return moving;
+  const stored = storedSpanAbs(ao);
+  if (isDoingEnd(ao.end_at)) return stored;
+  return { startAbs: Math.min(stored.startAbs, stored.endAbs), endAbs: Math.max(stored.startAbs, stored.endAbs) };
 }
 
 /** Activities whose span is not their stored one this frame: dragged, settling, Doing. */
@@ -293,11 +284,7 @@ function dayBand(dayIndex: number, dayStartAbs: number, dayTop: number, dayH: nu
 }
 
 function gridDays(top: number, cssH: number, dayH: number, margin: number): GridDay[] {
-  const first = Math.max(0, Math.floor(top / dayH) - margin);
-  const last = Math.min(Math.ceil((top + cssH) / dayH) + margin, TOTAL_DAYS);
-  const days: GridDay[] = [];
-  for (let index = first; index < last; index++) days.push({ index, top: index * dayH - top });
-  return days;
+  return visibleGridDays(top, cssH, dayH, margin, { offsetPx: 0, dayCount: TOTAL_DAYS });
 }
 
 /** The day that owns absolute minute `abs` (lanes live per calendar day). */
@@ -570,12 +557,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="timeline-frame">
-    <div ref="scrollEl" class="timeline-scroll">
-      <div class="timeline-inner" :style="{ height: `${contentHeight}px` }">
-        <canvas ref="canvasEl" class="timeline-canvas" />
-      </div>
-    </div>
+  <CanvasViewport ref="host" :content-height="contentHeight">
     <NowCluster
       :viewport-y="nowViewportY"
       :visible="clockVisible"
@@ -583,48 +565,5 @@ onUnmounted(() => {
       @mark="createMarkAtOffset"
       @doing="createDoingNow"
     />
-  </div>
+  </CanvasViewport>
 </template>
-
-<style scoped>
-.timeline-frame {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-}
-
-.timeline-scroll {
-  width: 100%;
-  height: 100%;
-  overflow: auto;
-  overscroll-behavior: contain;
-  background: var(--color-bg);
-  cursor: crosshair;
-  touch-action: pan-y;
-  scrollbar-width: none;
-}
-
-.timeline-scroll::-webkit-scrollbar {
-  width: 0;
-  height: 0;
-}
-
-.timeline-scroll.is-drawing {
-  user-select: none;
-  cursor: crosshair;
-}
-
-.timeline-inner {
-  position: relative;
-  width: 100%;
-}
-
-.timeline-canvas {
-  position: sticky;
-  top: 0;
-  left: 0;
-  display: block;
-  pointer-events: none;
-}
-</style>

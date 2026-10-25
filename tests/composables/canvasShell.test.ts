@@ -206,6 +206,30 @@ async function dragBody(s: ReturnType<typeof mountShell>, atMinute: number, minu
 }
 
 describe("useCanvasShell", () => {
+  test("movingSpan: the drag preview while held, the settle spring after release, null at rest (T46)", async () => {
+    const s = mountShell([
+      { id: 1, start: 300, end: 360, topic: "A" },
+      { id: 2, start: 600, end: 660, topic: "B" },
+    ]);
+    s.shell.startLoop();
+    const x = laneSpineX(0);
+    expect(s.shell.movingSpan(1)).toBeNull();
+    s.scroll.down(x, y(330));
+    s.scroll.move(x, y(352));
+    const m = s.shell.manip.value!;
+    expect(s.shell.movingSpan(1)).toEqual({ startAbs: m.previewStartAbs, endAbs: m.previewEndAbs });
+    expect(s.shell.movingSpan(2)).toBeNull();
+    await s.scroll.up(x, y(352));
+    const settle = s.shell.getYSettle();
+    expect(settle?.id).toBe(1);
+    const a = settle!.startSpring.value;
+    const b = settle!.endSpring.value;
+    expect(s.shell.movingSpan(1)).toEqual({ startAbs: Math.min(a, b), endAbs: Math.max(a, b) });
+    runFrames(400);
+    await flush();
+    expect(s.shell.movingSpan(1)).toBeNull();
+  });
+
   test("a frame: hooks around the bands, grid labels and every row painted", () => {
     const s = mountShell([{ id: 1, start: 300, end: 360, topic: "Run" }]);
     s.shell.startLoop();
