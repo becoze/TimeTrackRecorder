@@ -27,10 +27,11 @@ const DEV_URL = "http://localhost:1430";
 const VIEWPORT = { width: 1280, height: 800 };
 const SETTLE_MS = 2500;
 /**
- * Elements that depend on the real clock: the live clock / countdown, and the header
- * date off Home (it shows today there; on Home it shows the fixed fixture day, unmasked).
+ * The app's "now" during a capture (V3.3 T46, decision E4): after the fixture day, so that day
+ * stays in the past as before, and fixed, so nothing on screen depends on the real date — the
+ * live clock, the countdown, the header date and Home's today-anchored day rail. Local time.
  */
-const MASK = [".now-clock", ".countdown", ".date-label.muted"];
+const FROZEN_NOW = new Date(2026, 9, 1, 12, 0, 0);
 
 /** Tools run as `node <entry.js>` (no shell, no PATH lookup). */
 const TAURI_CLI = join(ROOT, "node_modules/@tauri-apps/cli/tauri.js");
@@ -116,6 +117,8 @@ async function connect() {
   if (!page) throw new Error("No app page over CDP");
   await page.setViewportSize(VIEWPORT);
   await page.emulateMedia({ reducedMotion: "reduce" });
+  // Fixes Date only; timers and animation frames keep running. Applies from the next navigation.
+  await page.clock.setFixedTime(FROZEN_NOW);
   // Always load fresh from the dev server: the webview cache once served a page from before
   // the CSP existed, without its header (T34).
   const cdp = await page.context().newCDPSession(page);
@@ -206,8 +209,7 @@ const STABLE_POLL_MS = 500;
 const STABLE_TRIES = 30;
 
 async function frame(page) {
-  const mask = MASK.map((sel) => page.locator(sel));
-  return page.screenshot({ mask, maskColor: "#FF00FF", animations: "disabled" });
+  return page.screenshot({ animations: "disabled" });
 }
 
 function samePixels(a, b) {
