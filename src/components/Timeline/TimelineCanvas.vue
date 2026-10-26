@@ -504,7 +504,7 @@ const shell = useCanvasShell<ActivityObject>({
   onSpecialHit: (id, zone) => {
     if (zone !== "menu" || menuHit.item == null || id !== selectedId.value) return false;
     if (menuHit.item === "play") {
-      startDoing(id).catch((e) => showSaveError(e, "Start Doing failed"));
+      startDoing(id, { inPlan: linkOf(id) != null }).catch((e) => showSaveError(e, "Start Doing failed"));
     } else {
       stopDoing(id).catch((e) => showSaveError(e, "Stop Doing failed"));
     }

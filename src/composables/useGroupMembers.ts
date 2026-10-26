@@ -48,12 +48,22 @@ function currentGroup(): number {
   return groupId.value;
 }
 
-/** Reads the group's members when the group changes (reopening the same group reads nothing). */
+/**
+ * Reads the group's members when the group changes (reopening the same group reads nothing).
+ * The store binds to `id` before the read, so writes never go to a group left behind; a read
+ * that returns after another group was opened is dropped (QA-N18).
+ */
 async function load(id: number): Promise<void> {
   if (groupId.value === id) return;
-  const list = await listLiveMembers(id);
   groupId.value = id;
-  rows.value = list;
+  rows.value = [];
+  try {
+    const list = await listLiveMembers(id);
+    if (groupId.value === id) rows.value = list;
+  } catch (e) {
+    if (groupId.value === id) groupId.value = null; // a failed read can be retried
+    throw e;
+  }
 }
 
 /** Re-reads the open group (after an import wrote around the store). */

@@ -10,7 +10,7 @@ import {
 } from "../lib/db/activities";
 import type { ActivityObject } from "../lib/models/types";
 import { withoutTags } from "../lib/categories/usage";
-import { DOING_END, hasStarted } from "../lib/timeline/doing";
+import { DOING_END, canStartDoing, hasStarted } from "../lib/timeline/doing";
 import { errorText, listStore } from "./listStore";
 
 function isDiscardable(ao: ActivityObject): boolean {
@@ -69,6 +69,8 @@ async function leaveSelection() {
       await hardDeleteActivity(id);
       activities.value = activities.value.filter((a) => a.id !== id);
     } catch (e) {
+      // Logged only, by rule (QA-N20, like gesture creates in CQ-2.5): nothing is selected to show
+      // it on, and the empty "untitled" row stays on the canvas, where it can be deleted.
       console.error("Silent hard-discard failed", e);
     }
   }
@@ -106,11 +108,14 @@ async function update(
   return row;
 }
 
-/** Doing: the activity runs until stopped (open end). A future activity can't be Doing. */
-async function startDoing(id: number): Promise<ActivityObject> {
+/**
+ * Doing: the activity runs until stopped (open end). The caller states plan membership (the
+ * plans store depends on this one, not the reverse); `canStartDoing` decides (QA-N19).
+ */
+async function startDoing(id: number, opts: { inPlan: boolean }): Promise<ActivityObject> {
   const ao = activities.value.find((a) => a.id === id);
-  if (ao && !hasStarted(ao.start_at)) {
-    throw new Error("A future activity can't be Doing");
+  if (ao && !canStartDoing(ao, opts)) {
+    throw new Error(opts.inPlan ? "A plan member can't be Doing" : "A future activity can't be Doing");
   }
   return update(id, { end_at: DOING_END });
 }

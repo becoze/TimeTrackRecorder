@@ -95,7 +95,7 @@ describe("activities store (CQ-2.1, CQ-2.4, CQ-5.5)", () => {
     vi.setSystemTime(new Date(E));
     const store = useActivities();
     const a = await store.create({ start_at: S, end_at: S });
-    expect((await store.startDoing(a.id)).end_at).toBe(DOING_END);
+    expect((await store.startDoing(a.id, { inPlan: false })).end_at).toBe(DOING_END);
     expect((await store.stopDoing(a.id)).end_at).toBe(E);
     expect(store.activities.value.find((r) => r.id === a.id)?.end_at).toBe(E);
   });
@@ -105,11 +105,21 @@ describe("activities store (CQ-2.1, CQ-2.4, CQ-5.5)", () => {
     vi.setSystemTime(new Date(S));
     const store = useActivities();
     const future = await store.create({ start_at: E, end_at: E });
-    const before = await callsOf(() => expect(store.startDoing(future.id)).rejects.toThrow("future activity"));
+    const before = await callsOf(() => expect(store.startDoing(future.id, { inPlan: false })).rejects.toThrow("future activity"));
     expect(before).toEqual([]); // refused before any write
     expect(store.activities.value.find((r) => r.id === future.id)?.end_at).toBe(E);
     const atNow = await store.create({ start_at: S, end_at: E });
-    expect((await store.startDoing(atNow.id)).end_at).toBe(DOING_END);
+    expect((await store.startDoing(atNow.id, { inPlan: false })).end_at).toBe(DOING_END);
+  });
+
+  test("QA-N19: the store refuses a plan member, before any write", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(E));
+    const store = useActivities();
+    const member = await store.create({ start_at: S, end_at: S });
+    const calls = await callsOf(() => expect(store.startDoing(member.id, { inPlan: true })).rejects.toThrow("plan member"));
+    expect(calls).toEqual([]);
+    expect(store.activities.value.find((r) => r.id === member.id)?.end_at).toBe(S);
   });
 
   test("QA-N15: stopping a Doing that hasn't started makes a Dot at its start", async () => {

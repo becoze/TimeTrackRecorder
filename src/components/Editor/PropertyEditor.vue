@@ -15,7 +15,7 @@ import {
   utcIsoToLocalParts,
 } from "../../lib/timeline/aoInterval";
 import { parseTimeToMinutes, snapMinutes } from "../../lib/timeline/timeMath";
-import { DOING_END, hasStarted, isDoingEnd } from "../../lib/timeline/doing";
+import { DOING_END, canStartDoing, isDoingEnd } from "../../lib/timeline/doing";
 import type { ActivityObject } from "../../lib/models/types";
 import AoNoteEditor from "./AoNoteEditor.vue";
 import TagPicker from "../ui/TagPicker.vue";
@@ -92,9 +92,12 @@ const isOpen = computed(() => selected.value != null);
 const isDoing = computed(
   () => selected.value != null && isDoingEnd(selected.value.end_at),
 );
-/** Doing can't start on a future activity (it can always be stopped). */
+/** Doing can't start here: a future activity or a plan member (`canStartDoing`); it can always be stopped. */
 const doingLocked = computed(
-  () => !isDoing.value && selected.value != null && !hasStarted(selected.value.start_at),
+  () =>
+    !isDoing.value &&
+    selected.value != null &&
+    !canStartDoing(selected.value, { inPlan: plan.value != null }),
 );
 const isEvent = computed(() => {
   const ao = selected.value;
@@ -341,7 +344,7 @@ function onDoingSwitch() {
     stopDoingNow();
     return;
   }
-  void saving(startDoing(selected.value.id));
+  void saving(startDoing(selected.value.id, { inPlan: plan.value != null }));
 }
 
 function onEventSwitch() {

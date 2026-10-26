@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { freshDb } from "../support/db";
 import { callsOf } from "../support/ipcLog";
 import { failNextBatchAt } from "../support/tauriCore";
+import { failNextSelect, holdNextSelect } from "../support/sqlPlugin";
 import { listActivities } from "../../src/lib/db/activities";
 import { listLiveGroups, listLiveMembers } from "../../src/lib/db/groups";
 import { listLiveTemplates } from "../../src/lib/db/templates";
@@ -48,6 +49,42 @@ async function expectMatchesDb(groupId: number) {
 beforeEach(freshDb);
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe("opening a group (QA-N18)", () => {
+  test("a read that returns after another group opened is dropped; writes go to the open group", async () => {
+    const a = await openGroup();
+    const m = useGroupMembers();
+    const b = await useGroupTemplates().create();
+    await m.load(b.id);
+    await m.insert(blank(0, "Only in B"));
+    const c = await useGroupTemplates().create();
+
+    const release = holdNextSelect();
+    const slowA = m.load(a.id);
+    await m.load(c.id);
+    release();
+    await slowA;
+
+    expect(m.groupId.value).toBe(c.id);
+    expect(m.rows.value).toEqual([]);
+    const drawn = await m.create({ offset_min: 0, duration_min: 15 });
+    expect((await listLiveMembers(c.id)).map((r) => r.id)).toEqual([drawn.id]);
+    expect(await listLiveMembers(a.id)).toEqual([]);
+    await expectMatchesDb(c.id);
+  });
+
+  test("a failed read can be retried: the store doesn't stay bound to an unread group", async () => {
+    await openGroup();
+    const m = useGroupMembers();
+    const b = await useGroupTemplates().create();
+    failNextSelect("disk busy");
+    await expect(m.load(b.id)).rejects.toThrow("disk busy");
+    expect(m.groupId.value).toBeNull();
+    await m.load(b.id);
+    expect(m.groupId.value).toBe(b.id);
+    await expectMatchesDb(b.id);
+  });
 });
 
 describe("member writes splice rows, no reloads (CQ-5.9, CQ-5.2e)", () => {

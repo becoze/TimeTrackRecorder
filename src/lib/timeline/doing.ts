@@ -27,6 +27,17 @@ export function hasStarted(start_at: string, now: Date = new Date()): boolean {
   return Date.parse(start_at) <= now.getTime();
 }
 
+/**
+ * The one Doing rule (QA-N19): only an activity that has started and isn't in a plan can start
+ * Doing. The store enforces it; the canvas menu and the editor's switch show it.
+ */
+export function canStartDoing(
+  ao: { start_at: string },
+  opts: { inPlan: boolean; now?: Date },
+): boolean {
+  return !opts.inPlan && hasStarted(ao.start_at, opts.now);
+}
+
 /** A button in the canvas mini menu next to the selected activity's end. */
 export type DoingMenuItem = "play" | "pause";
 
@@ -39,8 +50,7 @@ export function doingMenu(
   opts: { inPlan: boolean; now?: Date },
 ): DoingMenuItem[] {
   if (isDoingEnd(ao.end_at)) return ["pause"];
-  if (opts.inPlan || !hasStarted(ao.start_at, opts.now)) return [];
-  return ["play"];
+  return canStartDoing(ao, opts) ? ["play"] : [];
 }
 
 /** Concrete end instant for paint / duration. `"open"` → now. */

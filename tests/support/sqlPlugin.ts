@@ -77,6 +77,22 @@ export function batchSqlite(statements: BatchStatement[], failAt: number | null 
   }
 }
 
+let held: Promise<void> | null = null;
+
+/** Tests only: the next `select` waits until the returned function is called (a slow IPC read). */
+export function holdNextSelect(): () => void {
+  let release = () => {};
+  held = new Promise((resolve) => {
+    release = resolve;
+  });
+  return release;
+}
+
+/** Tests only: the next `select` fails with `message` (a failed IPC read). */
+export function failNextSelect(message: string): void {
+  held = Promise.reject(new Error(message));
+}
+
 export default class Database {
   static async load(_url: string): Promise<Database> {
     if (!current) await resetSqlite();
@@ -85,6 +101,11 @@ export default class Database {
 
   async select<T>(sql: string, args: unknown[] = []): Promise<T> {
     ipcLog.push("sql.select");
+    if (held) {
+      const wait = held;
+      held = null;
+      await wait;
+    }
     const stmt = open().prepare(sql);
     try {
       stmt.bind(named(args));
