@@ -1,0 +1,24 @@
+/* Compact buttons (12px) shared by the library pages, the sandbox header and the Pomodoro builder
+   (V3.3 T46). Included scoped in each; a host keeps only its own size or layout tweak. */
+
+.btn {
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+  color: var(--color-text);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn.primary {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: #fff;
+}
+
+.btn.danger {
+  color: #c53030;
+}

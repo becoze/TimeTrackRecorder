@@ -9,7 +9,7 @@ import { RouterLink, RouterView } from "vue-router";
       Tags, templates, and other experience presets. App behaviour stays
       in Settings.
     </p>
-    <nav class="subnav" aria-label="Library sections">
+    <nav class="nav subnav" aria-label="Library sections">
       <RouterLink to="/library/categories" active-class="active">
         Tags
       </RouterLink>
@@ -23,6 +23,8 @@ import { RouterLink, RouterView } from "vue-router";
     <RouterView />
   </section>
 </template>
+
+<style scoped src="../styles/shared/nav.css"></style>
 
 <style scoped>
 .library {
@@ -44,16 +46,10 @@ import { RouterLink, RouterView } from "vue-router";
 }
 
 .subnav {
-  display: flex;
-  gap: var(--space-2);
   margin: 0 0 var(--space-4);
 }
 
 .subnav a {
-  color: var(--color-text-muted);
-  text-decoration: none;
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-sm);
   font-size: 13px;
   font-weight: 600;
 }

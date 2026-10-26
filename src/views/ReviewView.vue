@@ -212,6 +212,7 @@ onMounted(() => {
   </section>
 </template>
 
+<style scoped src="../styles/shared/card.css"></style>
 <style scoped src="../styles/shared/summary.css"></style>
 
 <style scoped>

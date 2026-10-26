@@ -38,6 +38,7 @@ const emit = defineEmits<{
   </PopoverShell>
 </template>
 
+<style scoped src="../../styles/shared/rows.css"></style>
 <style scoped src="../../styles/shared/popover-list.css"></style>
 <style scoped>
 .empty {
@@ -48,21 +49,5 @@ const emit = defineEmits<{
 }
 .row {
   align-items: center;
-}
-.swatch {
-  flex: 0 0 auto;
-  width: 14px;
-  height: 14px;
-  border-radius: 999px;
-  border: 1px solid var(--color-border);
-}
-.topic {
-  min-width: 0;
-  flex: 1 1 auto;
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 </style>

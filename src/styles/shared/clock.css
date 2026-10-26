@@ -1,0 +1,41 @@
+/* Clock digits and the two-dot colon, shared by the now clock and the Doing countdown (V3.3 T46). Included scoped in each. */
+
+.clock-digits {
+  display: block;
+  height: 1em;
+  line-height: 1;
+}
+
+/*
+ * Colon dots live in this span, not on the clock box, so a second
+ * colon cannot draw over the first.
+ */
+.clock-colon {
+  --colon-gap: 0.2em;
+  position: relative;
+  display: block;
+  flex: 0 0 auto;
+  width: 0.2em;
+  height: 1em;
+  margin: 0 0.04em;
+}
+
+.clock-colon::before,
+.clock-colon::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0.11em;
+  height: 0.11em;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.clock-colon::before {
+  transform: translate(-50%, calc(-50% - var(--colon-gap)));
+}
+
+.clock-colon::after {
+  transform: translate(-50%, calc(-50% + var(--colon-gap)));
+}

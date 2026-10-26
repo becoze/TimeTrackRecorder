@@ -343,20 +343,6 @@ async function confirmDeleteAction() {
   color: var(--color-text);
 }
 
-.btn-bank {
-  width: 100%;
-  margin-top: var(--space-3);
-  border: 1px solid var(--color-border);
-  background: var(--color-bg);
-  color: var(--color-text);
-  border-radius: var(--radius-sm);
-  padding: var(--space-2) var(--space-3);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
 .overlay {
   position: absolute;
   inset: 0;

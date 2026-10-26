@@ -811,7 +811,7 @@ function buildFlyLayer(
   }
 
   flyCallout = document.createElement("div");
-  flyCallout.className = "msp__fly-chrome msp__fly-callout";
+  flyCallout.className = "msp__fly-chrome day-callout msp__fly-callout";
   flyCallout.textContent = formatWeekdayShort(iso);
   layer.appendChild(flyCallout);
 
@@ -1231,6 +1231,8 @@ onUnmounted(() => {
   </Teleport>
 </template>
 
+<style src="../../styles/shared/day-callout.css"></style>
+
 <style scoped>
 .msp {
   position: fixed;
@@ -1502,26 +1504,6 @@ onUnmounted(() => {
 }
 
 .msp__handoff-layer :deep(.msp__fly-callout) {
-  --callout-tip: 12px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  padding: 4px calc(var(--callout-tip) + 8px) 4px 8px;
-  background: var(--day-rail-marker);
-  color: #ffffff;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  line-height: 1.2;
-  border-radius: 0;
-  clip-path: polygon(
-    0 0,
-    calc(100% - var(--callout-tip)) 0,
-    100% 50%,
-    calc(100% - var(--callout-tip)) 100%,
-    0 100%
-  );
   transform: translateY(-50%);
 }
 

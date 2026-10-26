@@ -294,6 +294,8 @@ function confirmReplaceImport() {
   </section>
 </template>
 
+<style scoped src="../styles/shared/card.css"></style>
+
 <style scoped>
 .settings {
   max-width: 36rem;
@@ -306,21 +308,9 @@ function confirmReplaceImport() {
   font-weight: 600;
 }
 
-.card {
-  margin: 0 0 var(--space-4);
-  padding: var(--space-4);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-}
-
+/* Settings sets a smaller gap under the title: its description follows. */
 .card-title {
-  margin: 0 0 var(--space-2);
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
+  margin-bottom: var(--space-2);
 }
 
 .card-desc {

@@ -213,62 +213,13 @@ function confirmDelete() {
   </section>
 </template>
 
+<style scoped src="../../styles/shared/buttons.css"></style>
+<style scoped src="../../styles/shared/rows.css"></style>
 <style scoped src="../../styles/shared/library.css"></style>
 
 <style scoped>
-.tree-foot {
-  flex: 0 0 auto;
-  padding: 8px 10px 10px;
-  border-top: 1px solid var(--color-border);
-}
-.list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 4px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.row:hover,
 .row.open {
   background: color-mix(in srgb, var(--color-text) 6%, transparent);
-}
-.swatch {
-  flex: 0 0 auto;
-  width: 14px;
-  height: 14px;
-  border-radius: 999px;
-  border: 1px solid var(--color-border);
-}
-.topic {
-  min-width: 0;
-  flex: 1 1 auto;
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.panel-layer {
-  position: absolute;
-  top: 2px;
-  right: 8px;
-  width: min(280px, calc(100% - 16px));
-  z-index: 3;
-  pointer-events: none;
-  overflow: visible;
-}
-.panel-dock {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  min-width: 0;
-  pointer-events: auto;
 }
 
 </style>

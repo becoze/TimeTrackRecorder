@@ -309,12 +309,14 @@ defineExpose({ railEl, cancelPickCoast });
 
     <!-- Full-rail mid = canvas noon. -->
     <div class="day-rail__centre" aria-hidden="true">
-      <div class="day-rail__callout">{{ callout }}</div>
+      <div class="day-callout day-rail__callout">{{ callout }}</div>
     </div>
 
     <slot name="overlay" />
   </nav>
 </template>
+
+<style src="../../styles/shared/day-callout.css"></style>
 
 <style scoped>
 .day-rail {
@@ -476,35 +478,12 @@ defineExpose({ railEl, cancelPickCoast });
   z-index: 4;
 }
 
-/*
- * T09 TO-BE: continuous rect + full-height right triangle (no pill/radius).
- * Tip peeks ~12px into white rail; body hangs into blue canvas.
- */
+/* The look is day-callout.css. Tip peeks ~12px into white rail; body hangs into blue canvas. */
 .day-rail__callout {
-  --callout-tip: 12px;
   position: absolute;
   left: 0;
   top: 50%;
   transform: translate(calc(-100% + var(--callout-tip)), -50%);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  padding: 4px calc(var(--callout-tip) + 8px) 4px 8px;
-  background: var(--day-rail-marker);
-  color: #ffffff;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  line-height: 1.2;
-  border-radius: 0;
-  clip-path: polygon(
-    0 0,
-    calc(100% - var(--callout-tip)) 0,
-    100% 50%,
-    calc(100% - var(--callout-tip)) 100%,
-    0 100%
-  );
   pointer-events: none;
 }
 

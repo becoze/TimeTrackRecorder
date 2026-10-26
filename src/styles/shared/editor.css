@@ -125,11 +125,11 @@
   border-top: 1px solid var(--color-border);
 }
 
-.btn-danger {
-  width: 100%;
-  border: 1px solid #c53030;
-  background: #fff5f5;
-  color: #c53030;
+/* The editor buttons' shared shape; each variant adds its colours (hover stays per editor). */
+.btn-danger,
+.btn-secondary,
+.btn-primary,
+.btn-bank {
   border-radius: var(--radius-sm);
   padding: var(--space-2) var(--space-3);
   font: inherit;
@@ -138,14 +138,29 @@
   cursor: pointer;
 }
 
+.btn-danger {
+  width: 100%;
+  border: 1px solid #c53030;
+  background: #fff5f5;
+  color: #c53030;
+}
+
 .btn-secondary {
   border: 1px solid var(--color-border);
   background: var(--color-surface);
   color: var(--color-text);
-  border-radius: var(--radius-sm);
-  padding: var(--space-2) var(--space-3);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
+}
+
+.btn-primary {
+  border: 1px solid var(--color-accent);
+  background: var(--color-accent);
+  color: #fff;
+}
+
+.btn-bank {
+  width: 100%;
+  margin-top: var(--space-3);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+  color: var(--color-text);
 }

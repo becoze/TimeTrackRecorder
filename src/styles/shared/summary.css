@@ -1,21 +1,4 @@
-/* Summary cards shared by Review (Home) and the group Summary (V3.3 T44). Included scoped in each. */
-
-.card {
-  margin: 0 0 var(--space-4);
-  padding: var(--space-4);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-}
-
-.card-title {
-  margin: 0 0 var(--space-3);
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
-}
+/* Summary cards shared by Review (Home) and the group Summary (V3.3 T44). Included scoped in each, after card.css. */
 
 .muted {
   margin: 0;

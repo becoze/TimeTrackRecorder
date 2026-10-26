@@ -271,7 +271,7 @@ onUnmounted(() => {
     @contextmenu="onContextMenu"
   >
     <header class="sandbox-head">
-      <button type="button" class="back" @click="goBack">← Groups</button>
+      <button type="button" class="btn back" @click="goBack">← Groups</button>
       <input
         v-model="nameDraft"
         class="name"
@@ -289,7 +289,7 @@ onUnmounted(() => {
       <div class="import-wrap" data-pomodoro-builder>
         <button
           type="button"
-          class="import-btn"
+          class="btn import-btn"
           data-pomodoro-builder
           :aria-expanded="builderOpen"
           @click="builderOpen = !builderOpen"
@@ -307,7 +307,7 @@ onUnmounted(() => {
       <div class="import-wrap">
         <button
           type="button"
-          class="import-btn"
+          class="btn import-btn"
           :disabled="!importEnabled"
           :aria-expanded="importOpen"
           aria-haspopup="listbox"
@@ -372,6 +372,7 @@ onUnmounted(() => {
   <p v-else-if="loadError" class="err">{{ loadError }}</p>
 </template>
 
+<style scoped src="../styles/shared/buttons.css"></style>
 <style scoped>
 .sandbox {
   display: flex;
@@ -393,15 +394,6 @@ onUnmounted(() => {
 }
 .back {
   flex: 0 0 auto;
-  border: 1px solid var(--color-border);
-  background: var(--color-bg);
-  color: var(--color-text);
-  border-radius: 6px;
-  padding: 6px 10px;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
 }
 .name {
   flex: 1 1 auto;
@@ -423,15 +415,7 @@ onUnmounted(() => {
   flex: 0 0 auto;
 }
 .import-btn {
-  border: 1px solid var(--color-border);
-  background: var(--color-bg);
-  color: var(--color-text);
-  border-radius: 6px;
   padding: 6px 12px;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
 }
 .import-btn:disabled {
   opacity: 0.45;

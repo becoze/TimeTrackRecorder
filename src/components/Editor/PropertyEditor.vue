@@ -1009,18 +1009,6 @@ onUnmounted(() => {
   background: var(--color-bg);
 }
 
-.btn-primary {
-  border: 1px solid var(--color-accent);
-  background: var(--color-accent);
-  color: #fff;
-  border-radius: var(--radius-sm);
-  padding: var(--space-2) var(--space-3);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
 .btn-primary:hover {
   filter: brightness(0.95);
 }

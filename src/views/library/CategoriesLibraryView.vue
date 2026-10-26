@@ -935,6 +935,7 @@ function confirmDelete() {
   </section>
 </template>
 
+<style scoped src="../../styles/shared/buttons.css"></style>
 <style scoped src="../../styles/shared/library.css"></style>
 
 <style scoped>
@@ -943,11 +944,6 @@ function confirmDelete() {
   cursor: grabbing;
 }
 
-.tree-foot {
-  flex: 0 0 auto;
-  padding: 8px 10px 10px;
-  border-top: 1px solid var(--color-border);
-}
 .tree {
   list-style: none;
   margin: 0;
@@ -986,21 +982,6 @@ function confirmDelete() {
   z-index: 2;
   color: var(--color-border);
   overflow: visible;
-}
-.panel-layer {
-  position: absolute;
-  top: 2px;
-  right: 8px;
-  width: min(280px, calc(100% - 16px));
-  z-index: 3;
-  pointer-events: none;
-}
-.panel-dock {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  min-width: 0;
-  pointer-events: auto;
 }
 .jump-ask {
   position: absolute;

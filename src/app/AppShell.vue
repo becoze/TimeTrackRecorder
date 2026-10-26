@@ -192,6 +192,8 @@ function onZoomReset() {
   </div>
 </template>
 
+<style scoped src="../styles/shared/nav.css"></style>
+
 <style scoped>
 .shell {
   display: grid;
@@ -229,18 +231,6 @@ function onZoomReset() {
 .brand {
   font-weight: 600;
   margin-right: var(--space-2);
-}
-
-.nav {
-  display: flex;
-  gap: var(--space-2);
-}
-
-.nav a {
-  color: var(--color-text-muted);
-  text-decoration: none;
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-sm);
 }
 
 .nav a.active {

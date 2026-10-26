@@ -36,6 +36,7 @@ const emit = defineEmits<{
   </PopoverShell>
 </template>
 
+<style scoped src="../../styles/shared/rows.css"></style>
 <style scoped src="../../styles/shared/popover-list.css"></style>
 <style scoped>
 .row {

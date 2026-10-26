@@ -40,13 +40,15 @@ onUnmounted(() => {
     aria-hidden="true"
   >
     <div class="now-clock__time">
-      <span class="now-clock__digits">{{ hours }}</span
-      ><span class="now-clock__colon" :class="{ on: colonOn }" aria-hidden="true"></span
-      ><span class="now-clock__digits">{{ minutes }}</span>
+      <span class="clock-digits">{{ hours }}</span
+      ><span class="clock-colon now-clock__colon" :class="{ on: colonOn }" aria-hidden="true"></span
+      ><span class="clock-digits">{{ minutes }}</span>
     </div>
     <div class="now-clock__date">{{ dateCaption }}</div>
   </div>
 </template>
+
+<style scoped src="../../styles/shared/clock.css"></style>
 
 <style scoped>
 .now-clock {
@@ -78,46 +80,10 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
-.now-clock__digits {
-  display: block;
-  height: 1em;
-  line-height: 1;
-}
-
-/*
- * Colon dots live in this span, not on the clock box, so a second
- * colon cannot draw over the first.
- */
+/* The colon blinks: dim, full when on. */
 .now-clock__colon {
-  --colon-gap: 0.2em;
-  position: relative;
-  display: block;
-  flex: 0 0 auto;
-  width: 0.2em;
-  height: 1em;
-  margin: 0 0.04em;
   opacity: 0.15;
   transition: none;
-}
-
-.now-clock__colon::before,
-.now-clock__colon::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 0.11em;
-  height: 0.11em;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.now-clock__colon::before {
-  transform: translate(-50%, calc(-50% - var(--colon-gap)));
-}
-
-.now-clock__colon::after {
-  transform: translate(-50%, calc(-50% + var(--colon-gap)));
 }
 
 .now-clock__colon.on {

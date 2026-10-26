@@ -18,8 +18,8 @@
     }
   },
   "duplication": {
-    "pct": 0.61,
-    "lines": 222,
-    "clones": 22
+    "pct": 0.33,
+    "lines": 117,
+    "clones": 13
   }
 }

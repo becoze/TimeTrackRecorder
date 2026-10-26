@@ -1,4 +1,4 @@
-/* Library pages shared by Tags, Templates and Groups (V3.3 T44). Included scoped in each. */
+/* Library pages shared by Tags, Templates and Groups (V3.3 T44). Included scoped in each, after rows.css where the page has list rows. */
 
 .page {
   position: relative;
@@ -32,6 +32,34 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--color-text);
+}
+
+.tree-foot {
+  flex: 0 0 auto;
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--color-border);
+}
+
+.row {
+  align-items: center;
+  padding: 6px 4px;
+}
+
+.panel-layer {
+  position: absolute;
+  top: 2px;
+  right: 8px;
+  width: min(280px, calc(100% - 16px));
+  z-index: 3;
+  pointer-events: none;
+}
+
+.panel-dock {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  min-width: 0;
+  pointer-events: auto;
 }
 
 .tree-scroll {
@@ -74,28 +102,6 @@
 .err {
   color: #c53030;
   padding: 0 12px;
-}
-
-.btn {
-  border: 1px solid var(--color-border);
-  background: var(--color-bg);
-  color: var(--color-text);
-  border-radius: 6px;
-  padding: 6px 10px;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.btn.primary {
-  border-color: var(--color-accent);
-  background: var(--color-accent);
-  color: #fff;
-}
-
-.btn.danger {
-  color: #c53030;
 }
 
 .overlay {

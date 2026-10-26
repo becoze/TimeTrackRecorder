@@ -161,6 +161,7 @@ function submit() {
   </PopoverShell>
 </template>
 
+<style scoped src="../../styles/shared/buttons.css"></style>
 <style scoped>
 .pop {
   width: min(28rem, 80vw);
@@ -279,21 +280,5 @@ function submit() {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-}
-.btn {
-  border: 1px solid var(--color-border);
-  background: var(--color-bg);
-  color: var(--color-text);
-  border-radius: 6px;
-  padding: 6px 10px;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.btn.primary {
-  border-color: var(--color-accent);
-  background: var(--color-accent);
-  color: #fff;
 }
 </style>

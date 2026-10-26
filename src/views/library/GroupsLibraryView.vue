@@ -98,40 +98,14 @@ function confirmDelete() {
   </section>
 </template>
 
+<style scoped src="../../styles/shared/buttons.css"></style>
+<style scoped src="../../styles/shared/rows.css"></style>
 <style scoped src="../../styles/shared/library.css"></style>
 
 <style scoped>
 .tree-foot {
-  flex: 0 0 auto;
   display: flex;
   gap: 8px;
-  padding: 8px 10px 10px;
-  border-top: 1px solid var(--color-border);
-}
-.list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 4px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.row:hover {
-  background: color-mix(in srgb, var(--color-text) 6%, transparent);
-}
-.topic {
-  min-width: 0;
-  flex: 1 1 auto;
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .trash {
   flex: 0 0 auto;

@@ -16,12 +16,14 @@ defineProps<{
     <p class="countdown__topic">doing "{{ topic }}"</p>
     <div class="countdown__time">
       <template v-for="(part, i) in hms.split(':')" :key="i">
-        <span v-if="i > 0" class="countdown__colon" aria-hidden="true"></span>
-        <span class="countdown__digits">{{ part }}</span>
+        <span v-if="i > 0" class="clock-colon" aria-hidden="true"></span>
+        <span class="clock-digits">{{ part }}</span>
       </template>
     </div>
   </div>
 </template>
+
+<style scoped src="../../styles/shared/clock.css"></style>
 
 <style scoped>
 .countdown {
@@ -67,40 +69,5 @@ defineProps<{
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
   white-space: nowrap;
-}
-
-.countdown__digits {
-  display: block;
-  height: 1em;
-  line-height: 1;
-}
-
-.countdown__colon {
-  position: relative;
-  display: block;
-  flex: 0 0 auto;
-  width: 0.2em;
-  height: 1em;
-  margin: 0 0.04em;
-}
-
-.countdown__colon::before,
-.countdown__colon::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 0.11em;
-  height: 0.11em;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.countdown__colon::before {
-  transform: translate(-50%, calc(-50% - 0.2em));
-}
-
-.countdown__colon::after {
-  transform: translate(-50%, calc(-50% + 0.2em));
 }
 </style>
