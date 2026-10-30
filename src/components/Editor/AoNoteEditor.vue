@@ -163,7 +163,7 @@ const isWysiwyg = computed(() => tab.value === "wysiwyg");
     <textarea
       v-show="!isWysiwyg"
       v-model="sourceText"
-      class="note-panel note-panel--source input textarea"
+      class="note-panel note-panel--source input"
       rows="8"
       spellcheck="true"
       placeholder="# Heading&#10;- list item&#10;- [ ] task&#10;> quote&#10;&#10;Plain Markdown source"

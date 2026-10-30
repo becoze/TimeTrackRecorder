@@ -251,6 +251,7 @@ const kidsStyle = computed(() => ({
   white-space: nowrap;
   color: var(--color-text-muted);
   font-size: var(--size-body);
+  font-variant-numeric: tabular-nums;
 }
 .grip {
   display: grid;

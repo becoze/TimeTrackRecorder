@@ -289,6 +289,7 @@ onUnmounted(() => {
   line-height: 32px;
   text-align: center;
   cursor: inherit;
+  font-variant-numeric: tabular-nums;
 }
 .num.on {
   color: var(--color-text);

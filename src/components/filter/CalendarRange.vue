@@ -222,6 +222,7 @@ function prevMonth() {
   font-size: var(--size-body);
   color: var(--color-text);
   cursor: pointer;
+  font-variant-numeric: tabular-nums;
 }
 .cell.empty {
   cursor: default;

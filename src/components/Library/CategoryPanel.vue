@@ -252,6 +252,7 @@ const id = () => props.category.id;
   white-space: nowrap;
   cursor: pointer;
   line-height: var(--lh-label);
+  font-variant-numeric: tabular-nums;
 }
 .dur {
   color: var(--color-text);

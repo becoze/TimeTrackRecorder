@@ -196,6 +196,7 @@ function submit() {
   font-weight: 700;
   text-align: center;
   line-height: var(--lh-title);
+  font-variant-numeric: tabular-nums;
 }
 .switch-row {
   display: flex;
