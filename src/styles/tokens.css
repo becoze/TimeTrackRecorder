@@ -20,8 +20,10 @@
   --color-text: var(--ink);
   --color-text-muted: var(--grey);
   --color-accent: var(--ink);
-  /* Retiring: hover becomes 85% opacity (T22). */
-  --color-accent-hover: var(--color-accent);
+  --color-on-accent: var(--paper); /* text on Ink fills */
+  --color-danger: var(--red); /* destructive confirms, error rules */
+  --color-on-red: var(--white); /* text on any Red fill (blueprint §13 row 1) */
+  --color-mark: var(--red); /* focus ring, active-tab bar, active icon */
 
   --font-sans: "Inter", system-ui, sans-serif;
   --font-mono: "Cascadia Code", "Consolas", monospace;
@@ -57,6 +59,7 @@
 
   /* Timeline canvas */
   --timeline-now: var(--red);
+  --timeline-select: var(--red); /* selection outline */
   --timeline-now-clock: rgba(95, 95, 90, 0.22);
   --timeline-now-clock-date: rgba(95, 95, 90, 0.45);
   --timeline-ghost: var(--line);
@@ -77,6 +80,7 @@
   --day-rail-num-focus: var(--ink);
   --day-rail-marker: var(--ink);
 
-  /* T13: Cal panel / year-corner / smudge (shared; not a locked palette) */
-  --cal-corner: rgba(255, 245, 219, 0.97);
+  /* Year-corner fold (Ink, year in Paper); smudge and month spiral share one surface (T22) */
+  --cal-fold: var(--ink);
+  --cal-surface: var(--base);
 }

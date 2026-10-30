@@ -100,8 +100,10 @@
 }
 
 .err {
-  color: #c53030;
-  padding: 0 12px;
+  margin-inline: 12px;
+  padding-left: 8px;
+  border-left: 2px solid var(--color-danger);
+  color: var(--color-text);
 }
 
 .overlay {

@@ -1027,7 +1027,7 @@ function confirmDelete() {
 .jump-ask-btn.ok {
   border-color: var(--color-accent);
   background: var(--color-accent);
-  color: #fff;
+  color: var(--color-on-accent);
 }
 
 </style>

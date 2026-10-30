@@ -32,6 +32,9 @@ function paintRimHalftone(
   split: boolean,
 ) {
   const step = HALFTONE_STEP * Math.max(1, s);
+  // Dots are the surface colour (Paper, blueprint §5) at each dot's alpha.
+  const n = Number.parseInt(canvasPaper().slice(1), 16);
+  const rgb = `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
   for (let dx = -rOuter; dx <= rOuter; dx += step) {
     for (let dy = -rOuter; dy <= rOuter; dy += step) {
       const distSq = dx * dx + dy * dy;
@@ -40,7 +43,7 @@ function paintRimHalftone(
       const nearSplit = split ? 1 - Math.min(1, Math.abs(dy) / (rOuter * 0.55)) : 0.45;
       const alpha = (0.1 + 0.22 * nearSplit) * (1 - dist * 0.35);
       if (alpha < 0.04) continue;
-      ctx.fillStyle = `rgba(255,255,255,${alpha})`;
+      ctx.fillStyle = `rgba(${rgb},${alpha})`;
       ctx.beginPath();
       ctx.arc(cx + dx, cy + dy, 0.85 * s, 0, Math.PI * 2);
       ctx.fill();

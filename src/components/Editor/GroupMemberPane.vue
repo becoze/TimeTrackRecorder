@@ -291,7 +291,7 @@ async function confirmDeleteAction() {
       </button>
 
       <div class="danger-zone">
-        <button type="button" class="btn-danger" @click="confirmDelete = true">
+        <button type="button" class="btn-secondary" @click="confirmDelete = true">
           Delete member
         </button>
       </div>

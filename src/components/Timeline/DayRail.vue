@@ -329,7 +329,6 @@ defineExpose({ railEl, cancelPickCoast });
   flex-direction: column;
   background: var(--day-rail-bg);
   border-left: 1px solid var(--color-border);
-  box-shadow: inset -1px 0 0 rgba(26, 29, 36, 0.04);
   font-family: var(--font-sans);
   user-select: none;
   touch-action: none;
@@ -340,12 +339,6 @@ defineExpose({ railEl, cancelPickCoast });
 
 .day-rail.is-dragging {
   cursor: grabbing;
-}
-
-.day-rail.is-picking {
-  box-shadow:
-    inset -1px 0 0 rgba(26, 29, 36, 0.04),
-    inset 0 0 0 1px rgba(43, 108, 176, 0.25);
 }
 
 .day-rail__body {

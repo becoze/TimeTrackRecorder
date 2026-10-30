@@ -207,8 +207,8 @@ const isWysiwyg = computed(() => tab.value === "wysiwyg");
 }
 
 .note-tab.active {
-  background: var(--color-surface);
   color: var(--color-text);
+  box-shadow: inset 0 -2px 0 var(--color-mark);
 }
 
 .note-tab:hover:not(.active) {
@@ -346,8 +346,6 @@ const isWysiwyg = computed(() => tab.value === "wysiwyg");
 }
 
 .input:focus {
-  outline: 2px solid color-mix(in srgb, var(--color-accent) 45%, transparent);
-  outline-offset: 1px;
   background: var(--color-surface);
 }
 

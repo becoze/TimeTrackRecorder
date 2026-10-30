@@ -1238,7 +1238,7 @@ onUnmounted(() => {
   position: fixed;
   inset: 0;
   z-index: 80;
-  background: var(--cal-corner);
+  background: var(--cal-surface);
   font-family: var(--font-sans);
   color: var(--color-text);
   user-select: none;
@@ -1374,12 +1374,12 @@ onUnmounted(() => {
   height: 78px;
   margin: 0;
   padding: 0 20px 0 34px;
-  border: 1.5px solid #c5cad3;
+  border: 1.5px solid var(--color-border);
   border-radius: 12px;
   /* Chamfer top-left via clip-path */
   clip-path: polygon(22px 0, 100% 0, 100% 100%, 0 100%, 0 22px);
-  background: #fff;
-  color: #8a919c;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
   font: inherit;
   cursor: default;
   display: flex;

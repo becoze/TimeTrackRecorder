@@ -6,7 +6,7 @@ export const CANVAS_TOKENS = {
   text: "--color-text",
   muted: "--color-text-muted",
   accent: "--color-accent",
-  select: "--red",
+  select: "--timeline-select",
   now: "--timeline-now",
   ghost: "--timeline-ghost",
   axisBg: "--timeline-axis-bg",

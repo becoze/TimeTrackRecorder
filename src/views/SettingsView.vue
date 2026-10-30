@@ -226,7 +226,7 @@ function confirmReplaceImport() {
         </button>
         <button
           type="button"
-          class="btn danger"
+          class="btn"
           :disabled="busy"
           @click="onReplaceClick"
         >
@@ -373,24 +373,24 @@ function confirmReplaceImport() {
   cursor: not-allowed;
 }
 
-.btn.primary {
+/* Solid fills keep their colour on hover (the .btn hover above would swap it) and fade to 85%. */
+.btn.primary,
+.btn.primary:hover:not(:disabled) {
   background: var(--color-accent);
   border-color: var(--color-accent);
-  color: #fff;
+  color: var(--color-on-accent);
 }
 
-.btn.primary:hover:not(:disabled) {
-  background: var(--color-accent-hover);
-  border-color: var(--color-accent-hover);
-}
-
-.btn.danger {
-  color: #9b2c2c;
-  border-color: #e2b6b6;
-}
-
+.btn.danger,
 .btn.danger:hover:not(:disabled) {
-  background: #fdf2f2;
+  background: var(--color-danger);
+  border-color: var(--color-danger);
+  color: var(--color-on-red);
+}
+
+.btn.primary:hover:not(:disabled),
+.btn.danger:hover:not(:disabled) {
+  opacity: 0.85;
 }
 
 .hints {
@@ -417,7 +417,9 @@ function confirmReplaceImport() {
 }
 
 .status-err {
-  color: #9b2c2c;
+  padding-left: 8px;
+  border-left: 2px solid var(--color-danger);
+  color: var(--color-text);
 }
 
 .mono {
@@ -431,7 +433,7 @@ function confirmReplaceImport() {
 .overlay {
   position: fixed;
   inset: 0;
-  background: rgba(26, 29, 36, 0.35);
+  background: var(--backdrop);
   display: grid;
   place-items: center;
   z-index: 50;

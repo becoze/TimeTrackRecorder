@@ -49,5 +49,11 @@ a {
 }
 
 a:hover {
-  color: var(--color-accent-hover);
+  opacity: 0.85;
+}
+
+/* One focus ring for every input and control (blueprint §5; T22). */
+:focus-visible {
+  outline: 2px solid var(--color-mark);
+  outline-offset: 2px;
 }

@@ -424,14 +424,18 @@ onUnmounted(() => {
 .stamp-err {
   flex: 1 1 100%;
   margin: 0;
+  padding-left: 8px;
+  border-left: 2px solid var(--color-danger);
   font-size: 12px;
-  color: #c53030;
+  color: var(--color-text);
 }
 .sandbox-split {
   flex: 1 1 auto;
 }
 .err {
-  padding: var(--space-4);
-  color: #c53030;
+  margin: var(--space-4);
+  padding-left: 8px;
+  border-left: 2px solid var(--color-danger);
+  color: var(--color-text);
 }
 </style>

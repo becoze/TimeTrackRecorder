@@ -1,4 +1,5 @@
-/* Nav links shared by the app toolbar (AppShell) and the Library sections (V3.3 T46). Included scoped in each; each sets its active look. */
+/* Nav links shared by the app toolbar (AppShell) and the Library sections (V3.3 T46). Included scoped in each.
+   The active link is marked by a 2px Red bar on its bottom edge (blueprint §5; T22). */
 
 .nav {
   display: flex;
@@ -10,4 +11,9 @@
   text-decoration: none;
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
+}
+
+.nav a.active {
+  color: var(--color-text);
+  box-shadow: inset 0 -2px 0 var(--color-mark);
 }

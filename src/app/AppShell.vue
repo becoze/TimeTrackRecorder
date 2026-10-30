@@ -234,8 +234,6 @@ function onZoomReset() {
 }
 
 .nav a.active {
-  color: var(--color-text);
-  background: var(--color-bg);
   font-weight: 600;
 }
 

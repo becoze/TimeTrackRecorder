@@ -98,12 +98,12 @@ function onNow(e: MouseEvent) {
 .now-mark-bar__btn.primary {
   background: var(--timeline-now);
   border-color: var(--timeline-now);
-  color: #ffffff;
+  color: var(--color-on-red);
 }
 
 .now-mark-bar__btn.primary:hover:not(:disabled) {
-  filter: brightness(0.95);
-  color: #ffffff;
+  opacity: 0.85;
+  color: var(--color-on-red);
   border-color: var(--timeline-now);
 }
 

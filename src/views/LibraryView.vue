@@ -53,10 +53,4 @@ import { RouterLink, RouterView } from "vue-router";
   font-size: 13px;
   font-weight: 600;
 }
-
-.subnav a.active {
-  color: var(--color-text);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-}
 </style>

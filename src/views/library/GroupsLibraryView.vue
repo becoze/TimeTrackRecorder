@@ -118,8 +118,7 @@ function confirmDelete() {
   border-radius: 4px;
 }
 .trash:hover {
-  color: #c53030;
-  background: color-mix(in srgb, #c53030 10%, transparent);
+  color: var(--color-text);
 }
 
 </style>

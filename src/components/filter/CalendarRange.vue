@@ -227,7 +227,7 @@ function prevMonth() {
   cursor: default;
 }
 .cell.mid {
-  background: #e8e8e8;
+  background: var(--color-bg);
 }
 .cell.mid.cap-l {
   border-top-left-radius: 10px;
@@ -251,11 +251,11 @@ function prevMonth() {
   width: 28px;
   height: 28px;
   border-radius: 999px;
-  background: #2a2a2a;
+  background: var(--color-accent);
   transform: translate(-50%, -50%);
 }
 .cell.end .n {
-  color: #fff;
+  color: var(--color-on-accent);
 }
 .tail {
   position: absolute;
@@ -263,7 +263,7 @@ function prevMonth() {
   top: 0;
   height: 100%;
   width: 50%;
-  background: #e8e8e8;
+  background: var(--color-bg);
 }
 .tail-r .tail {
   right: 0;

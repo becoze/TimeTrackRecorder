@@ -14,14 +14,14 @@ afterEach(() => {
 describe("canvas colours", () => {
   test("every canvas token is defined in tokens.css (a missing token fails here, not on screen)", () => {
     const css = readFileSync(resolve(import.meta.dirname, "../../../src/styles/tokens.css"), "utf8");
-    for (const token of Object.values(CANVAS_TOKENS)) {
+    for (const token of [...Object.values(CANVAS_TOKENS), "--font-sans"]) {
       expect(css, token).toMatch(new RegExp(`${token}\\s*:`));
     }
   });
 
   test("reads each colour from the root; null while any token is still empty", () => {
     stubTokens();
-    expect(readCanvasColours()).toMatchObject({ bg: TEST_TOKENS["--color-bg"], select: TEST_TOKENS["--red"] });
+    expect(readCanvasColours()).toMatchObject({ bg: TEST_TOKENS["--color-bg"], select: TEST_TOKENS["--timeline-select"] });
     stubTokens({ ...TEST_TOKENS, "--timeline-ghost": "" });
     expect(readCanvasColours()).toBeNull();
   });

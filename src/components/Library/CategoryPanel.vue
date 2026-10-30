@@ -90,7 +90,7 @@ const id = () => props.category.id;
         <button
           type="button"
           class="swatch-one"
-          :style="{ background: category.colour || '#ccc' }"
+          :style="{ background: category.colour || 'var(--color-border)' }"
           @click="emit('toggleColourPick', id())"
         />
         <div v-if="colourPickFor === id()" class="swatches">
@@ -148,7 +148,7 @@ const id = () => props.category.id;
         <span
           class="ao-mark"
           :class="isDotUtc(ao.start_at, ao.end_at) ? 'dot-mark' : 'line-mark'"
-          :style="{ color: ao.colour || '#888' }"
+          :style="{ color: ao.colour || 'var(--color-text-muted)' }"
         />
         <span class="dur">{{ usageRow(ao).duration }}</span>
         <span class="when">{{ usageRow(ao).time }}</span>

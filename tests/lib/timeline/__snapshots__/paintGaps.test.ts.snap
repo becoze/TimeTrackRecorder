@@ -517,7 +517,7 @@ exports[`paintJunctionNode: T43 gap cases > half/half at three scales; a missing
       "stroke": 1,
       "strokeStyle": 1,
     },
-    "sha256": "1b7bd2c79c641fe7b21af23f08d51f39fec3653bf8c6c240b5d4ab33bcd64204",
+    "sha256": "011966ecb3cb59e04a814f3ec0c60ee70f281a53c35ec6b68a248512611a3403",
   },
   "joining": {
     "calls": 115,
@@ -534,7 +534,7 @@ exports[`paintJunctionNode: T43 gap cases > half/half at three scales; a missing
       "stroke": 1,
       "strokeStyle": 1,
     },
-    "sha256": "89957633836fb018da9031f7ee0daca8a66759f771f1dea79663c448aec65b24",
+    "sha256": "42045002b3cde57fc724efab44d93a1e897ea0b5799638896f33d3a41eea5f9c",
   },
   "noColours": {
     "calls": 115,
@@ -551,7 +551,7 @@ exports[`paintJunctionNode: T43 gap cases > half/half at three scales; a missing
       "stroke": 1,
       "strokeStyle": 1,
     },
-    "sha256": "85ec9c9fdd9efe3e4df800bfefd18b2688db1787aeeece1f8c05f80bd6474f0e",
+    "sha256": "1d1a5e0125ca88d37f7a4e679449eca47612972d3cf315af862120002100b527",
   },
   "tiny": {
     "calls": 35,
@@ -568,7 +568,7 @@ exports[`paintJunctionNode: T43 gap cases > half/half at three scales; a missing
       "stroke": 1,
       "strokeStyle": 1,
     },
-    "sha256": "a716a08d1ad25fa6dca59f1884879da864c9d657a8f51ef345069c4c3ad14491",
+    "sha256": "a099f21057935611e89bf7c0fdd8053672cf3d09eb9b99b8953cf993d41fee60",
   },
 }
 `;

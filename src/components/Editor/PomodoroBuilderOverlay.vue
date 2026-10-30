@@ -24,8 +24,8 @@ const cycles = ref(4);
 const lastBreak = ref(false);
 const focusTopic = ref("Focus");
 const breakTopic = ref("Break");
-const focusColour = ref("#4670F6");
-const breakColour = ref("#A0CE62");
+const focusColour = ref<string>(COLOUR_CYCLE[13]); // Royal blue
+const breakColour = ref<string>(COLOUR_CYCLE[7]); // Light green
 const nextTarget = ref<"focus" | "break">("focus");
 const localError = ref<string | null>(null);
 
@@ -262,19 +262,21 @@ function submit() {
   border-radius: 999px;
   border: 2px solid transparent;
   padding: 0;
-  color: #fff;
+  color: var(--white);
   font-size: 11px;
   font-weight: 700;
   line-height: 1;
   cursor: pointer;
 }
 .swatch.marked {
-  border-color: #000;
+  border-color: var(--color-accent);
 }
 .err {
   margin: 0;
+  padding-left: 8px;
+  border-left: 2px solid var(--color-danger);
   font-size: 12px;
-  color: #c53030;
+  color: var(--color-text);
 }
 .actions {
   display: flex;

@@ -181,7 +181,6 @@ onUnmounted(() => {
 }
 
 .gutter:focus-visible {
-  outline: 2px solid var(--color-text-muted);
   outline-offset: -2px;
 }
 

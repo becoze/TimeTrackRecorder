@@ -43,7 +43,7 @@ export const TEST_TOKENS: Record<string, string> = {
   "--color-text": "#1d1c19",
   "--color-text-muted": "#6b675e",
   "--color-accent": "#2b6cb0",
-  "--red": "#da291c",
+  "--timeline-select": "#da291c",
   "--timeline-now": "#c53030",
   "--timeline-ghost": "#c5cad3",
   "--timeline-axis-bg": "#efece4",

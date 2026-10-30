@@ -109,8 +109,10 @@
 
 .error {
   margin: 0;
+  padding-left: 8px;
+  border-left: 2px solid var(--color-danger);
   font-size: 12px;
-  color: var(--timeline-now);
+  color: var(--color-text);
 }
 
 .hint {
@@ -125,7 +127,12 @@
   border-top: 1px solid var(--color-border);
 }
 
-/* The editor buttons' shared shape; each variant adds its colours (hover stays per editor). */
+/* The delete trigger only opens a confirm, so it is a plain secondary button (T22). */
+.danger-zone > button {
+  width: 100%;
+}
+
+/* The editor buttons' shared shape; each variant adds its colours. Solid fills hover at 85%; other hovers stay per editor. */
 .btn-danger,
 .btn-secondary,
 .btn-primary,
@@ -139,10 +146,9 @@
 }
 
 .btn-danger {
-  width: 100%;
-  border: 1px solid #c53030;
-  background: #fff5f5;
-  color: #c53030;
+  border: 1px solid var(--color-danger);
+  background: var(--color-danger);
+  color: var(--color-on-red);
 }
 
 .btn-secondary {
@@ -154,7 +160,12 @@
 .btn-primary {
   border: 1px solid var(--color-accent);
   background: var(--color-accent);
-  color: #fff;
+  color: var(--color-on-accent);
+}
+
+.btn-danger:hover,
+.btn-primary:hover {
+  opacity: 0.85;
 }
 
 .btn-bank {

@@ -55,7 +55,7 @@ const emit = defineEmits<{ "update:modelValue": [value: T] }>();
 
 .segment-btn.active {
   background: var(--color-accent);
-  color: #fff;
+  color: var(--color-on-accent);
 }
 
 .segment-btn:hover:not(.active) {

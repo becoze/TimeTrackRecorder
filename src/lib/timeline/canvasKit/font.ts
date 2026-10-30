@@ -14,7 +14,10 @@ export function canvasFont(size: number, weight: 400 | 700 = 400): string {
   return `${weight} ${size}px ${family}`;
 }
 
-/** Surface the canvas sits on (Paper): station / diamond holes, junction centres, outlines. */
+/**
+ * Surface the canvas sits on (Paper): station / diamond holes, junction centres and halftone, outlines.
+ * The hex fallback covers a read before styles apply (colours.ts retries instead; merging the two is an MF row).
+ */
 export function canvasPaper(): string {
   paper ??= readToken("--color-surface") || "#f4f1ea";
   return paper;

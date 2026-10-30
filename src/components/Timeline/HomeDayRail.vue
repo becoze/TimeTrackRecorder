@@ -524,7 +524,7 @@ onUnmounted(() => {
 .day-rail__cal-corner-fill {
   position: absolute;
   inset: 0;
-  background: var(--cal-corner);
+  background: var(--cal-fold);
   pointer-events: none;
 }
 
@@ -539,7 +539,7 @@ onUnmounted(() => {
   letter-spacing: 0.01em;
   line-height: 1;
   white-space: nowrap;
-  color: var(--color-text);
+  color: var(--color-on-accent);
   pointer-events: none;
   will-change: transform, opacity;
 }
@@ -561,7 +561,7 @@ onUnmounted(() => {
   position: fixed;
   z-index: 75;
   border-radius: 50%;
-  background: var(--cal-corner);
+  background: var(--cal-surface);
   transform: translate(-50%, -50%);
   pointer-events: none;
   will-change: width, height, opacity;

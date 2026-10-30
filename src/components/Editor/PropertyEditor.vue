@@ -792,7 +792,7 @@ onUnmounted(() => {
       <div class="danger-zone">
         <button
           type="button"
-          class="btn-danger"
+          class="btn-secondary"
           @click="openDeleteConfirm"
         >
           Delete activity
@@ -982,13 +982,11 @@ onUnmounted(() => {
   letter-spacing: 0.02em;
   text-transform: none;
   color: var(--color-accent);
-  background: rgba(43, 108, 176, 0.12);
+  background: var(--color-bg);
   padding: 1px 5px;
   border-radius: 2px;
 }
 .input:focus {
-  outline: 2px solid color-mix(in srgb, var(--color-accent) 45%, transparent);
-  outline-offset: 1px;
   background: var(--color-surface);
 }
 
@@ -1004,22 +1002,14 @@ onUnmounted(() => {
   filter: brightness(0.95);
 }
 
-.btn-danger:hover {
-  background: #c53030;
-  color: #fff;
-}
 .btn-secondary:hover {
   background: var(--color-bg);
-}
-
-.btn-primary:hover {
-  filter: brightness(0.95);
 }
 
 .confirm-overlay {
   position: absolute;
   inset: 0;
-  background: rgba(26, 29, 36, 0.35);
+  background: var(--backdrop);
   display: grid;
   place-items: center;
   padding: var(--space-4);
@@ -1064,10 +1054,6 @@ onUnmounted(() => {
   display: flex;
   gap: var(--space-2);
   justify-content: flex-end;
-}
-
-.confirm-actions .btn-danger {
-  width: auto;
 }
 
 .plan-block {
