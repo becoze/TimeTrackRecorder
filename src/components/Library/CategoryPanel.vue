@@ -184,7 +184,7 @@ const id = () => props.category.id;
 .filt {
   cursor: pointer;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--size-body);
 }
 .used {
   border: none;
@@ -206,7 +206,7 @@ const id = () => props.category.id;
 }
 .fold {
   display: inline-flex;
-  font-size: 10px;
+  font-size: var(--size-label);
   color: var(--color-text);
 }
 .filter-pop {
@@ -248,9 +248,10 @@ const id = () => props.category.id;
   align-items: center;
   column-gap: 6px;
   height: 1.7rem;
-  font-size: 11px;
+  font-size: var(--size-label);
   white-space: nowrap;
   cursor: pointer;
+  line-height: var(--lh-label);
 }
 .dur {
   color: var(--color-text);

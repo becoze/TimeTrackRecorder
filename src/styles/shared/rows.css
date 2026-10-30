@@ -28,8 +28,8 @@
 .topic {
   min-width: 0;
   flex: 1 1 auto;
-  font-size: 13px;
-  font-weight: 500;
+  font-size: var(--size-body);
+  font-weight: 400;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

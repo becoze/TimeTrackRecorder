@@ -78,12 +78,15 @@ function onNow(e: MouseEvent) {
   border-radius: var(--radius-sm);
   background: var(--color-surface);
   color: var(--color-text-muted);
-  font: 600 11px/1.2 var(--font-sans);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.01em;
   cursor: pointer;
   white-space: nowrap;
   box-shadow: 0 1px 2px rgba(26, 29, 36, 0.06);
+  font-family: var(--font-sans);
+  font-size: var(--size-label);
+  font-weight: 700;
+  line-height: 1.2;
 }
 
 .now-mark-bar__btn:hover:not(:disabled) {

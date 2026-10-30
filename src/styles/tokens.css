@@ -39,6 +39,8 @@
   --lh-section: 24px;
   --lh-title: 32px;
   --lh-page: 40px;
+  --lh-prose: 24px; /* running prose: notes, dialog body, page intros */
+  --tracking-label: 0.06em;
 
   /* Grid (blueprint §3): slots on 16px lines, 8px gap cut from the trailing side */
   --grid: 16px;

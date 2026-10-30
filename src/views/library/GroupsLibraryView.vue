@@ -113,7 +113,7 @@ function confirmDelete() {
   background: transparent;
   color: var(--color-text-muted);
   cursor: pointer;
-  font-size: 14px;
+  font-size: var(--size-body);
   padding: 2px 4px;
   border-radius: 4px;
 }

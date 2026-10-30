@@ -74,7 +74,7 @@ onUnmounted(() => {
   gap: 0;
   color: var(--timeline-now-clock);
   font-size: clamp(3.5rem, 28cqi, 12rem);
-  font-weight: 600;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
   white-space: nowrap;
@@ -93,8 +93,8 @@ onUnmounted(() => {
 .now-clock__date {
   margin-top: 0.15em;
   color: var(--timeline-now-clock-date);
-  font-size: clamp(0.75rem, 4.5cqi, 1.25rem);
-  font-weight: 500;
+  font-size: var(--size-body);
+  font-weight: 400;
   letter-spacing: 0.04em;
 }
 </style>

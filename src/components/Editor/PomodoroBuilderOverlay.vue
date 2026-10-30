@@ -180,8 +180,8 @@ function submit() {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--size-body);
+  font-weight: 700;
 }
 .metric input {
   width: 100%;
@@ -192,16 +192,17 @@ function submit() {
   background: var(--color-bg);
   color: var(--color-text);
   font: inherit;
-  font-size: 20px;
+  font-size: var(--size-title);
   font-weight: 700;
   text-align: center;
+  line-height: var(--lh-title);
 }
 .switch-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--size-body);
+  font-weight: 700;
 }
 .switch {
   width: 36px;
@@ -236,8 +237,8 @@ function submit() {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--size-body);
+  font-weight: 700;
 }
 .field input {
   border: 1px solid var(--color-border);
@@ -246,7 +247,7 @@ function submit() {
   background: var(--color-bg);
   color: var(--color-text);
   font: inherit;
-  font-weight: 500;
+  font-weight: 400;
 }
 .swatches {
   grid-column: 2;
@@ -263,7 +264,7 @@ function submit() {
   border: 2px solid transparent;
   padding: 0;
   color: var(--white);
-  font-size: 11px;
+  font-size: var(--size-label);
   font-weight: 700;
   line-height: 1;
   cursor: pointer;
@@ -275,7 +276,6 @@ function submit() {
   margin: 0;
   padding-left: 8px;
   border-left: 2px solid var(--color-danger);
-  font-size: 12px;
   color: var(--color-text);
 }
 .actions {

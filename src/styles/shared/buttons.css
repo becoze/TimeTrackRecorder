@@ -8,9 +8,10 @@
   border-radius: 6px;
   padding: 6px 10px;
   font: inherit;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--size-body);
+  font-weight: 700;
   cursor: pointer;
+  line-height: var(--lh-body);
 }
 
 .btn.primary {

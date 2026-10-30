@@ -1419,9 +1419,9 @@ onUnmounted(() => {
   position: absolute;
   left: 8px;
   top: 6px;
-  font-size: 14px;
+  font-size: var(--size-body);
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .msp__name {
@@ -1448,7 +1448,7 @@ onUnmounted(() => {
   font: inherit;
   font-size: clamp(20px, 2.8vw, 28px);
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -1483,7 +1483,7 @@ onUnmounted(() => {
   background: transparent;
   font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--day-rail-num);
   line-height: 1;
   text-align: center;
@@ -1508,9 +1508,9 @@ onUnmounted(() => {
 }
 
 .msp__handoff-layer :deep(.msp__fly-month) {
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
+  font-size: var(--size-label);
+  font-weight: 700;
+  letter-spacing: var(--tracking-label);
   text-transform: uppercase;
   line-height: 1;
   color: var(--day-rail-num);

@@ -142,7 +142,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
 }
 
 .field-block {
-  font-size: 12px;
+  font-size: var(--size-body);
   margin-bottom: 10px;
 }
 .lbl {

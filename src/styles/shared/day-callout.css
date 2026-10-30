@@ -13,7 +13,7 @@
   padding: 4px calc(var(--callout-tip) + 8px) 4px 8px;
   background: var(--day-rail-marker);
   color: var(--color-on-accent);
-  font-size: 11px;
+  font-size: var(--size-label);
   font-weight: 700;
   letter-spacing: 0.02em;
   line-height: 1.2;

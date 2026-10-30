@@ -409,7 +409,7 @@ defineExpose({ railEl, cancelPickCoast });
 
 .day-rail__num {
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
+  font-weight: 700;
   /* Opacity omitted — handoff exit must not ease 0→1 (white flash). */
   transition: font-size 0.12s ease, color 0.12s ease;
 }
@@ -420,9 +420,9 @@ defineExpose({ railEl, cancelPickCoast });
   top: 100%;
   transform: translateX(-50%);
   margin-top: 2px;
-  font-size: 10px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
+  font-size: var(--size-label);
+  font-weight: 700;
+  letter-spacing: var(--tracking-label);
   text-transform: uppercase;
   line-height: 1;
   opacity: 0.75;
@@ -437,7 +437,7 @@ defineExpose({ railEl, cancelPickCoast });
 }
 
 .day-rail__slot.is-focus .day-rail__month {
-  font-size: 11px;
+  font-size: var(--size-label);
   opacity: 0.9;
   color: var(--day-rail-num);
 }

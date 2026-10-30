@@ -234,7 +234,7 @@ const kidsStyle = computed(() => ({
   align-items: center;
   justify-content: center;
   color: var(--color-text);
-  font-size: 16px;
+  font-size: var(--size-section);
 }
 .tag-btn {
   min-width: 0;
@@ -250,7 +250,7 @@ const kidsStyle = computed(() => ({
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--color-text-muted);
-  font-size: 12px;
+  font-size: var(--size-body);
 }
 .grip {
   display: grid;

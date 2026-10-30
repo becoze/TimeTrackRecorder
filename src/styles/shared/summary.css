@@ -2,7 +2,7 @@
 
 .muted {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--size-body);
   color: var(--color-text-muted);
 }
 
@@ -49,21 +49,21 @@
 }
 
 .topic {
-  font-weight: 600;
-  font-size: 13px;
+  font-weight: 700;
+  font-size: var(--size-body);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .time-range {
-  font-size: 12px;
+  font-size: var(--size-body);
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
 }
 
 .dur {
-  font-size: 13px;
+  font-size: var(--size-body);
   font-variant-numeric: tabular-nums;
   color: var(--color-text-muted);
   white-space: nowrap;

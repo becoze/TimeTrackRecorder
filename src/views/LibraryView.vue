@@ -34,15 +34,15 @@ import { RouterLink, RouterView } from "vue-router";
 
 .library h1 {
   margin: 0 0 var(--space-2);
-  font-size: 1.25rem;
-  font-weight: 600;
+  font-size: var(--size-page);
+  font-weight: 700;
+  line-height: var(--lh-page);
 }
 
 .lede {
   margin: 0 0 var(--space-4);
-  font-size: 13px;
   color: var(--color-text-muted);
-  line-height: 1.45;
+  line-height: var(--lh-prose);
 }
 
 .subnav {
@@ -50,7 +50,7 @@ import { RouterLink, RouterView } from "vue-router";
 }
 
 .subnav a {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--size-body);
+  font-weight: 700;
 }
 </style>

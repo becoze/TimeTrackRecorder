@@ -43,8 +43,8 @@ const emit = defineEmits<{ "update:modelValue": [value: T] }>();
   background: transparent;
   padding: 6px 12px;
   font: inherit;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--size-body);
+  font-weight: 700;
   cursor: pointer;
   color: var(--color-text-muted);
 }

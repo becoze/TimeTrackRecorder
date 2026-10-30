@@ -112,8 +112,9 @@ function onActivate(id: number) {
 
 .summary h1 {
   margin: 0;
-  font-size: 1.25rem;
-  font-weight: 600;
+  font-size: var(--size-page);
+  font-weight: 700;
+  line-height: var(--lh-page);
 }
 
 .dur-grid {
@@ -125,23 +126,24 @@ function onActivate(id: number) {
 
 .dur-grid dt {
   margin: 0 0 4px;
-  font-size: 12px;
+  font-size: var(--size-body);
   color: var(--color-text-muted);
 }
 
 .dur-grid dd {
   margin: 0;
-  font-size: 1.5rem;
-  font-weight: 600;
+  font-size: var(--size-title);
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
+  line-height: var(--lh-title);
 }
 
 .hint {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--size-body);
   color: var(--color-text-muted);
-  line-height: 1.45;
+  line-height: var(--lh-body);
 }
 
 .activity-blocks {
@@ -152,7 +154,7 @@ function onActivate(id: number) {
 
 .day-head {
   margin: 0 0 var(--space-2);
-  font-size: 12px;
+  font-size: var(--size-body);
   font-weight: 700;
   letter-spacing: 0.04em;
   color: var(--color-text);

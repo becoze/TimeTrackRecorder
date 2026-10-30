@@ -958,46 +958,22 @@ onUnmounted(() => {
 }
 
 .label {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
   display: inline-flex;
   align-items: center;
   gap: 6px;
 }
 
-.label-sub {
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
-}
-
 .overnight-tag {
-  font-size: 10px;
-  font-weight: 600;
+  font-size: var(--size-label);
+  font-weight: 700;
   letter-spacing: 0.02em;
   text-transform: none;
   color: var(--color-accent);
   background: var(--color-bg);
   padding: 1px 5px;
   border-radius: 2px;
+  line-height: var(--lh-label);
 }
-.input:focus {
-  background: var(--color-surface);
-}
-
-.textarea {
-  resize: vertical;
-  min-height: 8rem;
-  line-height: 1.45;
-  font-family: var(--font-mono);
-  font-size: 12px;
-}
-
 .swatch:hover {
   filter: brightness(0.95);
 }
@@ -1039,15 +1015,15 @@ onUnmounted(() => {
 
 .confirm-card h3 {
   margin: 0 0 var(--space-2);
-  font-size: 15px;
+  font-size: var(--size-title);
   font-weight: 700;
+  line-height: var(--lh-title);
 }
 
 .confirm-card p {
   margin: 0 0 var(--space-4);
-  font-size: 13px;
   color: var(--color-text-muted);
-  line-height: 1.45;
+  line-height: var(--lh-prose);
 }
 
 .confirm-actions {
@@ -1065,7 +1041,7 @@ onUnmounted(() => {
 
 .plan-name {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--size-body);
 }
 
 .plan-members {

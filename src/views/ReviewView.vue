@@ -250,7 +250,7 @@ onMounted(() => {
 
 .insert-btn {
   font: inherit;
-  font-size: 13px;
+  font-size: var(--size-body);
   padding: 4px 10px;
   border-radius: 6px;
   border: 1px solid var(--color-border);
@@ -266,23 +266,25 @@ onMounted(() => {
 
 .review h1 {
   margin: 0 0 var(--space-1);
-  font-size: 1.25rem;
-  font-weight: 600;
+  font-size: var(--size-page);
+  font-weight: 700;
+  line-height: var(--lh-page);
 }
 
 .subtitle {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--size-body);
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
 }
 
 .total-value {
   margin: 0 0 var(--space-1);
-  font-size: 1.75rem;
-  font-weight: 600;
+  font-size: var(--size-page);
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
+  line-height: var(--lh-page);
 }
 
 .breakdown,
@@ -299,7 +301,7 @@ onMounted(() => {
   gap: var(--space-3);
   padding: var(--space-2) 0;
   border-top: 1px solid var(--color-border);
-  font-size: 13px;
+  font-size: var(--size-body);
 }
 
 .breakdown-row:first-child {
@@ -308,7 +310,7 @@ onMounted(() => {
 }
 
 .breakdown-name {
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .breakdown-meta {

@@ -44,7 +44,7 @@ const emit = defineEmits<{
 .empty {
   margin: 0;
   padding: 8px 6px;
-  font-size: 13px;
+  font-size: var(--size-body);
   color: var(--color-text-muted);
 }
 .row {

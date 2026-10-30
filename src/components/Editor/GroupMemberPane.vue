@@ -329,16 +329,9 @@ async function confirmDeleteAction() {
   gap: 8px;
 }
 
-.label {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
-}
 .stamp {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--size-body);
   font-variant-numeric: tabular-nums;
   color: var(--color-text);
 }
@@ -362,7 +355,9 @@ async function confirmDeleteAction() {
 }
 .dialog h3 {
   margin: 0 0 var(--space-3);
-  font-size: 15px;
+  font-size: var(--size-title);
+  line-height: var(--lh-title);
+  font-weight: 700;
 }
 .dialog-actions {
   display: flex;

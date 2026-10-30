@@ -996,8 +996,8 @@ function confirmDelete() {
 }
 .jump-ask-title {
   margin: 0 0 8px;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--size-body);
+  font-weight: 700;
   color: var(--color-text);
 }
 .jump-ask-skip {
@@ -1005,7 +1005,7 @@ function confirmDelete() {
   align-items: center;
   gap: 6px;
   margin: 0 0 10px;
-  font-size: 12px;
+  font-size: var(--size-body);
   color: var(--color-text-muted);
 }
 .jump-ask-actions {
@@ -1020,7 +1020,7 @@ function confirmDelete() {
   background: var(--color-surface);
   color: var(--color-text);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--size-body);
   padding: 3px 10px;
   cursor: pointer;
 }

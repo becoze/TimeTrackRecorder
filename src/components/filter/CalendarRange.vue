@@ -184,8 +184,8 @@ function prevMonth() {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--size-body);
+  font-weight: 700;
   margin-bottom: 6px;
 }
 .nav {
@@ -199,7 +199,7 @@ function prevMonth() {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
   text-align: center;
-  font-size: 10px;
+  font-size: var(--size-label);
   color: var(--color-text-muted);
   margin-bottom: 4px;
 }
@@ -219,7 +219,7 @@ function prevMonth() {
   height: 28px;
   padding: 0;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--size-body);
   color: var(--color-text);
   cursor: pointer;
 }

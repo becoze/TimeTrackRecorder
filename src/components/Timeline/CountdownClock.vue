@@ -51,8 +51,8 @@ defineProps<{
   margin: 0;
   max-width: 100%;
   padding: 0 12px;
-  font-size: clamp(0.85rem, 3.2cqi, 1.15rem);
-  font-weight: 600;
+  font-size: var(--size-body);
+  font-weight: 700;
   letter-spacing: 0.02em;
   white-space: nowrap;
   overflow: hidden;
@@ -65,7 +65,7 @@ defineProps<{
   justify-content: center;
   max-width: 100%;
   font-size: clamp(6rem, 12cqi, 5.5rem);
-  font-weight: 600;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
   white-space: nowrap;

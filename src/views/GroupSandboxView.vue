@@ -404,8 +404,8 @@ onUnmounted(() => {
   border-radius: 6px;
   padding: 6px 10px;
   font: inherit;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--size-body);
+  font-weight: 700;
 }
 .segment {
   flex: 0 0 auto;
@@ -426,7 +426,6 @@ onUnmounted(() => {
   margin: 0;
   padding-left: 8px;
   border-left: 2px solid var(--color-danger);
-  font-size: 12px;
   color: var(--color-text);
 }
 .sandbox-split {

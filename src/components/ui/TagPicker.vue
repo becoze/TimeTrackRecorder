@@ -174,8 +174,8 @@ defineExpose({ isOpen, escape, close });
   border: 1px dashed var(--color-border);
   background: var(--color-bg);
   color: var(--color-text-muted);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--size-body);
+  font-weight: 700;
 }
 
 .cat-add:disabled {
@@ -207,10 +207,11 @@ defineExpose({ isOpen, escape, close });
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 6px;
-  font-size: 11px;
+  font-size: var(--size-label);
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: var(--tracking-label);
   text-transform: uppercase;
+  line-height: var(--lh-label);
 }
 
 .tag-edit {
@@ -220,8 +221,8 @@ defineExpose({ isOpen, escape, close });
   border-radius: 6px;
   padding: 2px 7px;
   font: inherit;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--size-label);
+  font-weight: 700;
   letter-spacing: 0;
   text-transform: none;
   cursor: pointer;
@@ -229,7 +230,7 @@ defineExpose({ isOpen, escape, close });
 
 .tag-empty {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--size-body);
   color: var(--color-text-muted);
 }
 

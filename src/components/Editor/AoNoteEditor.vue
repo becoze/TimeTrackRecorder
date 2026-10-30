@@ -172,6 +172,8 @@ const isWysiwyg = computed(() => tab.value === "wysiwyg");
   </div>
 </template>
 
+<style scoped src="../../styles/shared/editor.css"></style>
+
 <style scoped>
 .ao-note-editor {
   display: flex;
@@ -194,12 +196,13 @@ const isWysiwyg = computed(() => tab.value === "wysiwyg");
   background: var(--color-bg);
   color: var(--color-text-muted);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--size-label);
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: var(--tracking-label);
   text-transform: uppercase;
   padding: 5px 10px;
   cursor: pointer;
+  line-height: var(--lh-label);
 }
 
 .note-tab + .note-tab {
@@ -228,8 +231,8 @@ const isWysiwyg = computed(() => tab.value === "wysiwyg");
   outline: none;
   padding: var(--space-2) var(--space-3);
   min-height: 7.5rem;
-  font-size: 13px;
-  line-height: 1.45;
+  font-size: var(--size-body);
+  line-height: var(--lh-prose);
   color: var(--color-text);
 }
 
@@ -246,17 +249,19 @@ const isWysiwyg = computed(() => tab.value === "wysiwyg");
 .note-panel--wysiwyg :deep(.ao-note-prose h3) {
   margin: 0.6em 0 0.35em;
   font-weight: 700;
-  line-height: 1.25;
 }
 
 .note-panel--wysiwyg :deep(.ao-note-prose h1) {
-  font-size: 1.25rem;
+  font-size: var(--size-section);
+  line-height: var(--lh-section);
 }
 .note-panel--wysiwyg :deep(.ao-note-prose h2) {
-  font-size: 1.1rem;
+  font-size: var(--size-body);
+  line-height: var(--lh-body);
 }
 .note-panel--wysiwyg :deep(.ao-note-prose h3) {
-  font-size: 1rem;
+  font-size: var(--size-body);
+  line-height: var(--lh-body);
 }
 
 .note-panel--wysiwyg :deep(.ao-note-prose p),
@@ -296,7 +301,7 @@ const isWysiwyg = computed(() => tab.value === "wysiwyg");
 
 .note-panel--wysiwyg :deep(.ao-note-prose code) {
   font-family: var(--font-mono);
-  font-size: 0.92em;
+  font-size: var(--size-body);
   background: color-mix(in srgb, var(--color-border) 55%, transparent);
   padding: 0.05em 0.3em;
   border-radius: 2px;
@@ -304,7 +309,7 @@ const isWysiwyg = computed(() => tab.value === "wysiwyg");
 
 .note-panel--wysiwyg :deep(.ao-note-prose pre) {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--size-body);
   background: color-mix(in srgb, var(--color-border) 45%, transparent);
   padding: 0.5rem 0.65rem;
   border-radius: var(--radius-sm);
@@ -331,25 +336,8 @@ const isWysiwyg = computed(() => tab.value === "wysiwyg");
   box-sizing: border-box;
   min-height: 8rem;
   resize: vertical;
-  line-height: 1.45;
+  line-height: var(--lh-prose);
   font-family: var(--font-mono);
-  font-size: 12px;
-}
-
-.input {
-  border: 1px solid var(--color-border);
-  background: var(--color-bg);
-  color: var(--color-text);
-  border-radius: var(--radius-sm);
-  padding: var(--space-2) var(--space-3);
-  font: inherit;
-}
-
-.input:focus {
-  background: var(--color-surface);
-}
-
-.textarea {
-  resize: vertical;
+  font-size: var(--size-body);
 }
 </style>

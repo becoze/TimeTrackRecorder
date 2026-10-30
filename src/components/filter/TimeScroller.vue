@@ -292,22 +292,22 @@ onUnmounted(() => {
 }
 .num.on {
   color: var(--color-text);
-  font-weight: 600;
-  font-size: 16px;
+  font-weight: 700;
+  font-size: var(--size-section);
 }
 .num.near {
   color: var(--color-text-muted);
-  font-size: 13px;
+  font-size: var(--size-body);
 }
 .num.far {
   color: color-mix(in srgb, var(--color-text-muted) 45%, transparent);
-  font-size: 12px;
+  font-size: var(--size-label);
 }
 .colon {
   width: 0.75rem;
   text-align: center;
-  font-weight: 600;
-  font-size: 16px;
+  font-weight: 700;
+  font-size: var(--size-section);
   color: var(--color-text);
 }
 </style>

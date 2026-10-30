@@ -444,7 +444,7 @@ function resetAll() {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   box-shadow: 0 8px 24px color-mix(in srgb, var(--color-text) 12%, transparent);
-  font-size: 12px;
+  font-size: var(--size-body);
   color: var(--color-text);
 }
 .reset-all {
@@ -454,7 +454,7 @@ function resetAll() {
   border: none;
   background: transparent;
   cursor: pointer;
-  font-size: 16px;
+  font-size: var(--size-section);
   line-height: 1;
   padding: 2px 4px;
   color: var(--color-text);
@@ -490,13 +490,13 @@ function resetAll() {
 }
 .lab {
   font-weight: 700;
-  font-size: 13px;
+  font-size: var(--size-body);
 }
 .reset {
   border: none;
   background: transparent;
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--size-body);
   padding: 0 2px;
   line-height: 1;
   color: var(--color-text);
@@ -513,7 +513,7 @@ function resetAll() {
   min-width: 0;
 }
 .cap {
-  font-size: 11px;
+  font-size: var(--size-label);
   color: var(--color-text-muted);
 }
 .cap.end {
@@ -591,7 +591,7 @@ function resetAll() {
   background: transparent;
   cursor: pointer;
   padding: 0 2px;
-  font-size: 12px;
+  font-size: var(--size-body);
   line-height: 1;
   color: var(--color-text);
 }

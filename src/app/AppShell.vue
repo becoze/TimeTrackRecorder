@@ -229,12 +229,12 @@ function onZoomReset() {
 }
 
 .brand {
-  font-weight: 600;
+  font-weight: 700;
   margin-right: var(--space-2);
 }
 
 .nav a.active {
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .btn {
@@ -256,21 +256,21 @@ function onZoomReset() {
   min-width: 7.5rem;
   text-align: center;
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-text);
   padding: var(--space-1) var(--space-2);
 }
 
 .date-label.muted {
   color: var(--color-text-muted);
-  font-weight: 500;
+  font-weight: 400;
 }
 
 .zoom-pct {
   min-width: 3.25rem;
   font-variant-numeric: tabular-nums;
   color: var(--color-text-muted);
-  font-size: 0.9rem;
+  font-size: var(--size-body);
 }
 
 .zoom-pct-spacer {
@@ -335,7 +335,7 @@ function onZoomReset() {
   padding: 0 var(--space-4);
   border-top: 1px solid var(--color-border);
   background: var(--color-surface);
-  font-size: 0.8rem;
+  font-size: var(--size-body);
   color: var(--color-text-muted);
 }
 

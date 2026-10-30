@@ -304,8 +304,9 @@ function confirmReplaceImport() {
 
 .settings h1 {
   margin: 0 0 var(--space-4);
-  font-size: 1.25rem;
-  font-weight: 600;
+  font-size: var(--size-page);
+  font-weight: 700;
+  line-height: var(--lh-page);
 }
 
 /* Settings sets a smaller gap under the title: its description follows. */
@@ -315,17 +316,17 @@ function confirmReplaceImport() {
 
 .card-desc {
   margin: 0 0 var(--space-3);
-  font-size: 13px;
+  font-size: var(--size-body);
   color: var(--color-text-muted);
-  line-height: 1.45;
+  line-height: var(--lh-prose);
 }
 
 .check-row {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--size-body);
+  font-weight: 700;
   color: var(--color-text);
   cursor: pointer;
   user-select: none;
@@ -340,9 +341,9 @@ function confirmReplaceImport() {
 
 .check-hint {
   margin: var(--space-2) 0 0;
-  font-size: 12px;
+  font-size: var(--size-body);
   color: var(--color-text-muted);
-  line-height: 1.4;
+  line-height: var(--lh-body);
 }
 
 .actions {
@@ -358,10 +359,11 @@ function confirmReplaceImport() {
   color: var(--color-text);
   padding: var(--space-2) var(--space-3);
   font: inherit;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--size-body);
+  font-weight: 700;
   border-radius: var(--radius-sm);
   cursor: pointer;
+  line-height: var(--lh-body);
 }
 
 .btn:hover:not(:disabled) {
@@ -396,9 +398,9 @@ function confirmReplaceImport() {
 .hints {
   margin: var(--space-3) 0 0;
   padding-left: 1.1em;
-  font-size: 12px;
+  font-size: var(--size-body);
   color: var(--color-text-muted);
-  line-height: 1.5;
+  line-height: var(--lh-body);
 }
 
 .hints strong {
@@ -407,8 +409,8 @@ function confirmReplaceImport() {
 
 .status {
   margin: var(--space-3) 0 0;
-  font-size: 12px;
-  line-height: 1.4;
+  font-size: var(--size-body);
+  line-height: var(--lh-body);
   word-break: break-all;
 }
 
@@ -425,7 +427,7 @@ function confirmReplaceImport() {
 .mono {
   margin: 0;
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--size-body);
   word-break: break-all;
   color: var(--color-text);
 }
@@ -451,15 +453,15 @@ function confirmReplaceImport() {
 
 .dialog h3 {
   margin: 0 0 var(--space-2);
-  font-size: 1rem;
-  font-weight: 600;
+  font-size: var(--size-title);
+  font-weight: 700;
+  line-height: var(--lh-title);
 }
 
 .dialog p {
   margin: 0 0 var(--space-4);
-  font-size: 13px;
   color: var(--color-text-muted);
-  line-height: 1.45;
+  line-height: var(--lh-prose);
 }
 
 .dialog-actions {

@@ -51,7 +51,7 @@ const emit = defineEmits<{
 }
 .span {
   flex: none;
-  font-size: 12px;
+  font-size: var(--size-body);
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
 }
