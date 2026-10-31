@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import TemplatePanel from "../../components/Library/TemplatePanel.vue";
+import DialogShell from "../../components/ui/DialogShell.vue";
 import { useCategories } from "../../composables/useCategories";
 import { useTemplates } from "../../composables/useTemplates";
 import type { Template } from "../../lib/models/types";
@@ -196,20 +197,17 @@ function confirmDelete() {
       </footer>
     </div>
 
-    <div v-if="pendingDelete != null" class="overlay" role="dialog">
-      <div class="dialog">
-        <h3>Delete this template?</h3>
-        <p>Removes it from the Library and Apply list. Timeline AOs stay.</p>
-        <div class="dialog-actions">
-          <button type="button" class="btn" @click="pendingDelete = null">
-            Cancel
-          </button>
-          <button type="button" class="btn danger" @click="confirmDelete">
-            Delete
-          </button>
-        </div>
-      </div>
-    </div>
+    <DialogShell v-if="pendingDelete != null" title="Delete this template?" @cancel="pendingDelete = null">
+      <p>Removes it from the Library and Apply list. Timeline AOs stay.</p>
+      <template #actions>
+        <button type="button" class="btn" @click="pendingDelete = null">
+          Cancel
+        </button>
+        <button type="button" class="btn danger" @click="confirmDelete">
+          Delete
+        </button>
+      </template>
+    </DialogShell>
   </section>
 </template>
 

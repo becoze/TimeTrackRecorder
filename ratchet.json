@@ -18,10 +18,10 @@
     }
   },
   "duplication": {
-    "pct": 0.3,
-    "lines": 108,
-    "clones": 12
+    "pct": 0.24,
+    "lines": 86,
+    "clones": 10
   },
-  "rawColours": 9,
+  "rawColours": 7,
   "rawType": 12
 }

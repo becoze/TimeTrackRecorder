@@ -12,6 +12,7 @@ import { useRouter } from "vue-router";
 import CategoryBranch from "../../components/Library/CategoryBranch.vue";
 import CategoryPanel from "../../components/Library/CategoryPanel.vue";
 import CategoryTag from "../../components/Library/CategoryTag.vue";
+import DialogShell from "../../components/ui/DialogShell.vue";
 import { useCategories } from "../../composables/useCategories";
 import { useActivities } from "../../composables/useActivities";
 import {
@@ -918,20 +919,17 @@ function confirmDelete() {
       </div>
     </Teleport>
 
-    <div v-if="pendingDelete != null" class="overlay" role="dialog">
-      <div class="dialog">
-        <h3>Delete this tag?</h3>
-        <p>Deletes descendants. Those activities lose this tag.</p>
-        <div class="dialog-actions">
-          <button type="button" class="btn" @click="pendingDelete = null">
-            Cancel
-          </button>
-          <button type="button" class="btn danger" @click="confirmDelete">
-            Delete
-          </button>
-        </div>
-      </div>
-    </div>
+    <DialogShell v-if="pendingDelete != null" title="Delete this tag?" @cancel="pendingDelete = null">
+      <p>Deletes descendants. Those activities lose this tag.</p>
+      <template #actions>
+        <button type="button" class="btn" @click="pendingDelete = null">
+          Cancel
+        </button>
+        <button type="button" class="btn danger" @click="confirmDelete">
+          Delete
+        </button>
+      </template>
+    </DialogShell>
   </section>
 </template>
 

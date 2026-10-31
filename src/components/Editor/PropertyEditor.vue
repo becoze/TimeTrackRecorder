@@ -19,6 +19,7 @@ import { DOING_END, canStartDoing, isDoingEnd } from "../../lib/timeline/doing";
 import type { ActivityObject } from "../../lib/models/types";
 import AoNoteEditor from "./AoNoteEditor.vue";
 import TagPicker from "../ui/TagPicker.vue";
+import DialogShell from "../ui/DialogShell.vue";
 import { useCategories } from "../../composables/useCategories";
 import { useTemplates } from "../../composables/useTemplates";
 import { usePlans } from "../../composables/usePlans";
@@ -498,21 +499,11 @@ async function confirmDeleteAction(mode: "one" | "all" | "plain" = "plain") {
   }
 }
 
-/** Esc closes the innermost thing first: tag pop, swap confirm, delete confirm, then the editor. */
+/** Esc closes the innermost thing first: tag pop, then the editor (a confirm's Esc is DialogShell's). */
 function onEscape(e: KeyboardEvent) {
   if (tagPicker.value?.isOpen) {
     e.preventDefault();
     tagPicker.value.escape();
-    return;
-  }
-  if (confirmSwap.value) {
-    e.preventDefault();
-    cancelSwap();
-    return;
-  }
-  if (confirmDelete.value) {
-    e.preventDefault();
-    confirmDelete.value = false;
     return;
   }
   if (!isOpen.value) return;
@@ -800,104 +791,71 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <div
-      v-if="confirmSwap"
-      class="confirm-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="swap-title"
-    >
-      <div class="confirm-card">
-        <div class="confirm-card-head">
-          <h3 id="swap-title">End is before start</h3>
-          <button
-            type="button"
-            class="icon-btn"
-            title="Cancel"
-            aria-label="Cancel swap"
-            @click="cancelSwap"
-          >
-            ✕
-          </button>
-        </div>
-        <p>
-          Swap start and end so the activity is chronological?
-        </p>
-        <div class="confirm-actions">
-          <button type="button" class="btn-secondary" @click="cancelSwap">
-            Cancel
-          </button>
-          <button type="button" class="btn-primary" @click="confirmSwapAction">
-            OK — swap
-          </button>
-        </div>
-      </div>
-    </div>
+    <DialogShell v-if="confirmSwap" title="End is before start" @cancel="cancelSwap">
+      <p>
+        Swap start and end so the activity is chronological?
+      </p>
+      <template #actions>
+        <button type="button" class="btn-secondary" @click="cancelSwap">
+          Cancel
+        </button>
+        <button type="button" class="btn-primary" @click="confirmSwapAction">
+          OK — swap
+        </button>
+      </template>
+    </DialogShell>
 
-    <div
+    <DialogShell
       v-if="confirmDelete"
-      class="confirm-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="delete-title"
+      :title="plan ? 'This activity is in a plan' : 'Delete this activity?'"
+      @cancel="cancelDelete"
     >
-      <div class="confirm-card">
-        <h3 id="delete-title">{{ plan ? "This activity is in a plan" : "Delete this activity?" }}</h3>
-        <p v-if="plan">
-          Ungroup and delete only this one, or delete the whole plan.
-        </p>
-        <p v-else>This removes it from the timeline. You can cancel if this was a mistake.</p>
-        <div class="confirm-actions">
-          <button type="button" class="btn-secondary" @click="cancelDelete">
-            Cancel
-          </button>
-          <button
-            v-if="plan"
-            type="button"
-            class="btn-danger"
-            @click="confirmDeleteAction('one')"
-          >
-            Ungroup and delete this one
-          </button>
-          <button
-            v-if="plan"
-            type="button"
-            class="btn-danger"
-            @click="confirmDeleteAction('all')"
-          >
-            Delete the whole plan
-          </button>
-          <button
-            v-if="!plan"
-            type="button"
-            class="btn-danger"
-            @click="confirmDeleteAction('plain')"
-          >
-            Delete
-          </button>
-        </div>
-      </div>
-    </div>
+      <p v-if="plan">
+        Ungroup and delete only this one, or delete the whole plan.
+      </p>
+      <p v-else>This removes it from the timeline. You can cancel if this was a mistake.</p>
+      <template #actions>
+        <button type="button" class="btn-secondary" @click="cancelDelete">
+          Cancel
+        </button>
+        <button
+          v-if="plan"
+          type="button"
+          class="btn-danger"
+          @click="confirmDeleteAction('one')"
+        >
+          Ungroup and delete this one
+        </button>
+        <button
+          v-if="plan"
+          type="button"
+          class="btn-danger"
+          @click="confirmDeleteAction('all')"
+        >
+          Delete the whole plan
+        </button>
+        <button
+          v-if="!plan"
+          type="button"
+          class="btn-danger"
+          @click="confirmDeleteAction('plain')"
+        >
+          Delete
+        </button>
+      </template>
+    </DialogShell>
 
-    <div
-      v-if="confirmUngroup"
-      class="confirm-overlay"
-      role="dialog"
-      aria-modal="true"
-    >
-      <div class="confirm-card">
-        <h3>Ungroup this plan?</h3>
-        <p>Group rules end. Every activity stays where it is.</p>
-        <div class="confirm-actions">
-          <button type="button" class="btn-secondary" @click="confirmUngroup = false">
-            Cancel
-          </button>
-          <button type="button" class="btn-primary" @click="confirmUngroupAction">
-            Ungroup
-          </button>
-        </div>
-      </div>
-    </div>
+    <DialogShell v-if="confirmUngroup" title="Ungroup this plan?" @cancel="confirmUngroup = false">
+      <p>Group rules end. Every activity stays where it is.</p>
+      <template #actions>
+        <button type="button" class="btn-secondary" @click="confirmUngroup = false">
+          Cancel
+        </button>
+        <button type="button" class="btn-primary" @click="confirmUngroupAction">
+          Ungroup
+        </button>
+      </template>
+    </DialogShell>
   </aside>
 </template>
 
@@ -980,56 +938,6 @@ onUnmounted(() => {
 
 .btn-secondary:hover {
   background: var(--color-bg);
-}
-
-.confirm-overlay {
-  position: absolute;
-  inset: 0;
-  background: var(--backdrop);
-  display: grid;
-  place-items: center;
-  padding: var(--space-4);
-  z-index: 2;
-}
-
-.confirm-card {
-  width: 100%;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: var(--space-4);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
-}
-
-.confirm-card-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-2);
-  margin-bottom: var(--space-2);
-}
-
-.confirm-card-head h3 {
-  margin: 0;
-}
-
-.confirm-card h3 {
-  margin: 0 0 var(--space-2);
-  font-size: var(--size-title);
-  font-weight: 700;
-  line-height: var(--lh-title);
-}
-
-.confirm-card p {
-  margin: 0 0 var(--space-4);
-  color: var(--color-text-muted);
-  line-height: var(--lh-prose);
-}
-
-.confirm-actions {
-  display: flex;
-  gap: var(--space-2);
-  justify-content: flex-end;
 }
 
 .plan-block {

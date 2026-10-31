@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import DialogShell from "../ui/DialogShell.vue";
 import TagPicker from "../ui/TagPicker.vue";
 import AoNoteEditor from "./AoNoteEditor.vue";
 import { useCategories } from "../../composables/useCategories";
@@ -164,11 +165,6 @@ function onKeydown(e: KeyboardEvent) {
       tagPicker.value.escape();
       return;
     }
-    if (confirmDelete.value) {
-      e.preventDefault();
-      confirmDelete.value = false;
-      return;
-    }
     e.preventDefault();
     emit("close");
   }
@@ -297,19 +293,16 @@ async function confirmDeleteAction() {
       </div>
     </div>
 
-    <div v-if="confirmDelete" class="overlay" role="dialog">
-      <div class="dialog">
-        <h3>Delete this member?</h3>
-        <div class="dialog-actions">
-          <button type="button" class="btn-secondary" @click="confirmDelete = false">
-            Cancel
-          </button>
-          <button type="button" class="btn-danger" @click="confirmDeleteAction">
-            Delete
-          </button>
-        </div>
-      </div>
-    </div>
+    <DialogShell v-if="confirmDelete" title="Delete this member?" @cancel="confirmDelete = false">
+      <template #actions>
+        <button type="button" class="btn-secondary" @click="confirmDelete = false">
+          Cancel
+        </button>
+        <button type="button" class="btn-danger" @click="confirmDeleteAction">
+          Delete
+        </button>
+      </template>
+    </DialogShell>
   </aside>
 </template>
 
@@ -336,32 +329,4 @@ async function confirmDeleteAction() {
   color: var(--color-text);
 }
 
-.overlay {
-  position: absolute;
-  inset: 0;
-  background: color-mix(in srgb, var(--color-text) 28%, transparent);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-4);
-  z-index: 20;
-}
-.dialog {
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: var(--space-4);
-  max-width: 20rem;
-}
-.dialog h3 {
-  margin: 0 0 var(--space-3);
-  font-size: var(--size-title);
-  line-height: var(--lh-title);
-  font-weight: 700;
-}
-.dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-2);
-}
 </style>

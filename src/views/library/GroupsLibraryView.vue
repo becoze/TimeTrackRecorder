@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
+import DialogShell from "../../components/ui/DialogShell.vue";
 import { useGroupTemplates } from "../../composables/useGroupTemplates";
 
 const router = useRouter();
@@ -81,20 +82,17 @@ function confirmDelete() {
       </footer>
     </div>
 
-    <div v-if="pendingDelete != null" class="overlay" role="dialog">
-      <div class="dialog">
-        <h3>Delete this group?</h3>
-        <p>Removes it from the Library. Timeline AOs stay.</p>
-        <div class="dialog-actions">
-          <button type="button" class="btn" @click="pendingDelete = null">
-            Cancel
-          </button>
-          <button type="button" class="btn danger" @click="confirmDelete">
-            Delete
-          </button>
-        </div>
-      </div>
-    </div>
+    <DialogShell v-if="pendingDelete != null" title="Delete this group?" @cancel="pendingDelete = null">
+      <p>Removes it from the Library. Timeline AOs stay.</p>
+      <template #actions>
+        <button type="button" class="btn" @click="pendingDelete = null">
+          Cancel
+        </button>
+        <button type="button" class="btn danger" @click="confirmDelete">
+          Delete
+        </button>
+      </template>
+    </DialogShell>
   </section>
 </template>
 

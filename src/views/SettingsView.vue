@@ -2,6 +2,7 @@
 import { ref } from "vue";
 import { useDatabase } from "../composables/useDatabase";
 import SegmentControl from "../components/ui/SegmentControl.vue";
+import DialogShell from "../components/ui/DialogShell.vue";
 import {
   CREATE_METHOD_OPTIONS,
   useCreateMethod,
@@ -264,33 +265,24 @@ function confirmReplaceImport() {
       <p class="mono">{{ dbPath ?? "not connected" }}</p>
     </section>
 
-    <div
-      v-if="confirmReplace"
-      class="overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="replace-title"
-    >
-      <div class="dialog">
-        <h3 id="replace-title">Replace all local data?</h3>
-        <p>
-          This deletes activities, categories, and templates on this device,
-          then imports the file. Create-method and other settings stay.
-        </p>
-        <div class="dialog-actions">
-          <button type="button" class="btn" @click="cancelReplace">
-            Cancel
-          </button>
-          <button
-            type="button"
-            class="btn danger"
-            @click="confirmReplaceImport"
-          >
-            Replace &amp; import…
-          </button>
-        </div>
-      </div>
-    </div>
+    <DialogShell v-if="confirmReplace" title="Replace all local data?" @cancel="cancelReplace">
+      <p>
+        This deletes activities, categories, and templates on this device,
+        then imports the file. Create-method and other settings stay.
+      </p>
+      <template #actions>
+        <button type="button" class="btn" @click="cancelReplace">
+          Cancel
+        </button>
+        <button
+          type="button"
+          class="btn danger"
+          @click="confirmReplaceImport"
+        >
+          Replace &amp; import…
+        </button>
+      </template>
+    </DialogShell>
   </section>
 </template>
 
@@ -432,41 +424,4 @@ function confirmReplaceImport() {
   color: var(--color-text);
 }
 
-.overlay {
-  position: fixed;
-  inset: 0;
-  background: var(--backdrop);
-  display: grid;
-  place-items: center;
-  z-index: 50;
-  padding: var(--space-4);
-}
-
-.dialog {
-  width: min(24rem, 100%);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: var(--space-4);
-  box-shadow: 0 8px 24px rgba(26, 29, 36, 0.12);
-}
-
-.dialog h3 {
-  margin: 0 0 var(--space-2);
-  font-size: var(--size-title);
-  font-weight: 700;
-  line-height: var(--lh-title);
-}
-
-.dialog p {
-  margin: 0 0 var(--space-4);
-  color: var(--color-text-muted);
-  line-height: var(--lh-prose);
-}
-
-.dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-2);
-}
 </style>
