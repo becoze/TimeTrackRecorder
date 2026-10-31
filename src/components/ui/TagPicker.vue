@@ -171,7 +171,6 @@ defineExpose({ isOpen, escape, close });
   align-items: center;
   padding: 0.2rem 0.5rem;
   border-radius: 999px;
-  border: 1px dashed var(--color-border);
   background: var(--color-bg);
   color: var(--color-text-muted);
   font-size: var(--size-body);
@@ -195,8 +194,6 @@ defineExpose({ isOpen, escape, close });
   max-height: 18rem;
   overflow: auto;
   padding: 8px 8px 10px;
-  border-radius: 8px;
-  box-shadow: 0 1px 4px color-mix(in srgb, var(--color-text) 18%, transparent);
 }
 
 .tag-pop-head {
@@ -213,10 +210,9 @@ defineExpose({ isOpen, escape, close });
 }
 
 .tag-edit {
-  border: 1px solid var(--color-border);
   background: var(--color-bg);
   color: var(--color-text);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   padding: 2px 7px;
   font: inherit;
   font-size: var(--size-label);

@@ -440,8 +440,6 @@ function resetAll() {
   width: min(24rem, 100%);
   padding: var(--space-3);
   padding-top: 1.7rem;
-  border-radius: var(--radius-md);
-  box-shadow: 0 8px 24px color-mix(in srgb, var(--color-text) 12%, transparent);
   font-size: var(--size-body);
   color: var(--color-text);
 }
@@ -475,8 +473,6 @@ function resetAll() {
 }
 .clock-pop {
   padding: 10px 12px 12px;
-  border-radius: var(--radius-md);
-  box-shadow: 0 6px 18px color-mix(in srgb, var(--color-text) 12%, transparent);
 }
 .subj {
   display: flex;
@@ -518,11 +514,10 @@ function resetAll() {
 .inp {
   width: 100%;
   box-sizing: border-box;
-  border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   padding: 5px 8px;
   font: inherit;
-  background: var(--color-surface);
+  background: var(--color-bg);
   color: var(--color-text);
 }
 .inp.short {

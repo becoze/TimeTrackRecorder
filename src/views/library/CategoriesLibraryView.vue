@@ -986,9 +986,6 @@ function confirmDelete() {
   z-index: 6;
   width: 196px;
   padding: 10px;
-  border-radius: var(--radius-sm);
-  corner-shape: squircle;
-  box-shadow: 0 1px 4px rgba(26, 29, 36, 0.12);
 }
 .jump-ask-title {
   margin: 0 0 8px;
@@ -1010,10 +1007,9 @@ function confirmDelete() {
   gap: 6px;
 }
 .jump-ask-btn {
-  border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   corner-shape: squircle;
-  background: var(--color-surface);
+  background: var(--color-bg);
   color: var(--color-text);
   font: inherit;
   font-size: var(--size-body);
@@ -1021,7 +1017,6 @@ function confirmDelete() {
   cursor: pointer;
 }
 .jump-ask-btn.ok {
-  border-color: var(--color-accent);
   background: var(--color-accent);
   color: var(--color-on-accent);
 }

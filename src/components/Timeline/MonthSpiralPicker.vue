@@ -1318,35 +1318,19 @@ onUnmounted(() => {
   height: 2px;
   margin-top: -1px;
   --line: var(--color-text);
-  --line-soft: color-mix(in srgb, var(--color-text) 55%, transparent);
-  --line-mist: color-mix(in srgb, var(--color-text) 18%, transparent);
 }
 
 .msp__divider-arm--left {
   left: 88px;
   /* helix @ 50%; half card = min(170px, 24vw); + ~10% clear */
   right: calc(50% + min(170px, 24vw) + 10%);
-  background: linear-gradient(
-    to right,
-    var(--line) 0%,
-    var(--line) 28%,
-    var(--line-soft) 58%,
-    var(--line-mist) 82%,
-    transparent 100%
-  );
+  background: var(--line);
 }
 
 .msp__divider-arm--right {
   right: 48px;
   left: calc(50% + min(170px, 24vw) + 10%);
-  background: linear-gradient(
-    to left,
-    var(--line) 0%,
-    var(--line) 28%,
-    var(--line-soft) 58%,
-    var(--line-mist) 82%,
-    transparent 100%
-  );
+  background: var(--line);
 }
 
 .msp__spiral-wrap {
@@ -1374,8 +1358,6 @@ onUnmounted(() => {
   height: 78px;
   margin: 0;
   padding: 0 20px 0 34px;
-  border: 1.5px solid var(--color-border);
-  border-radius: 12px;
   /* Chamfer top-left via clip-path */
   clip-path: polygon(22px 0, 100% 0, 100% 100%, 0 100%, 0 22px);
   background: var(--color-surface);

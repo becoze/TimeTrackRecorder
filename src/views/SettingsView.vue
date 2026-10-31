@@ -346,7 +346,6 @@ function confirmReplaceImport() {
 }
 
 .btn {
-  border: 1px solid var(--color-border);
   background: var(--color-bg);
   color: var(--color-text);
   padding: var(--space-2) var(--space-3);
@@ -359,7 +358,7 @@ function confirmReplaceImport() {
 }
 
 .btn:hover:not(:disabled) {
-  background: var(--color-surface);
+  background: var(--color-border);
 }
 
 .btn:disabled {
@@ -371,14 +370,12 @@ function confirmReplaceImport() {
 .btn.primary,
 .btn.primary:hover:not(:disabled) {
   background: var(--color-accent);
-  border-color: var(--color-accent);
   color: var(--color-on-accent);
 }
 
 .btn.danger,
 .btn.danger:hover:not(:disabled) {
   background: var(--color-danger);
-  border-color: var(--color-danger);
   color: var(--color-on-red);
 }
 

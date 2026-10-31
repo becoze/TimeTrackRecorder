@@ -186,8 +186,7 @@ function submit() {
 .metric input {
   width: 100%;
   box-sizing: border-box;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   padding: 10px 8px;
   background: var(--color-bg);
   color: var(--color-text);
@@ -209,7 +208,6 @@ function submit() {
   width: 36px;
   height: 20px;
   padding: 2px;
-  border: 1px solid var(--color-border);
   border-radius: 999px;
   background: var(--color-bg);
   cursor: pointer;
@@ -242,8 +240,7 @@ function submit() {
   font-weight: 700;
 }
 .field input {
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   padding: 6px 8px;
   background: var(--color-bg);
   color: var(--color-text);

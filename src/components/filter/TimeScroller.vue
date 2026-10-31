@@ -268,13 +268,10 @@ onUnmounted(() => {
   overflow: hidden;
   touch-action: none;
   cursor: ns-resize;
-  mask-image: linear-gradient(
-    to bottom,
-    transparent,
-    #000 18%,
-    #000 82%,
-    transparent
-  );
+  /* Hard cut with a Line rule at each edge, not a fade (blueprint §6); inset, so the window keeps its height. */
+  box-shadow:
+    inset 0 1px 0 var(--color-border),
+    inset 0 -1px 0 var(--color-border);
 }
 .track {
   display: flex;

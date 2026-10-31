@@ -252,8 +252,7 @@ onMounted(() => {
   font: inherit;
   font-size: var(--size-body);
   padding: 4px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
   background: var(--color-surface);
   color: var(--color-text);
   cursor: pointer;

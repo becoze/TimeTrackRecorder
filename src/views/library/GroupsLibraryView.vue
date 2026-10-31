@@ -113,7 +113,7 @@ function confirmDelete() {
   cursor: pointer;
   font-size: var(--size-body);
   padding: 2px 4px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
 }
 .trash:hover {
   color: var(--color-text);

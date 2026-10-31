@@ -37,10 +37,13 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Controls are fill-only (V3.2 T24): no browser border; a component that wants an edge sets its own. */
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
+  border: 0;
 }
 
 a {

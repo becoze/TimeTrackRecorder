@@ -175,7 +175,6 @@ function prevMonth() {
 <style scoped>
 .cal {
   width: 16rem;
-  border-radius: var(--radius-md);
   padding: var(--space-2);
 }
 .cal-head {

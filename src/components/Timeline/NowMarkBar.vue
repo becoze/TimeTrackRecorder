@@ -74,15 +74,13 @@ function onNow(e: MouseEvent) {
 .now-mark-bar__btn {
   margin: 0;
   padding: 2px 7px;
-  border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
-  background: var(--color-surface);
+  background: var(--color-bg);
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.01em;
   cursor: pointer;
   white-space: nowrap;
-  box-shadow: 0 1px 2px rgba(26, 29, 36, 0.06);
   font-family: var(--font-sans);
   font-size: var(--size-label);
   font-weight: 700;
@@ -91,7 +89,7 @@ function onNow(e: MouseEvent) {
 
 .now-mark-bar__btn:hover:not(:disabled) {
   color: var(--color-text);
-  border-color: var(--color-text-muted);
+  background: var(--color-border);
 }
 
 .now-mark-bar__btn:active:not(:disabled) {
@@ -100,14 +98,13 @@ function onNow(e: MouseEvent) {
 
 .now-mark-bar__btn.primary {
   background: var(--timeline-now);
-  border-color: var(--timeline-now);
   color: var(--color-on-red);
 }
 
 .now-mark-bar__btn.primary:hover:not(:disabled) {
   opacity: 0.85;
   color: var(--color-on-red);
-  border-color: var(--timeline-now);
+  background: var(--timeline-now);
 }
 
 .now-mark-bar__btn.doing {

@@ -52,7 +52,5 @@ onUnmounted(() => {
   right: 0;
   z-index: 8;
   overflow: auto;
-  border-radius: 8px;
-  box-shadow: 0 6px 18px color-mix(in srgb, var(--color-text) 12%, transparent);
 }
 </style>

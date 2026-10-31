@@ -887,7 +887,7 @@ onUnmounted(() => {
 }
 
 .icon-btn:hover {
-  background: var(--color-bg);
+  background: var(--color-border);
 }
 
 .field--row {
@@ -937,7 +937,7 @@ onUnmounted(() => {
 }
 
 .btn-secondary:hover {
-  background: var(--color-bg);
+  background: var(--color-border);
 }
 
 .plan-block {
@@ -964,9 +964,7 @@ onUnmounted(() => {
 .plan-member {
   width: 100%;
   text-align: left;
-  background: transparent;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
+  background: var(--color-bg);
   padding: 6px 8px;
   color: inherit;
   cursor: pointer;

@@ -238,8 +238,7 @@ function onZoomReset() {
 }
 
 .btn {
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
+  background: var(--color-bg);
   color: var(--color-text);
   border-radius: var(--radius-sm);
   padding: var(--space-1) var(--space-2);

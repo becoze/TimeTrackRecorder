@@ -2,10 +2,9 @@
    (V3.3 T46). Included scoped in each; a host keeps only its own size or layout tweak. */
 
 .btn {
-  border: 1px solid var(--color-border);
   background: var(--color-bg);
   color: var(--color-text);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   padding: 6px 10px;
   font: inherit;
   font-size: var(--size-body);
@@ -15,13 +14,11 @@
 }
 
 .btn.primary {
-  border-color: var(--color-accent);
   background: var(--color-accent);
   color: var(--color-on-accent);
 }
 
 .btn.danger {
-  border-color: var(--color-danger);
   background: var(--color-danger);
   color: var(--color-on-red);
 }

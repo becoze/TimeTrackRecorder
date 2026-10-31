@@ -185,7 +185,6 @@ const isWysiwyg = computed(() => tab.value === "wysiwyg");
 .note-tabs {
   display: flex;
   gap: 0;
-  border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   overflow: hidden;
   width: fit-content;
@@ -219,9 +218,7 @@ const isWysiwyg = computed(() => tab.value === "wysiwyg");
 }
 
 .note-panel--wysiwyg {
-  border: 1px solid var(--color-border);
   background: var(--color-bg);
-  border-radius: var(--radius-sm);
   min-height: 8rem;
   max-height: 18rem;
   overflow: auto;

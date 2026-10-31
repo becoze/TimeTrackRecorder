@@ -398,10 +398,9 @@ onUnmounted(() => {
 .name {
   flex: 1 1 auto;
   min-width: 0;
-  border: 1px solid var(--color-border);
   background: var(--color-bg);
   color: var(--color-text);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   padding: 6px 10px;
   font: inherit;
   font-size: var(--size-body);

@@ -142,10 +142,8 @@ function apply(which: "min" | "max", raw: number) {
   height: 16px;
   margin-left: -8px;
   border-radius: 999px;
-  border: 1px solid var(--color-border);
-  background: var(--color-surface);
+  background: var(--color-bg);
   padding: 0;
   cursor: grab;
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--color-text) 14%, transparent);
 }
 </style>

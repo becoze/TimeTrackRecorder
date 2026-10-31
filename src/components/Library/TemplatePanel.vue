@@ -133,9 +133,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
   width: 280px;
   max-width: 100%;
   box-sizing: border-box;
-  border-radius: 8px;
   padding: 8px 10px 10px;
-  box-shadow: 0 1px 4px color-mix(in srgb, var(--color-text) 18%, transparent);
   overflow: visible;
 }
 

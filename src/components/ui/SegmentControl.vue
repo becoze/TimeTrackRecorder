@@ -32,7 +32,6 @@ const emit = defineEmits<{ "update:modelValue": [value: T] }>();
 .segment {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   overflow: hidden;
   background: var(--color-bg);
@@ -59,7 +58,7 @@ const emit = defineEmits<{ "update:modelValue": [value: T] }>();
 }
 
 .segment-btn:hover:not(.active) {
-  background: var(--color-surface);
+  background: var(--color-border);
   color: var(--color-text);
 }
 </style>
