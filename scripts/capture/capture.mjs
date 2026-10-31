@@ -556,6 +556,14 @@ async function openTagPop(page) {
   await page.locator(".tag-pop").waitFor();
 }
 
+/** Open a tag's status panel in Library → Tags. */
+async function openTagPanel(page, name) {
+  await page.goto(`${DEV_URL}/library/categories`);
+  await settle(page);
+  await page.locator("[data-cat-row]", { hasText: name }).locator(".tag-btn").click();
+  await page.locator(".panel-layer").waitFor();
+}
+
 /** Open a template's editor in Library → Templates. */
 async function openTemplate(page, topic) {
   await page.goto(`${DEV_URL}/library/templates`);
@@ -583,11 +591,55 @@ async function sharedUiScenes(page, manifest, dir) {
     await openTemplate(page, "Code review");
     await openTagPop(page);
   });
-  await scene(page, dir, "library-tag-panel", async () => {
-    await page.goto(`${DEV_URL}/library/categories`);
-    await settle(page);
-    await page.locator("[data-cat-row]", { hasText: "Health" }).locator(".tag-btn").click();
-    await page.locator(".panel-layer").waitFor();
+  await scene(page, dir, "library-tag-panel", () => openTagPanel(page, "Health"));
+}
+
+/**
+ * Dialogs and the floating surfaces no other scene opens (V3.2 T24, check CHK-2): baselined on the
+ * old look first, so the dialog shell and the Slate surfaces show up in the diff. Nothing is saved:
+ * each dialog closes with Cancel, and the jump prompt is left unanswered.
+ */
+async function surfaceScenes(page, manifest, dir) {
+  const cancelDialog = () => page.locator("[role='dialog'] button", { hasText: "Cancel" }).click();
+  await scene(page, dir, "library-delete-confirm", async () => {
+    await openTagPanel(page, "Health");
+    await page.locator(".panel-layer [aria-label='Delete tag']").click();
+    await page.locator("[role='dialog']").waitFor();
+    return cancelDialog;
+  });
+  await scene(page, dir, "editor-delete-confirm", async () => {
+    await openHomeAt(page, manifest.editorActivityId, manifest.date);
+    await page.locator(".activity-row", { hasText: "Deep work" }).click();
+    await page.locator("button", { hasText: "Delete activity" }).click();
+    await page.locator("[role='dialog']").waitFor();
+    return cancelDialog;
+  });
+  await scene(page, dir, "library-colour-pack", async () => {
+    await openTagPanel(page, "Health");
+    await page.locator(".panel-layer .swatch-one").click();
+    await page.locator(".panel-layer .swatches").waitFor();
+  });
+  const openFilter = async () => {
+    await openTagPanel(page, "Health");
+    await page.locator(".panel-layer .used").click();
+    await page.locator(".panel-layer [data-filter-toggle]").click();
+    await page.locator(".panel-layer .filter-pop").waitFor();
+  };
+  // The calendar and the time scroller open on focus; blur after, so no caret blinks in the shot.
+  const openFieldPop = async (placeholder, pop) => {
+    await openFilter();
+    await page.locator(`.filter-pop input[placeholder='${placeholder}']`).first().focus();
+    await page.locator(`.filter-pop ${pop}`).waitFor();
+    await page.evaluate(() => document.activeElement?.blur());
+  };
+  await scene(page, dir, "library-filter", openFilter);
+  await scene(page, dir, "library-filter-calendar", () => openFieldPop("DD/MM/YYYY", ".pop"));
+  await scene(page, dir, "library-filter-clock", () => openFieldPop("HH:MM", ".clock-pop"));
+  await scene(page, dir, "library-jump-ask", async () => {
+    await openTagPanel(page, "Health");
+    await page.locator(".panel-layer .used").click();
+    await page.locator(".panel-layer .usage li").first().click();
+    await page.locator(".jump-ask").waitFor();
   });
 }
 
@@ -682,6 +734,7 @@ async function captureScenes(page, manifest, dir) {
   await groupScenes(page, manifest, dir);
   await sharedUiScenes(page, manifest, dir);
   await shellScenes(page, manifest, dir);
+  await surfaceScenes(page, manifest, dir);
 
   // Last, because it edits the fixture: write a note in Markdown and render it (markdown-it +
   // Tiptap), where a CSP style or script rule would bite first. Filling the Source tab is
