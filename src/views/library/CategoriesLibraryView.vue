@@ -882,7 +882,7 @@ function confirmDelete() {
           <div
             v-if="jumpAsk"
             ref="jumpAskEl"
-            class="jump-ask"
+            class="jump-ask surface-float"
             :style="askStyle"
           >
             <p class="jump-ask-title">Show on canvas?</p>
@@ -986,10 +986,8 @@ function confirmDelete() {
   z-index: 6;
   width: 196px;
   padding: 10px;
-  border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   corner-shape: squircle;
-  background: var(--color-surface);
   box-shadow: 0 1px 4px rgba(26, 29, 36, 0.12);
 }
 .jump-ask-title {

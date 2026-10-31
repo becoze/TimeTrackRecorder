@@ -14,7 +14,7 @@
 }
 
 .row:hover {
-  background: color-mix(in srgb, var(--color-text) 6%, transparent);
+  background: var(--color-zebra);
 }
 
 .swatch {

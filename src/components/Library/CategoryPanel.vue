@@ -40,7 +40,7 @@ const id = () => props.category.id;
 </script>
 
 <template>
-  <div class="panel">
+  <div class="panel surface-float">
     <div class="chrome">
       <button
         type="button"
@@ -93,7 +93,7 @@ const id = () => props.category.id;
           :style="{ background: category.colour || 'var(--color-border)' }"
           @click="emit('toggleColourPick', id())"
         />
-        <div v-if="colourPickFor === id()" class="swatches">
+        <div v-if="colourPickFor === id()" class="swatches surface-float">
           <button
             v-for="hex in COLOUR_CYCLE"
             :key="hex"
@@ -166,11 +166,9 @@ const id = () => props.category.id;
   width: 280px;
   max-width: 100%;
   box-sizing: border-box;
-  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   corner-shape: squircle;
   padding: 8px 10px 10px;
-  background: var(--color-surface);
   box-shadow: 0 1px 4px color-mix(in srgb, var(--color-text) 18%, transparent);
 }
 
@@ -253,6 +251,11 @@ const id = () => props.category.id;
   cursor: pointer;
   line-height: var(--lh-label);
   font-variant-numeric: tabular-nums;
+}
+/* Zebra rows (blueprint §13 row 5); an odd row is also the surface its AO-mark holes take. */
+.usage li:nth-child(odd) {
+  --color-surface: var(--color-zebra);
+  background: var(--color-zebra);
 }
 .dur {
   color: var(--color-text);

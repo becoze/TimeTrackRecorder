@@ -41,7 +41,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
 </script>
 
 <template>
-  <div class="panel">
+  <div class="panel surface-float">
     <div class="chrome">
       <button
         type="button"
@@ -90,7 +90,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
           :style="{ background: template.colour }"
           @click="emit('toggleColourPick')"
         />
-        <div v-if="colourPickOpen" class="swatches">
+        <div v-if="colourPickOpen" class="swatches surface-float">
           <button
             v-for="hex in COLOUR_CYCLE"
             :key="hex"
@@ -133,10 +133,8 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
   width: 280px;
   max-width: 100%;
   box-sizing: border-box;
-  border: 1px solid var(--color-border);
   border-radius: 8px;
   padding: 8px 10px 10px;
-  background: var(--color-surface);
   box-shadow: 0 1px 4px color-mix(in srgb, var(--color-text) 18%, transparent);
   overflow: visible;
 }

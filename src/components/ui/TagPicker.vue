@@ -126,7 +126,7 @@ defineExpose({ isOpen, escape, close });
         + Tags
       </button>
     </div>
-    <div v-if="isOpen" class="tag-pop" data-tag-pick :style="{ top: `${popTop}px` }">
+    <div v-if="isOpen" class="tag-pop surface-float" data-tag-pick :style="{ top: `${popTop}px` }">
       <div class="tag-pop-head">
         <span>Tags</span>
         <button type="button" class="tag-edit" @click="onEditTags">Edit tags</button>
@@ -195,8 +195,6 @@ defineExpose({ isOpen, escape, close });
   max-height: 18rem;
   overflow: auto;
   padding: 8px 8px 10px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
   border-radius: 8px;
   box-shadow: 0 1px 4px color-mix(in srgb, var(--color-text) 18%, transparent);
 }

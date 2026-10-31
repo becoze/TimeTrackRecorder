@@ -215,7 +215,7 @@ function resetAll() {
 </script>
 
 <template>
-  <div ref="root" class="filter">
+  <div ref="root" class="filter surface-float">
     <button
       type="button"
       class="reset-all"
@@ -255,7 +255,7 @@ function resetAll() {
           />
         </label>
       </div>
-      <div v-if="calFor" class="pop">
+      <div v-if="calFor" class="pop surface-float">
         <CalendarRange
           :from="modelValue.dayFrom"
           :to="modelValue.dayTo"
@@ -293,7 +293,7 @@ function resetAll() {
           />
         </label>
       </div>
-      <div v-if="clockFor" class="pop clock-pop">
+      <div v-if="clockFor" class="pop clock-pop surface-float">
         <TimeScroller
           :minutes="
             parseHmToMin(
@@ -440,8 +440,6 @@ function resetAll() {
   width: min(24rem, 100%);
   padding: var(--space-3);
   padding-top: 1.7rem;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   box-shadow: 0 8px 24px color-mix(in srgb, var(--color-text) 12%, transparent);
   font-size: var(--size-body);
@@ -477,8 +475,6 @@ function resetAll() {
 }
 .clock-pop {
   padding: 10px 12px 12px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   box-shadow: 0 6px 18px color-mix(in srgb, var(--color-text) 12%, transparent);
 }

@@ -40,7 +40,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <component :is="tag" class="popover">
+  <component :is="tag" class="popover surface-float">
     <slot />
   </component>
 </template>
@@ -52,8 +52,6 @@ onUnmounted(() => {
   right: 0;
   z-index: 8;
   overflow: auto;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
   border-radius: 8px;
   box-shadow: 0 6px 18px color-mix(in srgb, var(--color-text) 12%, transparent);
 }

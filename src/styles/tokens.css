@@ -24,6 +24,7 @@
   --color-danger: var(--red); /* destructive confirms, error rules */
   --color-on-red: var(--white); /* text on any Red fill (blueprint §13 row 1) */
   --color-mark: var(--red); /* focus ring, active-tab bar, active icon */
+  --color-zebra: var(--base); /* zebra rows and row hover (blueprint §13 row 5) */
 
   --font-sans: "Inter", system-ui, sans-serif;
   --font-mono: "Cascadia Code", "Consolas", monospace;
@@ -85,4 +86,14 @@
   /* Year-corner fold (Ink, year in Paper); smudge and month spiral share one surface (T22) */
   --cal-fold: var(--ink);
   --cal-surface: var(--base);
+}
+
+/*
+ * Floating surfaces (V3.2 T24, CP-6; grill Q15–Q16): a pop-up, picker or form panel adds
+ * `surface-float` to its root. Paper with a 1px Line edge: the one container that keeps a frame,
+ * so it shows over Paper and Base alike, and a pop-up nested in another stays visible.
+ */
+.surface-float {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
 }
