@@ -54,9 +54,6 @@
   --space-5: 1.5rem;
   --space-6: 2rem;
 
-  --radius-sm: 5px;
-  --radius-md: 8px;
-
   /* Corners (V3.2 T24, CP-8): free-standing blocks soft, controls 8px; discs and pills stay round,
      page panes square. Settings → Corners switches the mode (below). */
   --radius-block: 24px;
