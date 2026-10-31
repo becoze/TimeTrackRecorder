@@ -643,6 +643,48 @@ async function surfaceScenes(page, manifest, dir) {
   });
 }
 
+/**
+ * Squircle corner mode (V3.2 T24): four screens with `data-corners="squircle"` set on <html> after
+ * the scene's navigation, and set back after the shot. This tests the mode's CSS; the setting that
+ * writes the attribute has a unit test (tests/composables/corners.test.ts).
+ */
+async function squircleScenes(page, manifest, dir) {
+  const mode = (corners) => page.evaluate((c) => {
+    document.documentElement.dataset.corners = c;
+  }, corners);
+  const squircle = async () => {
+    await mode("squircle");
+    return () => mode("round");
+  };
+  const openEditor = async () => {
+    await openHomeAt(page, manifest.editorActivityId, manifest.date);
+    await page.locator(".activity-row", { hasText: "Deep work" }).click();
+    await page.locator(CLOSE_EDITOR).waitFor();
+  };
+  await scene(page, dir, "squircle-review", async () => {
+    await openHomeAt(page, manifest.editorActivityId, manifest.date);
+    return squircle();
+  });
+  await scene(page, dir, "squircle-editor", async () => {
+    await openEditor();
+    return squircle();
+  });
+  await scene(page, dir, "squircle-tag-panel", async () => {
+    await openTagPanel(page, "Health");
+    return squircle();
+  });
+  await scene(page, dir, "squircle-dialog", async () => {
+    await openTagPanel(page, "Health");
+    await page.locator(".panel-layer [aria-label='Delete tag']").click();
+    await page.locator("[role='dialog']").waitFor();
+    const reset = await squircle();
+    return async () => {
+      await reset();
+      await page.locator("[role='dialog'] button", { hasText: "Cancel" }).click();
+    };
+  });
+}
+
 /** Drag a page's split gutter `dx` px (negative = narrower main pane). */
 async function dragGutter(page, dx) {
   const box = await page.locator(".gutter").boundingBox();
@@ -735,6 +777,7 @@ async function captureScenes(page, manifest, dir) {
   await sharedUiScenes(page, manifest, dir);
   await shellScenes(page, manifest, dir);
   await surfaceScenes(page, manifest, dir);
+  await squircleScenes(page, manifest, dir);
 
   // Last, because it edits the fixture: write a note in Markdown and render it (markdown-it +
   // Tiptap), where a CSP style or script rule would bite first. Filling the Source tab is

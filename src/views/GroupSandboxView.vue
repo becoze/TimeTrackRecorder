@@ -400,11 +400,12 @@ onUnmounted(() => {
   min-width: 0;
   background: var(--color-bg);
   color: var(--color-text);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   padding: 6px 10px;
   font: inherit;
   font-size: var(--size-body);
   font-weight: 700;
+  corner-shape: var(--corner-shape);
 }
 .segment {
   flex: 0 0 auto;

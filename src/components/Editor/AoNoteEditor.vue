@@ -185,9 +185,10 @@ const isWysiwyg = computed(() => tab.value === "wysiwyg");
 .note-tabs {
   display: flex;
   gap: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   overflow: hidden;
   width: fit-content;
+  corner-shape: var(--corner-shape);
 }
 
 .note-tab {
@@ -222,6 +223,8 @@ const isWysiwyg = computed(() => tab.value === "wysiwyg");
   min-height: 8rem;
   max-height: 18rem;
   overflow: auto;
+  border-radius: var(--radius-control);
+  corner-shape: var(--corner-shape);
 }
 
 .note-panel--wysiwyg :deep(.tiptap) {
@@ -309,8 +312,9 @@ const isWysiwyg = computed(() => tab.value === "wysiwyg");
   font-size: var(--size-body);
   background: color-mix(in srgb, var(--color-border) 45%, transparent);
   padding: 0.5rem 0.65rem;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   overflow-x: auto;
+  corner-shape: var(--corner-shape);
 }
 
 .note-panel--wysiwyg :deep(.ao-note-prose pre code) {

@@ -4,13 +4,14 @@
 .btn {
   background: var(--color-bg);
   color: var(--color-text);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   padding: 6px 10px;
   font: inherit;
   font-size: var(--size-body);
   font-weight: 700;
   cursor: pointer;
   line-height: var(--lh-body);
+  corner-shape: var(--corner-shape);
 }
 
 .btn.primary {

@@ -196,6 +196,19 @@ defineExpose({ isOpen, escape, close });
   padding: 8px 8px 10px;
 }
 
+/* Thin scrollbar like the other lists; its track stops short of the rounded corners (T24 CHK-1).
+   WebKit rules only: the standard scrollbar-width / -color would switch them off. */
+.tag-pop::-webkit-scrollbar {
+  width: 4px;
+}
+.tag-pop::-webkit-scrollbar-thumb {
+  background: var(--color-text-muted);
+  border-radius: 999px;
+}
+.tag-pop::-webkit-scrollbar-track {
+  margin-block: calc(var(--radius-block) / 2);
+}
+
 .tag-pop-head {
   display: flex;
   align-items: center;
@@ -212,7 +225,7 @@ defineExpose({ isOpen, escape, close });
 .tag-edit {
   background: var(--color-bg);
   color: var(--color-text);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   padding: 2px 7px;
   font: inherit;
   font-size: var(--size-label);
@@ -220,6 +233,7 @@ defineExpose({ isOpen, escape, close });
   letter-spacing: 0;
   text-transform: none;
   cursor: pointer;
+  corner-shape: var(--corner-shape);
 }
 
 .tag-empty {

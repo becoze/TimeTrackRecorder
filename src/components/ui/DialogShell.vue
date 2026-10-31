@@ -58,6 +58,8 @@ onUnmounted(() => {
   width: min(24rem, 100%);
   padding: var(--space-4);
   background: var(--color-surface);
+  border-radius: var(--radius-block);
+  corner-shape: var(--corner-shape);
 }
 
 .dialog-title {

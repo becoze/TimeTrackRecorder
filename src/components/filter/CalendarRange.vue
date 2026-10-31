@@ -227,16 +227,6 @@ function prevMonth() {
 .cell.mid {
   background: var(--color-bg);
 }
-.cell.mid.cap-l {
-  border-top-left-radius: 10px;
-  border-bottom-left-radius: 10px;
-  corner-shape: squircle;
-}
-.cell.mid.cap-r {
-  border-top-right-radius: 10px;
-  border-bottom-right-radius: 10px;
-  corner-shape: squircle;
-}
 .n {
   position: relative;
   z-index: 2;
@@ -269,14 +259,16 @@ function prevMonth() {
 .tail-l .tail {
   left: 0;
 }
+.cell.mid.cap-r,
 .tail-r.cap-r .tail {
-  border-top-right-radius: 10px;
-  border-bottom-right-radius: 10px;
-  corner-shape: squircle;
+  border-top-right-radius: var(--radius-control);
+  border-bottom-right-radius: var(--radius-control);
+  corner-shape: var(--corner-shape);
 }
+.cell.mid.cap-l,
 .tail-l.cap-l .tail {
-  border-top-left-radius: 10px;
-  border-bottom-left-radius: 10px;
-  corner-shape: squircle;
+  border-top-left-radius: var(--radius-control);
+  border-bottom-left-radius: var(--radius-control);
+  corner-shape: var(--corner-shape);
 }
 </style>

@@ -32,9 +32,10 @@ const emit = defineEmits<{ "update:modelValue": [value: T] }>();
 .segment {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   overflow: hidden;
   background: var(--color-bg);
+  corner-shape: var(--corner-shape);
 }
 
 .segment-btn {

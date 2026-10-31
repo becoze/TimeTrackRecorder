@@ -47,10 +47,11 @@
   width: 28px;
   height: 28px;
   background: var(--color-bg);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   cursor: pointer;
   color: var(--color-text);
   line-height: 1;
+  corner-shape: var(--corner-shape);
 }
 
 .editor-body {
@@ -89,10 +90,11 @@
 .input {
   background: var(--color-bg);
   color: var(--color-text);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   padding: var(--space-2) var(--space-3);
   font: inherit;
   font-size: var(--size-body);
+  corner-shape: var(--corner-shape);
 }
 
 .input:focus {
@@ -108,10 +110,11 @@
 .swatch {
   width: 24px;
   height: 24px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   border: 2px solid transparent;
   cursor: pointer;
   padding: 0;
+  corner-shape: var(--corner-shape);
 }
 
 .swatch.active {
@@ -151,13 +154,14 @@
 .btn-secondary,
 .btn-primary,
 .btn-bank {
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   padding: var(--space-2) var(--space-3);
   font: inherit;
   font-size: var(--size-body);
   font-weight: 700;
   cursor: pointer;
   line-height: var(--lh-body);
+  corner-shape: var(--corner-shape);
 }
 
 .btn-danger {

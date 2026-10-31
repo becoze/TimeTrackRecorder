@@ -131,7 +131,7 @@ function onZoomReset() {
       <div class="toolbar-right">
         <button
           type="button"
-          class="btn"
+          class="btn btn-icon"
           title="Zoom out"
           :disabled="!zoomControlsEnabled"
           @click="onZoomOut"
@@ -155,7 +155,7 @@ function onZoomReset() {
         />
         <button
           type="button"
-          class="btn"
+          class="btn btn-icon"
           title="Zoom in"
           :disabled="!zoomControlsEnabled"
           @click="onZoomIn"
@@ -240,12 +240,21 @@ function onZoomReset() {
 .btn {
   background: var(--color-bg);
   color: var(--color-text);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   padding: var(--space-1) var(--space-2);
   cursor: pointer;
   font: inherit;
+  corner-shape: var(--corner-shape);
 }
 
+
+/* Icon-only buttons are squares (T24 corners Q5), as tall as the toolbar's other buttons:
+   4px padding top and bottom around the 16px line. A flex item can't take aspect-ratio here. */
+.btn-icon {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+}
 .btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;

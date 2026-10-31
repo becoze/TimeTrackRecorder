@@ -514,11 +514,12 @@ function resetAll() {
 .inp {
   width: 100%;
   box-sizing: border-box;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   padding: 5px 8px;
   font: inherit;
   background: var(--color-bg);
   color: var(--color-text);
+  corner-shape: var(--corner-shape);
 }
 .inp.short {
   width: 3.4rem;

@@ -57,6 +57,12 @@
   --radius-sm: 5px;
   --radius-md: 8px;
 
+  /* Corners (V3.2 T24, CP-8): free-standing blocks soft, controls 8px; discs and pills stay round,
+     page panes square. Settings → Corners switches the mode (below). */
+  --radius-block: 24px;
+  --radius-control: 8px;
+  --corner-shape: round;
+
   --toolbar-height: 3rem;
   --status-height: 2rem;
 
@@ -88,6 +94,13 @@
   --cal-surface: var(--base);
 }
 
+/* Squircle mode: a squircle reads tighter than a circle at the same radius, so the radii grow. */
+:root[data-corners="squircle"] {
+  --radius-block: 36px;
+  --radius-control: 12px;
+  --corner-shape: squircle;
+}
+
 /*
  * Floating surfaces (V3.2 T24, CP-6; grill Q15–Q16): a pop-up, picker or form panel adds
  * `surface-float` to its root. Paper with a 1px Line edge: the one container that keeps a frame,
@@ -96,4 +109,6 @@
 .surface-float {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
+  border-radius: var(--radius-block);
+  corner-shape: var(--corner-shape);
 }

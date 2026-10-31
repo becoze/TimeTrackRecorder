@@ -1,4 +1,4 @@
-// Quality ratchet (V3.3 T35) — the coverage, duplication, raw-colour and raw-type steps of `npm run check`.
+// Quality ratchet (V3.3 T35) — the coverage, duplication, raw-colour, raw-type and raw-corner steps of `npm run check`.
 //
 // Each metric passes when its percentage holds OR its absolute count did not get worse.
 // Ratios alone fail when a task deletes well-tested or unique code (the count improves,
@@ -21,6 +21,12 @@ const RAW_TYPE = [
   /font-weight:(?!\s*(?:400|700|inherit|100 900)\s*;)[^;]+/g,
   /\bfont:[^;]*\d[^;]*/g,
 ];
+// Corners through tokens (V3.2 T24, CP-7): a radius is a token, 0, 50% or 999px, and a radius token
+// travels with `corner-shape: var(--corner-shape)` in its rule, so both corner modes stay whole.
+const RULE = /\{([^{}]*)\}/g;
+const RADIUS = /border(?:-(?:top|bottom)-(?:left|right))?-radius:([^;]+);/g;
+const RADIUS_OK = new Set(["var(--radius-block)", "var(--radius-control)", "0", "50%", "999px"]);
+const CORNER_SHAPE = "corner-shape: var(--corner-shape)";
 
 const read = (path) => JSON.parse(readFileSync(path, "utf8"));
 const base = read(BASELINE);
@@ -54,18 +60,16 @@ next.duplication = {
   clones: Math.min(was.clones, dup.clones),
 };
 
-// Raw literals: each must become a token in tokens.css; the count never grows.
-function countLiterals({ name, key, patterns, homes, ext }) {
-  const hits = [];
+/** Every `src/` file with one of these extensions, outside the token homes. */
+function* sourceFiles(ext, homes) {
   for (const entry of readdirSync("src", { recursive: true })) {
     const file = join("src", entry).replaceAll("\\", "/");
-    if (!ext.test(file) || homes.has(file)) continue;
-    readFileSync(file, "utf8").split("\n").forEach((line, i) => {
-      for (const pattern of patterns) {
-        for (const m of line.matchAll(pattern)) hits.push(`${file}:${i + 1} ${m[0]}`);
-      }
-    });
+    if (ext.test(file) && !homes.has(file)) yield file;
   }
+}
+
+/** A count-only step: the count never grows; it tightens when it falls. */
+function report(name, key, hits) {
   const max = base[key];
   const ok = hits.length <= max;
   rows.push([name, `${hits.length} (max ${max})`, "outside tokens.css", ok]);
@@ -75,14 +79,43 @@ function countLiterals({ name, key, patterns, homes, ext }) {
   }
   next[key] = Math.min(max, hits.length);
 }
+
+// Raw literals: each must become a token in tokens.css; the count never grows.
+function countLiterals({ name, key, patterns, homes, ext }) {
+  const hits = [];
+  for (const file of sourceFiles(ext, homes)) {
+    readFileSync(file, "utf8").split("\n").forEach((line, i) => {
+      for (const pattern of patterns) {
+        for (const m of line.matchAll(pattern)) hits.push(`${file}:${i + 1} ${m[0]}`);
+      }
+    });
+  }
+  report(name, key, hits);
+}
+
+// Raw corners, rule by rule: a radius and its corner shape must sit in the same rule.
+function countCorners() {
+  const hits = [];
+  for (const file of sourceFiles(/\.(vue|css)$/, TYPE_HOMES)) {
+    for (const rule of readFileSync(file, "utf8").matchAll(RULE)) {
+      const values = [...rule[1].matchAll(RADIUS)].map((r) => r[1].trim());
+      for (const v of values) if (!RADIUS_OK.has(v)) hits.push(`${file} radius ${v}`);
+      const usesToken = values.some((v) => v.startsWith("var(--radius-"));
+      if (usesToken && !rule[1].includes(CORNER_SHAPE)) hits.push(`${file} radius token without corner-shape`);
+    }
+  }
+  report("raw corners", "rawCorners", hits);
+}
+
 countLiterals({ name: "raw colours", key: "rawColours", patterns: [RAW_COLOUR], homes: COLOUR_HOMES, ext: /\.(vue|css|ts)$/ });
 countLiterals({ name: "raw type", key: "rawType", patterns: RAW_TYPE, homes: TYPE_HOMES, ext: /\.(vue|css)$/ });
+countCorners();
 
 for (const [name, ratio, count, ok] of rows) {
   console.log(`${ok ? "ok  " : "FAIL"} ${name.padEnd(20)} ${ratio.padEnd(28)} ${count}`);
 }
 if (failures.length > 0) {
-  console.error(`\nRatchet failed: ${failures.join(", ")}. Coverage and duplication fail when percentage and count both got worse; raw colours and raw type when the count grew.`);
+  console.error(`\nRatchet failed: ${failures.join(", ")}. Coverage and duplication fail when percentage and count both got worse; raw colours, raw type and raw corners when the count grew.`);
   process.exit(1);
 }
 if (JSON.stringify(next) !== JSON.stringify(base)) {

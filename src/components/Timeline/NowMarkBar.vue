@@ -74,7 +74,7 @@ function onNow(e: MouseEvent) {
 .now-mark-bar__btn {
   margin: 0;
   padding: 2px 7px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   background: var(--color-bg);
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
@@ -85,6 +85,7 @@ function onNow(e: MouseEvent) {
   font-size: var(--size-label);
   font-weight: 700;
   line-height: 1.2;
+  corner-shape: var(--corner-shape);
 }
 
 .now-mark-bar__btn:hover:not(:disabled) {

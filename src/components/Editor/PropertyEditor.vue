@@ -968,5 +968,7 @@ onUnmounted(() => {
   padding: 6px 8px;
   color: inherit;
   cursor: pointer;
+  border-radius: var(--radius-control);
+  corner-shape: var(--corner-shape);
 }
 </style>

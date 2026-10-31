@@ -13,13 +13,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   background: var(--color-bg);
   color: var(--color-text);
   cursor: pointer;
   font: inherit;
   line-height: 1;
   padding: 0;
+  corner-shape: var(--corner-shape);
 }
 
 .field-row {
@@ -52,11 +53,12 @@
   flex: 1 1 auto;
   min-width: 0;
   width: 100%;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   padding: 4px 6px;
   font: inherit;
   background: var(--color-bg);
   color: var(--color-text);
+  corner-shape: var(--corner-shape);
 }
 
 .swatch-one {
@@ -85,6 +87,7 @@
   width: 18px;
   height: 18px;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   cursor: pointer;
+  corner-shape: var(--corner-shape);
 }

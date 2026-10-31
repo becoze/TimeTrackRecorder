@@ -4,8 +4,6 @@
   width: min(280px, 70vw);
   max-height: min(16rem, 50vh);
   padding: 4px 6px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-text-muted) transparent;
 }
 
 .list-pop::-webkit-scrollbar {
@@ -15,6 +13,11 @@
 .list-pop::-webkit-scrollbar-thumb {
   background: var(--color-text-muted);
   border-radius: 999px;
+}
+
+/* The track stops short of the rounded corners, so the thumb is never clipped (T24 CHK-1). */
+.list-pop::-webkit-scrollbar-track {
+  margin-block: calc(var(--radius-block) / 2);
 }
 
 /* Each pop-up sets its own alignment: text on the baseline, or a colour dot centred. */

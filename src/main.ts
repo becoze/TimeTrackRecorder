@@ -6,18 +6,20 @@ import { useReduceMotion } from "./composables/useReduceMotion";
 import { useRightClickExit } from "./composables/useRightClickExit";
 import { useCreateMethod } from "./composables/useCreateMethod";
 import { useGroupCreateMethod } from "./composables/useGroupCreateMethod";
+import { useCorners } from "./composables/useCorners";
 import "./styles/tokens.css";
 import "./styles/base.css";
 
 async function boot() {
   try {
     await initDb();
-    // Every setting once, before first paint (springs, right-click exit, create methods).
+    // Every setting once, before first paint (springs, right-click exit, create methods, corners).
     await Promise.all([
       useReduceMotion().load(),
       useRightClickExit().load(),
       useCreateMethod().load(),
       useGroupCreateMethod().load(),
+      useCorners().load(),
     ]);
   } catch (error) {
     console.error("Failed to initialize database", error);

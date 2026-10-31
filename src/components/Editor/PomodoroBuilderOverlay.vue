@@ -186,7 +186,7 @@ function submit() {
 .metric input {
   width: 100%;
   box-sizing: border-box;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   padding: 10px 8px;
   background: var(--color-bg);
   color: var(--color-text);
@@ -196,6 +196,7 @@ function submit() {
   text-align: center;
   line-height: var(--lh-title);
   font-variant-numeric: tabular-nums;
+  corner-shape: var(--corner-shape);
 }
 .switch-row {
   display: flex;
@@ -240,12 +241,13 @@ function submit() {
   font-weight: 700;
 }
 .field input {
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   padding: 6px 8px;
   background: var(--color-bg);
   color: var(--color-text);
   font: inherit;
   font-weight: 400;
+  corner-shape: var(--corner-shape);
 }
 .swatches {
   grid-column: 2;

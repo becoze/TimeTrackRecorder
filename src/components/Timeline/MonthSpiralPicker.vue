@@ -1372,6 +1372,8 @@ onUnmounted(() => {
   pointer-events: auto;
   cursor: pointer;
   will-change: transform, opacity;
+  border-radius: var(--radius-block);
+  corner-shape: var(--corner-shape);
 }
 
 .msp__card.is-focus {

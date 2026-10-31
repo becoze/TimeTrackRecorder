@@ -9,6 +9,7 @@ import {
   type CreateMethod,
 } from "../composables/useCreateMethod";
 import { useReduceMotion } from "../composables/useReduceMotion";
+import { CORNERS_OPTIONS, useCorners, type Corners } from "../composables/useCorners";
 import { useRightClickExit } from "../composables/useRightClickExit";
 import { useActivities } from "../composables/useActivities";
 import { useCategories } from "../composables/useCategories";
@@ -22,6 +23,7 @@ import type { ImportMode } from "../lib/sync/types";
 const dbPath = useDatabase().path;
 const { createMethod, setCreateMethod } = useCreateMethod();
 const { reduceMotion, setReduceMotion } = useReduceMotion();
+const { corners, setCorners } = useCorners();
 const { rightClickExit, setRightClickExit } = useRightClickExit();
 const { refresh, select } = useActivities();
 const { refresh: refreshCategories } = useCategories();
@@ -42,6 +44,10 @@ function saveSetting(save: Promise<void>) {
 
 function onPick(method: CreateMethod) {
   saveSetting(setCreateMethod(method));
+}
+
+function onCornersPick(mode: Corners) {
+  saveSetting(setCorners(mode));
 }
 
 function onReduceMotionChange(e: Event) {
@@ -179,6 +185,20 @@ function confirmReplaceImport() {
         When on, page navigation and other animations show the final state
         immediately (no fade or spring).
       </p>
+    </section>
+
+    <section class="card">
+      <h2 class="card-title">Corners</h2>
+      <p class="card-desc">
+        The corner of cards, pop-ups and buttons. Round is a circular arc;
+        Squircle eases into the edge.
+      </p>
+      <SegmentControl
+        :model-value="corners"
+        :options="CORNERS_OPTIONS"
+        label="Corners"
+        @update:model-value="onCornersPick"
+      />
     </section>
 
     <section class="card">
@@ -352,9 +372,10 @@ function confirmReplaceImport() {
   font: inherit;
   font-size: var(--size-body);
   font-weight: 700;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   cursor: pointer;
   line-height: var(--lh-body);
+  corner-shape: var(--corner-shape);
 }
 
 .btn:hover:not(:disabled) {

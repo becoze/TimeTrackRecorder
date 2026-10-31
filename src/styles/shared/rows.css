@@ -9,8 +9,9 @@
 .row {
   display: flex;
   gap: 8px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   cursor: pointer;
+  corner-shape: var(--corner-shape);
 }
 
 .row:hover {

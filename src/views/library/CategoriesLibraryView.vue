@@ -1007,8 +1007,8 @@ function confirmDelete() {
   gap: 6px;
 }
 .jump-ask-btn {
-  border-radius: var(--radius-sm);
-  corner-shape: squircle;
+  border-radius: var(--radius-control);
+  corner-shape: var(--corner-shape);
   background: var(--color-bg);
   color: var(--color-text);
   font: inherit;

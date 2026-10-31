@@ -252,10 +252,11 @@ onMounted(() => {
   font: inherit;
   font-size: var(--size-body);
   padding: 4px 10px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text);
   cursor: pointer;
+  corner-shape: var(--corner-shape);
 }
 
 .insert-btn:disabled {

@@ -112,8 +112,11 @@ function confirmDelete() {
   color: var(--color-text-muted);
   cursor: pointer;
   font-size: var(--size-body);
-  padding: 2px 4px;
-  border-radius: var(--radius-sm);
+  padding: 0;
+  border-radius: var(--radius-control);
+  corner-shape: var(--corner-shape);
+  width: 24px;
+  height: 24px;
 }
 .trash:hover {
   color: var(--color-text);
