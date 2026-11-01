@@ -1,10 +1,9 @@
 /* Library side panels shared by the tag editor panel and the template editor (V3.3 T44). Included scoped in each. */
 
-/* The panel frame: 17 squares wide (T25 CHK-3). */
+/* The panel frame: as wide as its layer (`--panel-w`, library.css). */
 .panel {
   position: relative;
-  width: 272px;
-  max-width: 100%;
+  width: 100%;
   box-sizing: border-box;
   padding: var(--u-1) var(--pad) var(--pad);
 }

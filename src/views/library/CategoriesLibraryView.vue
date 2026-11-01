@@ -931,6 +931,10 @@ function confirmDelete() {
   cursor: grabbing;
 }
 
+/* The tag status panel is 19 squares, so its usage rows show the full time range (T25 CHK-15). */
+.panel-layer {
+  --panel-w: 304px;
+}
 .tree {
   list-style: none;
   margin: 0;

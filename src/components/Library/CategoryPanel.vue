@@ -203,7 +203,17 @@ const id = () => props.category.id;
   z-index: 8;
   margin: 0;
 }
+/* 16 squares, wide enough for a full DD/MM/YYYY in each Day field (T25 CHK-11); scoped under the
+   row so it outweighs the filter's own `width: min(24rem, 100%)`. */
+.used-row .filter-pop {
+  width: 16rem;
+}
+/* One column grid for all rows (rows use it through subgrid): duration and date take their widest
+   text, the time takes the rest, so columns line up and never overlap (T25). */
 .usage {
+  display: grid;
+  grid-template-columns: 18px auto minmax(0, 1fr) auto;
+  column-gap: var(--u-1);
   list-style: none;
   margin: 8px 0 0;
   padding: 0;
@@ -231,9 +241,9 @@ const id = () => props.category.id;
 }
 .usage li {
   display: grid;
-  grid-template-columns: 18px 4.5rem minmax(0, 1fr) 5rem;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  column-gap: var(--u-1);
   height: var(--control-h);
   font-size: var(--size-label);
   white-space: nowrap;
@@ -252,6 +262,10 @@ const id = () => props.category.id;
 .when,
 .day {
   color: var(--color-text-muted);
+}
+.when {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .ao-mark {
   flex: 0 0 auto;

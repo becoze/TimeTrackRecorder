@@ -42,12 +42,18 @@ function watchSize(el: HTMLElement, apply: () => void): () => void {
   };
 }
 
-const stops = new WeakMap<HTMLElement, () => void>();
+type Stops = WeakMap<HTMLElement, () => void>;
 
-function stop(el: HTMLElement) {
-  stops.get(el)?.();
-  stops.delete(el);
+/** Each directive keeps its own cleanups, so an element may carry both (T25 CHK-12). */
+function stopper(stops: Stops) {
+  return (el: HTMLElement) => {
+    stops.get(el)?.();
+    stops.delete(el);
+  };
 }
+
+const blockStops: Stops = new WeakMap();
+const anchorStops: Stops = new WeakMap();
 
 /** Clear the stretch to read the content's own height, then stretch. */
 function stretch(el: HTMLElement, gap: number) {
@@ -61,9 +67,9 @@ export const vGridBlock: ObjectDirective<HTMLElement, number | undefined> = {
     const gap = value ?? GAP_PX;
     el.dataset.grid = "block";
     stretch(el, gap);
-    stops.set(el, watchSize(el, () => stretch(el, gap)));
+    blockStops.set(el, watchSize(el, () => stretch(el, gap)));
   },
-  unmounted: stop,
+  unmounted: stopper(blockStops),
 };
 
 export type GridAnchor = {
@@ -116,7 +122,7 @@ export const vGridAnchor: ObjectDirective<HTMLElement, GridAnchor> = {
     const onResize = () => place(el);
     window.addEventListener("resize", onResize);
     const unwatch = watchSize(el, onResize);
-    stops.set(el, () => {
+    anchorStops.set(el, () => {
       unwatch();
       window.removeEventListener("resize", onResize);
     });
@@ -127,5 +133,5 @@ export const vGridAnchor: ObjectDirective<HTMLElement, GridAnchor> = {
       place(el);
     }
   },
-  unmounted: stop,
+  unmounted: stopper(anchorStops),
 };

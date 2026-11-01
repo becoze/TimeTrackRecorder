@@ -46,11 +46,14 @@
   padding: 0 var(--u-1);
 }
 
+/* The side panel's width, one value for the layer and the panel in it: 17 squares (T25 CHK-3);
+   a page may set its own `--panel-w`. */
 .panel-layer {
+  --panel-w: 272px;
   position: absolute;
   top: 2px;
   right: 8px;
-  width: min(272px, calc(100% - 16px));
+  width: min(var(--panel-w), calc(100% - 16px));
   z-index: 3;
   pointer-events: none;
 }

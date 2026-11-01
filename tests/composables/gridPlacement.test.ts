@@ -183,6 +183,17 @@ describe("v-grid-anchor", () => {
   });
 });
 
+test("one element may carry both directives; each unmount stops only its own work", () => {
+  const wrap = fake({ width: 90, height: 24 }, { left: 1100, top: 101 });
+  const el = fake({ width: 270, height: 150 }, { left: 0, top: 0 }, wrap);
+  vGridBlock.mounted?.(asEl(el), binding(undefined), null as never, null);
+  vGridAnchor.mounted?.(asEl(el), binding<GridAnchor>({ align: "end" }), null as never, null);
+  vGridBlock.unmounted?.(asEl(el), binding(undefined), null as never, null);
+  expect([observed[0].disconnected, observed[1].disconnected, resizeListeners.length]).toEqual([true, false, 1]);
+  vGridAnchor.unmounted?.(asEl(el), binding<GridAnchor>({ align: "end" }), null as never, null);
+  expect([observed[1].disconnected, resizeListeners.length]).toEqual([true, 0]);
+});
+
 describe("gridOrigin", () => {
   test("the window's corner when nothing scrolls; a scroller's content corner when one does", () => {
     const page = fake({ width: 1280, height: 752 }, { left: 0, top: 48 });
