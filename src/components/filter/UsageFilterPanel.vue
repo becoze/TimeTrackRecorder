@@ -4,6 +4,7 @@ import { computed, onMounted, onUnmounted, ref } from "vue";
 import Chevron from "../ui/Chevron.vue";
 import TimeScroller from "./TimeScroller.vue";
 import CalendarRange from "./CalendarRange.vue";
+import { vGridAnchor } from "../../composables/gridPlacement";
 import DurationRuler from "./DurationRuler.vue";
 import { COLOUR_CYCLE } from "../../lib/timeline/colourCycle";
 import { isoToDmy, parseDayInput } from "../../lib/filter/dateFormat";
@@ -255,7 +256,7 @@ function resetAll() {
           />
         </label>
       </div>
-      <div v-if="calFor" class="pop surface-float">
+      <div v-if="calFor" v-grid-anchor="{ align: 'start' }" class="pop surface-float">
         <CalendarRange
           :from="modelValue.dayFrom"
           :to="modelValue.dayTo"
@@ -293,7 +294,7 @@ function resetAll() {
           />
         </label>
       </div>
-      <div v-if="clockFor" class="pop clock-pop surface-float">
+      <div v-if="clockFor" v-grid-anchor="{ align: 'start' }" class="pop clock-pop surface-float">
         <TimeScroller
           :minutes="
             parseHmToMin(
@@ -438,25 +439,25 @@ function resetAll() {
 .filter {
   position: relative;
   width: min(24rem, 100%);
-  padding: var(--space-3);
-  padding-top: 1.7rem;
+  padding: var(--pad);
+  padding-top: var(--u-4);
   font-size: var(--size-body);
   color: var(--color-text);
 }
 .reset-all {
   position: absolute;
-  top: 6px;
-  right: 8px;
+  top: var(--u-1);
+  right: var(--u-1);
   border: none;
   background: transparent;
   cursor: pointer;
   font-size: var(--size-section);
-  line-height: 1;
-  padding: 2px 4px;
+  line-height: var(--control-h);
+  padding: 0 var(--u-1);
   color: var(--color-text);
 }
 .block {
-  margin-bottom: 14px;
+  margin-bottom: var(--u-2);
 }
 .block.last {
   margin-bottom: 0;
@@ -467,18 +468,15 @@ function resetAll() {
 .pop {
   position: absolute;
   z-index: 4;
-  top: 100%;
-  left: 0;
-  margin-top: 6px;
 }
 .clock-pop {
-  padding: 10px 12px 12px;
+  padding: var(--u-1) var(--pad) var(--pad);
 }
 .subj {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 6px;
+  margin-bottom: var(--u-1);
 }
 .lab {
   font-weight: 700;
@@ -496,12 +494,12 @@ function resetAll() {
 .cols {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  gap: var(--u-1);
 }
 .field {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: var(--u-1);
   min-width: 0;
 }
 .cap {
@@ -515,25 +513,26 @@ function resetAll() {
   width: 100%;
   box-sizing: border-box;
   border-radius: var(--radius-control);
-  padding: 5px 8px;
+  height: var(--control-h);
+  padding: 0 var(--u-1);
   font: inherit;
   background: var(--color-bg);
   color: var(--color-text);
   corner-shape: var(--corner-shape);
 }
 .inp.short {
-  width: 3.4rem;
+  width: 3.5rem;
 }
 .checks {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
+  gap: var(--u-2);
 }
 .checks label {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--u-1);
 }
 .checks input {
   accent-color: var(--color-accent);
@@ -542,8 +541,8 @@ function resetAll() {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-rows: auto auto;
-  column-gap: 8px;
-  row-gap: 3px;
+  column-gap: var(--u-1);
+  row-gap: var(--u-1);
   align-items: center;
 }
 .xfer {
@@ -554,22 +553,22 @@ function resetAll() {
 .xfer-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 22px;
+  gap: var(--u-1);
+  min-height: var(--control-h);
 }
 .side {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  min-height: 22px;
+  gap: var(--u-1);
+  min-height: var(--control-h);
 }
 .side.grow {
   flex: 1 1 auto;
 }
 .dot {
-  width: 20px;
-  height: 20px;
+  width: var(--u-2);
+  height: var(--u-2);
   border-radius: 999px;
   border: 1px solid var(--color-border);
   padding: 0;
@@ -590,7 +589,7 @@ function resetAll() {
 .div {
   width: 1px;
   align-self: stretch;
-  min-height: 18px;
+  min-height: var(--u-2);
   background: var(--color-border);
 }
 </style>

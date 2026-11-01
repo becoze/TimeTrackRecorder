@@ -175,7 +175,7 @@ function prevMonth() {
 <style scoped>
 .cal {
   width: 16rem;
-  padding: var(--space-2);
+  padding: var(--u-1);
 }
 .cal-head {
   display: flex;
@@ -183,14 +183,14 @@ function prevMonth() {
   align-items: center;
   font-size: var(--size-body);
   font-weight: 700;
-  margin-bottom: 6px;
+  margin-bottom: var(--u-1);
 }
 .nav {
   border: none;
   background: transparent;
   cursor: pointer;
   font: inherit;
-  padding: 0 6px;
+  padding: 0 var(--u-1);
 }
 .dow {
   display: grid;
@@ -198,12 +198,12 @@ function prevMonth() {
   text-align: center;
   font-size: var(--size-label);
   color: var(--color-text-muted);
-  margin-bottom: 4px;
+  margin-bottom: var(--u-1);
 }
 .weeks {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--u-1);
 }
 .week {
   display: grid;
@@ -213,7 +213,7 @@ function prevMonth() {
   position: relative;
   border: none;
   background: transparent;
-  height: 28px;
+  height: var(--control-h);
   padding: 0;
   font: inherit;
   font-size: var(--size-body);
@@ -236,8 +236,8 @@ function prevMonth() {
   z-index: 1;
   left: 50%;
   top: 50%;
-  width: 28px;
-  height: 28px;
+  width: var(--control-h);
+  height: var(--control-h);
   border-radius: 999px;
   background: var(--color-accent);
   transform: translate(-50%, -50%);

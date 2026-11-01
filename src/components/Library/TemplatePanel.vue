@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from "vue";
 import AoNoteEditor from "../Editor/AoNoteEditor.vue";
+import { vGridAnchor, vGridBlock } from "../../composables/gridPlacement";
 import TagPicker from "../ui/TagPicker.vue";
 import { COLOUR_CYCLE } from "../../lib/timeline/colourCycle";
 import type { Template } from "../../lib/models/types";
@@ -41,7 +42,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
 </script>
 
 <template>
-  <div class="panel surface-float">
+  <div v-grid-block class="panel surface-float">
     <div class="chrome">
       <button
         type="button"
@@ -90,7 +91,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
           :style="{ background: template.colour }"
           @click="emit('toggleColourPick')"
         />
-        <div v-if="colourPickOpen" class="swatches surface-float">
+        <div v-if="colourPickOpen" v-grid-anchor="{ align: 'start' }" class="swatches surface-float">
           <button
             v-for="hex in COLOUR_CYCLE"
             :key="hex"
@@ -129,21 +130,16 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
 
 <style scoped>
 .panel {
-  position: relative;
-  width: 280px;
-  max-width: 100%;
-  box-sizing: border-box;
-  padding: 8px 10px 10px;
   overflow: visible;
 }
 
 .field-block {
   font-size: var(--size-body);
-  margin-bottom: 10px;
+  margin-bottom: var(--u-1);
 }
 .lbl {
   display: block;
-  margin-bottom: 4px;
+  margin-bottom: var(--u-1);
   color: var(--color-text);
 }
 

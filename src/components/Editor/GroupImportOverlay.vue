@@ -43,7 +43,7 @@ const emit = defineEmits<{
 <style scoped>
 .empty {
   margin: 0;
-  padding: 8px 6px;
+  padding: var(--u-1);
   font-size: var(--size-body);
   color: var(--color-text-muted);
 }

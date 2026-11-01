@@ -3,6 +3,7 @@ import { computed } from "vue";
 import type { GroupTemplateMember } from "../../lib/models/types";
 import { formatDuration } from "../../lib/review/daySummary";
 import { formatRelStamp } from "../../lib/timeline/relAxis";
+import { vGridBlock } from "../../composables/gridPlacement";
 import {
   activityBlocks,
   formatMemberRange,
@@ -29,11 +30,11 @@ function onActivate(id: number) {
 
 <template>
   <section class="summary">
-    <header class="summary-header">
+    <header v-grid-block class="summary-header">
       <h1>Summary</h1>
     </header>
 
-    <section class="card total-card">
+    <section v-grid-block class="card total-card">
       <h2 class="card-title">Duration</h2>
       <dl class="dur-grid">
         <div>
@@ -51,12 +52,12 @@ function onActivate(id: number) {
       </p>
     </section>
 
-    <section class="card">
+    <section v-grid-block class="card">
       <h2 class="card-title">By category</h2>
       <p class="hint">Not built yet.</p>
     </section>
 
-    <section class="card">
+    <section v-grid-block class="card">
       <h2 class="card-title">Activities</h2>
       <p v-if="blocks.length === 0" class="muted empty">
         Nothing recorded.
@@ -102,12 +103,12 @@ function onActivate(id: number) {
   height: 100%;
   min-height: 0;
   overflow: auto;
-  padding: var(--space-4);
+  padding: var(--pad);
   box-sizing: border-box;
 }
 
 .summary-header {
-  margin-bottom: var(--space-4);
+  margin-bottom: var(--gap);
 }
 
 .summary h1 {
@@ -120,12 +121,12 @@ function onActivate(id: number) {
 .dur-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: var(--space-3);
-  margin: 0 0 var(--space-2);
+  gap: var(--u-2);
+  margin: 0 0 var(--u-1);
 }
 
 .dur-grid dt {
-  margin: 0 0 4px;
+  margin: 0;
   font-size: var(--size-body);
   color: var(--color-text-muted);
 }
@@ -149,11 +150,11 @@ function onActivate(id: number) {
 .activity-blocks {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--u-2);
 }
 
 .day-head {
-  margin: 0 0 var(--space-2);
+  margin: 0 0 var(--u-1);
   font-size: var(--size-body);
   font-weight: 700;
   letter-spacing: 0.04em;

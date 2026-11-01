@@ -1,4 +1,4 @@
-// Quality ratchet (V3.3 T35) — the coverage, duplication, raw-colour, raw-type and raw-corner steps of `npm run check`.
+// Quality ratchet (V3.3 T35) — the coverage, duplication, raw-colour, raw-type, raw-corner and raw-spacing steps of `npm run check`.
 //
 // Each metric passes when its percentage holds OR its absolute count did not get worse.
 // Ratios alone fail when a task deletes well-tested or unique code (the count improves,
@@ -27,6 +27,15 @@ const RULE = /\{([^{}]*)\}/g;
 const RADIUS = /border(?:-(?:top|bottom)-(?:left|right))?-radius:([^;]+);/g;
 const RADIUS_OK = new Set(["var(--radius-block)", "var(--radius-control)", "0", "50%", "999px"]);
 const CORNER_SHAPE = "corner-shape: var(--corner-shape)";
+// Spacing and sizes on the 8px unit (V3.2 T25, CP-10): a px value in a spacing, inset or size property
+// is a multiple of 8, or 1–3px (a line). Positions set from script come from lib/layout/grid.ts.
+const DECL = /^\s*([a-z-]+)\s*:([^;]+)/;
+const SPACING_PROPS = new Set([
+  ...["padding", "margin"].flatMap((p) => [p, ...["top", "right", "bottom", "left", "inline", "block"].map((s) => `${p}-${s}`)]),
+  ...["gap", "row-gap", "column-gap", "top", "right", "bottom", "left", "inset"],
+  ...["width", "height", "min-width", "min-height", "max-width", "max-height"],
+]);
+const PX = /(?<![\w.-])(\d+(?:\.\d+)?)px/g;
 
 const read = (path) => JSON.parse(readFileSync(path, "utf8"));
 const base = read(BASELINE);
@@ -107,15 +116,29 @@ function countCorners() {
   report("raw corners", "rawCorners", hits);
 }
 
+// Raw spacing, declaration by declaration: every px value off the 8px unit and wider than a line.
+function countSpacing() {
+  const hits = [];
+  for (const file of sourceFiles(/\.(vue|css)$/, TYPE_HOMES)) {
+    readFileSync(file, "utf8").split("\n").forEach((line, i) => {
+      const decl = DECL.exec(line);
+      if (!decl || !SPACING_PROPS.has(decl[1])) return;
+      for (const [px, n] of decl[2].matchAll(PX)) if (Number(n) > 3 && Number(n) % 8 !== 0) hits.push(`${file}:${i + 1} ${px}`);
+    });
+  }
+  report("raw spacing", "rawSpacing", hits);
+}
+
 countLiterals({ name: "raw colours", key: "rawColours", patterns: [RAW_COLOUR], homes: COLOUR_HOMES, ext: /\.(vue|css|ts)$/ });
 countLiterals({ name: "raw type", key: "rawType", patterns: RAW_TYPE, homes: TYPE_HOMES, ext: /\.(vue|css)$/ });
 countCorners();
+countSpacing();
 
 for (const [name, ratio, count, ok] of rows) {
   console.log(`${ok ? "ok  " : "FAIL"} ${name.padEnd(20)} ${ratio.padEnd(28)} ${count}`);
 }
 if (failures.length > 0) {
-  console.error(`\nRatchet failed: ${failures.join(", ")}. Coverage and duplication fail when percentage and count both got worse; raw colours, raw type and raw corners when the count grew.`);
+  console.error(`\nRatchet failed: ${failures.join(", ")}. Coverage and duplication fail when percentage and count both got worse; raw colours, raw type, raw corners and raw spacing when the count grew.`);
   process.exit(1);
 }
 if (JSON.stringify(next) !== JSON.stringify(base)) {

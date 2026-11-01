@@ -17,7 +17,7 @@ import { useGroupTemplates } from "../composables/useGroupTemplates";
 import { useGroupMembers } from "../composables/useGroupMembers";
 import { CREATE_METHOD_OPTIONS, type CreateMethod } from "../composables/useCreateMethod";
 import { useRightClickExit } from "../composables/useRightClickExit";
-import { useGridBlock } from "../composables/useGridBlock";
+import { vGridBlock } from "../composables/gridPlacement";
 import {
   isHomeTextEditTarget,
   peelCalOrCreate,
@@ -58,9 +58,6 @@ const {
   addPomodoro,
 } = useGroupMembers();
 const canvasRef = ref<{ abortIncompleteCreate: () => boolean } | null>(null);
-/** The header band wraps at narrow widths; it stretches to whole squares so the split starts on a line (T25 CHK-7). */
-const headRef = ref<HTMLElement | null>(null);
-useGridBlock(headRef);
 const importOpen = ref(false);
 const builderOpen = ref(route.query.pomodoro === "1");
 const builderFail = ref<string | null>(null);
@@ -274,7 +271,8 @@ onUnmounted(() => {
     class="sandbox"
     @contextmenu="onContextMenu"
   >
-    <header ref="headRef" class="sandbox-head">
+    <!-- The band wraps at narrow widths; it stretches to whole squares so the split starts on a line (T25 CHK-7). -->
+    <header v-grid-block class="sandbox-head">
       <button type="button" class="btn back" @click="goBack">← Groups</button>
       <input
         v-model="nameDraft"
@@ -390,10 +388,10 @@ onUnmounted(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: var(--u-1);
   flex: 0 0 auto;
   margin-bottom: var(--gap);
-  padding: 8px 12px;
+  padding: var(--u-1) var(--pad);
   background: var(--color-surface);
 }
 .back {
@@ -402,13 +400,14 @@ onUnmounted(() => {
 .name {
   flex: 1 1 auto;
   min-width: 0;
-  background: var(--color-bg);
-  color: var(--color-text);
-  border-radius: var(--radius-control);
-  padding: 6px 10px;
+  height: var(--control-h);
   font: inherit;
   font-size: var(--size-body);
   font-weight: 700;
+  color: var(--color-text);
+  background: var(--color-bg);
+  padding: 0 var(--u-1);
+  border-radius: var(--radius-control);
   corner-shape: var(--corner-shape);
 }
 .segment {
@@ -417,9 +416,6 @@ onUnmounted(() => {
 .import-wrap {
   position: relative;
   flex: 0 0 auto;
-}
-.import-btn {
-  padding: 6px 12px;
 }
 .import-btn:disabled {
   opacity: 0.45;
@@ -436,7 +432,7 @@ onUnmounted(() => {
   flex: 1 1 auto;
 }
 .err {
-  margin: var(--space-4);
+  margin: var(--pad);
   padding-left: 8px;
   border-left: 2px solid var(--color-danger);
   color: var(--color-text);

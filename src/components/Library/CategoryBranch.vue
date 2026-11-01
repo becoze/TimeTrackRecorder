@@ -200,8 +200,8 @@ const kidsStyle = computed(() => ({
 
 <style scoped>
 .branch {
-  --tag-gutter: 20px;
-  --tag-row-mid: 17px;
+  --tag-gutter: var(--u-2);
+  --tag-row-mid: calc(var(--control-h) / 2); /* the chip's middle */
   list-style: none;
 }
 .branch.moving .tag-row {
@@ -211,8 +211,10 @@ const kidsStyle = computed(() => ({
   position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 34px;
+  gap: var(--u-1);
+  /* A 32 slot: the 24 chip on the line, the 8 gap under it (T25), like every block's trailing gap. */
+  min-height: var(--u-4);
+  padding-bottom: var(--gap);
 }
 .chev,
 .tag-btn,
@@ -229,7 +231,7 @@ const kidsStyle = computed(() => ({
   top: 0;
   z-index: 1;
   width: var(--tag-gutter);
-  height: 34px;
+  height: var(--control-h);
   display: inline-flex;
   align-items: center;
   justify-content: center;

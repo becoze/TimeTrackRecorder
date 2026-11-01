@@ -23,6 +23,7 @@ import DialogShell from "../ui/DialogShell.vue";
 import { useCategories } from "../../composables/useCategories";
 import { useTemplates } from "../../composables/useTemplates";
 import { usePlans } from "../../composables/usePlans";
+import { vGridBlock } from "../../composables/gridPlacement";
 
 const {
   selected,
@@ -581,7 +582,8 @@ onUnmounted(() => {
     </header>
 
     <div class="editor-body">
-      <section v-if="plan" class="plan-block">
+      <!-- 32: its margin and the body gap follow it. -->
+      <section v-if="plan" v-grid-block="32" class="plan-block">
         <p class="label">Class</p>
         <p class="plan-name">{{ plan.name }}</p>
         <label class="field">
@@ -878,7 +880,7 @@ onUnmounted(() => {
 .editor-head-actions {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--u-1);
   flex-shrink: 0;
 }
 
@@ -892,7 +894,7 @@ onUnmounted(() => {
 
 .field--row {
   flex-direction: row;
-  gap: var(--space-3);
+  gap: var(--u-2);
 }
 
 .grow {
@@ -902,13 +904,13 @@ onUnmounted(() => {
 .schedule-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: var(--space-3);
+  gap: var(--u-2);
 }
 
 .kind-switches {
   grid-column: 1 / -1;
   display: flex;
-  gap: 8px;
+  gap: var(--u-1);
 }
 
 .doing-end {
@@ -918,7 +920,7 @@ onUnmounted(() => {
 .label {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--u-1);
 }
 
 .overnight-tag {
@@ -928,7 +930,7 @@ onUnmounted(() => {
   text-transform: none;
   color: var(--color-accent);
   background: var(--color-bg);
-  padding: 1px 5px;
+  padding: 0 var(--u-1);
   border-radius: 2px;
   line-height: var(--lh-label);
 }
@@ -943,8 +945,8 @@ onUnmounted(() => {
 .plan-block {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  margin-bottom: var(--space-4);
+  gap: var(--u-1);
+  margin-bottom: var(--u-2);
 }
 
 .plan-name {
@@ -958,14 +960,15 @@ onUnmounted(() => {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--u-1);
 }
 
 .plan-member {
   width: 100%;
   text-align: left;
   background: var(--color-bg);
-  padding: 6px 8px;
+  height: var(--control-h);
+  padding: 0 var(--u-1);
   color: inherit;
   cursor: pointer;
   border-radius: var(--radius-control);

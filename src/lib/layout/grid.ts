@@ -25,3 +25,47 @@ function snapUp(px: number, step: number): number {
 export function stretchToSlot(content: number, grid = GRID_PX, gap = GAP_PX): number {
   return snapUp(content + gap, grid) - gap;
 }
+
+export type Box = { left: number; top: number; right: number; bottom: number };
+export type Point = { x: number; y: number };
+
+/** The line at or after `v`, for lines at `origin` + n squares (lines move with scrolled content, T25 CHK-2). */
+function lineAtOrAfter(v: number, origin: number): number {
+  return origin + snapUp(v - origin, GRID_PX);
+}
+
+/** The line at or before `v`, for lines at `origin` + n squares. */
+export function lineAtOrBefore(v: number, origin: number): number {
+  return origin + snapDown(v - origin);
+}
+
+/**
+ * Where an anchored pop-up goes (T25 Q5c), in the coordinates of its inputs: its top on the first
+ * line at least one gap below the anchor, its aligned side on the line at or outside the anchor's
+ * side, its size whole squares (width rounded down, so a pop-up as wide as its field stays inside
+ * it; height up, so the content fits). It flips above, or to the other side, only when this side
+ * runs out of the frame and the other fits.
+ */
+export function placePopup(p: {
+  anchor: Box;
+  size: { width: number; height: number };
+  align: "start" | "end";
+  frame: Box;
+  origin: Point;
+}): Box {
+  const { anchor, frame, origin } = p;
+  const w = Math.max(GRID_PX, snapDown(p.size.width));
+  const h = snapUp(p.size.height, GRID_PX);
+
+  let top = lineAtOrAfter(anchor.bottom + GAP_PX, origin.y);
+  const above = lineAtOrBefore(anchor.top - GAP_PX, origin.y) - h;
+  if (top + h > frame.bottom && above >= frame.top) top = above;
+
+  const startLeft = lineAtOrBefore(anchor.left, origin.x);
+  const endLeft = lineAtOrAfter(anchor.right, origin.x) - w;
+  let left = p.align === "start" ? startLeft : endLeft;
+  if (p.align === "start" && left + w > frame.right && endLeft >= frame.left) left = endLeft;
+  if (p.align === "end" && left < frame.left && startLeft + w <= frame.right) left = startLeft;
+
+  return { left, top, right: left + w, bottom: top + h };
+}

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import UsageFilterPanel from "../filter/UsageFilterPanel.vue";
+import { vGridAnchor, vGridBlock } from "../../composables/gridPlacement";
 import Chevron from "../ui/Chevron.vue";
 import { COLOUR_CYCLE } from "../../lib/timeline/colourCycle";
 import { isDotUtc } from "../../lib/timeline/aoInterval";
@@ -40,7 +41,7 @@ const id = () => props.category.id;
 </script>
 
 <template>
-  <div class="panel surface-float">
+  <div v-grid-block class="panel surface-float">
     <div class="chrome">
       <button
         type="button"
@@ -93,7 +94,7 @@ const id = () => props.category.id;
           :style="{ background: category.colour || 'var(--color-border)' }"
           @click="emit('toggleColourPick', id())"
         />
-        <div v-if="colourPickFor === id()" class="swatches surface-float">
+        <div v-if="colourPickFor === id()" v-grid-anchor="{ align: 'start' }" class="swatches surface-float">
           <button
             v-for="hex in COLOUR_CYCLE"
             :key="hex"
@@ -129,6 +130,7 @@ const id = () => props.category.id;
       </button>
       <UsageFilterPanel
         v-if="usageOpen[id()] && filterOpen === id() && filters[id()]"
+        v-grid-anchor="{ align: 'end' }"
         class="filter-pop"
         :model-value="filters[id()]"
         :default-colours="defaultColours"
@@ -161,14 +163,6 @@ const id = () => props.category.id;
 <style scoped src="../../styles/shared/panel.css"></style>
 
 <style scoped>
-.panel {
-  position: relative;
-  width: 280px;
-  max-width: 100%;
-  box-sizing: border-box;
-  padding: 8px 10px 10px;
-}
-
 .used-row {
   position: relative;
   display: flex;
@@ -187,7 +181,7 @@ const id = () => props.category.id;
   padding: 0;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--u-1);
 }
 .filt {
   display: inline-flex;
@@ -207,15 +201,13 @@ const id = () => props.category.id;
 .filter-pop {
   position: absolute;
   z-index: 8;
-  top: calc(100% + 4px);
-  right: 0;
   margin: 0;
 }
 .usage {
   list-style: none;
   margin: 8px 0 0;
   padding: 0;
-  max-height: calc(7 * 1.7rem);
+  max-height: calc(7 * var(--control-h));
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-gutter: stable;
@@ -239,10 +231,10 @@ const id = () => props.category.id;
 }
 .usage li {
   display: grid;
-  grid-template-columns: 18px 4.6rem minmax(0, 1fr) 4.8rem;
+  grid-template-columns: 18px 4.5rem minmax(0, 1fr) 5rem;
   align-items: center;
-  column-gap: 6px;
-  height: 1.7rem;
+  column-gap: var(--u-1);
+  height: var(--control-h);
   font-size: var(--size-label);
   white-space: nowrap;
   cursor: pointer;

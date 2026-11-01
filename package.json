@@ -17,6 +17,7 @@
     "check": "vue-tsc --noEmit && tsc --noEmit -p tsconfig.node.json && npm run lint && npm run dup && npm run dead && npm run coverage && npm run ratchet && npm run audit:deps",
     "capture": "node scripts/capture/capture.mjs",
     "capture:diff": "node scripts/capture/capture.mjs --diff",
+    "capture:grid": "node scripts/capture/capture.mjs --grid",
     "ratchet": "node scripts/ratchet.mjs"
   },
   "dependencies": {

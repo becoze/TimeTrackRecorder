@@ -20,8 +20,8 @@
 
 .swatch {
   flex: 0 0 auto;
-  width: 14px;
-  height: 14px;
+  width: var(--u-2);
+  height: var(--u-2);
   border-radius: 999px;
   border: 1px solid var(--color-border);
 }

@@ -45,14 +45,13 @@
   --grid: 16px;
   --u-1: var(--unit);
   --u-2: calc(var(--unit) * 2);
+  --u-3: calc(var(--unit) * 3);
+  --u-4: calc(var(--unit) * 4);
   --gap: var(--u-1);
-
-  --space-1: 0.25rem;
-  --space-2: 0.5rem;
-  --space-3: 0.75rem;
-  --space-4: 1rem;
-  --space-5: 1.5rem;
-  --space-6: 2rem;
+  --pad: var(--u-2); /* block padding */
+  --control-h: var(--u-3); /* buttons, fields, chips, segments, list rows */
+  /* A fluid block's width: the widest 16n − 8 that fits (T25 Q5b); the % resolves where it is used. */
+  --grid-fit: calc(round(down, 100% + var(--gap), var(--grid)) - var(--gap));
 
   /* Corners (V3.2 T24, CP-8): free-standing blocks soft, controls 8px; discs and pills stay round,
      page panes square. Settings → Corners switches the mode (below). */

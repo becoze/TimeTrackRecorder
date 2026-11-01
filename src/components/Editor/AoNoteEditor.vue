@@ -178,7 +178,7 @@ const isWysiwyg = computed(() => tab.value === "wysiwyg");
 .ao-note-editor {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--u-1);
   min-width: 0;
 }
 
@@ -200,7 +200,8 @@ const isWysiwyg = computed(() => tab.value === "wysiwyg");
   font-weight: 700;
   letter-spacing: var(--tracking-label);
   text-transform: uppercase;
-  padding: 5px 10px;
+  height: var(--control-h);
+  padding: 0 var(--u-1);
   cursor: pointer;
   line-height: var(--lh-label);
 }
@@ -229,7 +230,7 @@ const isWysiwyg = computed(() => tab.value === "wysiwyg");
 
 .note-panel--wysiwyg :deep(.tiptap) {
   outline: none;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--u-1);
   min-height: 7.5rem;
   font-size: var(--size-body);
   line-height: var(--lh-prose);

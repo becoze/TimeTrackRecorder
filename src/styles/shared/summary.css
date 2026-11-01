@@ -12,10 +12,10 @@
 
 .activity-row {
   display: grid;
-  grid-template-columns: 10px 1fr auto;
-  gap: var(--space-3);
+  grid-template-columns: var(--u-1) 1fr auto;
+  gap: var(--u-1);
   align-items: center;
-  padding: var(--space-2) 0;
+  padding: var(--u-1) 0;
   border-top: 1px solid var(--color-border);
   cursor: pointer;
   border-radius: var(--radius-control);
@@ -36,8 +36,8 @@
 }
 
 .swatch {
-  width: 10px;
-  height: 10px;
+  width: var(--u-1);
+  height: var(--u-1);
   border-radius: 2px;
   flex-shrink: 0;
 }
@@ -45,7 +45,6 @@
 .activity-main {
   display: flex;
   flex-direction: column;
-  gap: 2px;
   min-width: 0;
 }
 

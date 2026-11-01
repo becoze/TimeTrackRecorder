@@ -15,6 +15,7 @@ import CategoryTag from "../../components/Library/CategoryTag.vue";
 import DialogShell from "../../components/ui/DialogShell.vue";
 import { useCategories } from "../../composables/useCategories";
 import { useActivities } from "../../composables/useActivities";
+import { gridOrigin, vGridAnchor, vGridBlock } from "../../composables/gridPlacement";
 import {
   applyMoveInMemory,
   CATEGORY_DRAG_THRESHOLD_PX,
@@ -28,6 +29,7 @@ import {
 } from "../../lib/categories/drag";
 import { buildCategoryTree } from "../../lib/categories/nest";
 import { tagUsage } from "../../lib/categories/usage";
+import { lineAtOrBefore } from "../../lib/layout/grid";
 import {
   applyUsageFilter,
   defaultSelectedColours,
@@ -185,23 +187,6 @@ function confirmAsk() {
   closeAsk();
   jumpAo(ask.id);
 }
-
-const askStyle = computed(() => {
-  const ask = jumpAsk.value;
-  const dock = panelDockRef.value;
-  if (!ask || !dock) return {};
-  const w = 196;
-  const h = 108;
-  const boxW = dock.clientWidth;
-  const boxH = dock.clientHeight;
-  let left = ask.x + 8;
-  if (left + w > boxW - 8) left = ask.x - w - 8;
-  if (left < 8) left = 8;
-  let top = ask.y;
-  if (top + h > boxH - 8) top = Math.max(8, boxH - h - 8);
-  if (top < 8) top = 8;
-  return { left: `${left}px`, top: `${top}px` };
-});
 
 const openCat = computed(() => {
   const id = openId.value;
@@ -722,7 +707,8 @@ function syncConnector() {
   connector.value = { d, width: o.width, height: o.height };
 }
 
-const USAGE_LIST_RESERVE_PX = 8 + 7 * 1.7 * 16;
+/** The usage list's top margin + 7 rows of 24px (CategoryPanel.vue `.usage`). */
+const USAGE_LIST_RESERVE_PX = 8 + 7 * 24;
 
 function panelMaxHeight(): number {
   const dock = panelDockRef.value;
@@ -757,7 +743,9 @@ function syncPanelFollow() {
   if (r.bottom < clip.top) next = minTop;
   else if (r.top > clip.bottom) next = maxTop;
   else next = r.top - bodyBox.top;
-  panelTop.value = Math.min(maxTop, Math.max(minTop, next));
+  // Its top rounds down to a grid line; the clamp stays as it was (V3.2 T25 CHK-3).
+  const top = Math.min(maxTop, Math.max(minTop, next));
+  panelTop.value = lineAtOrBefore(bodyBox.top + top, gridOrigin(body).y) - bodyBox.top;
 }
 
 function syncChrome() {
@@ -789,6 +777,7 @@ function confirmDelete() {
   <section class="page">
     <div
       ref="treeCardRef"
+      v-grid-block
       class="tree-card"
       :class="{ dnd: movingId != null }"
     >
@@ -882,8 +871,8 @@ function confirmDelete() {
           <div
             v-if="jumpAsk"
             ref="jumpAskEl"
+            v-grid-anchor="{ align: 'start', point: jumpAsk }"
             class="jump-ask surface-float"
-            :style="askStyle"
           >
             <p class="jump-ask-title">Show on canvas?</p>
             <label class="jump-ask-skip">
@@ -945,7 +934,7 @@ function confirmDelete() {
 .tree {
   list-style: none;
   margin: 0;
-  padding: 0 0 0 20px;
+  padding: 0 0 0 var(--u-2);
 }
 .insert-line {
   position: absolute;
@@ -984,8 +973,8 @@ function confirmDelete() {
 .jump-ask {
   position: absolute;
   z-index: 6;
-  width: 196px;
-  padding: 10px;
+  width: 192px;
+  padding: var(--u-1);
 }
 .jump-ask-title {
   margin: 0 0 8px;
@@ -996,15 +985,15 @@ function confirmDelete() {
 .jump-ask-skip {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin: 0 0 10px;
+  gap: var(--u-1);
+  margin: 0 0 var(--u-1);
   font-size: var(--size-body);
   color: var(--color-text-muted);
 }
 .jump-ask-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 6px;
+  gap: var(--u-1);
 }
 .jump-ask-btn {
   border-radius: var(--radius-control);
@@ -1013,7 +1002,8 @@ function confirmDelete() {
   color: var(--color-text);
   font: inherit;
   font-size: var(--size-body);
-  padding: 3px 10px;
+  height: var(--control-h);
+  padding: 0 var(--u-1);
   cursor: pointer;
 }
 .jump-ask-btn.ok {

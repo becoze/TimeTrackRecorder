@@ -17,6 +17,7 @@ import { useTemplates } from "../composables/useTemplates";
 import { useGroupTemplates } from "../composables/useGroupTemplates";
 import { usePlans } from "../composables/usePlans";
 import { useGroupMembers } from "../composables/useGroupMembers";
+import { vGridBlock } from "../composables/gridPlacement";
 import { exportToFile, importFromFile } from "../lib/sync/fileDialogs";
 import type { ImportMode } from "../lib/sync/types";
 
@@ -142,9 +143,9 @@ function confirmReplaceImport() {
 
 <template>
   <section class="settings">
-    <h1>Settings</h1>
+    <h1 v-grid-block>Settings</h1>
 
-    <section class="card">
+    <section v-grid-block class="card">
       <h2 class="card-title">Create method</h2>
       <p class="card-desc">
         How new activities are placed on the timeline. Does not change existing
@@ -167,7 +168,7 @@ function confirmReplaceImport() {
       </ul>
     </section>
 
-    <section class="card">
+    <section v-grid-block class="card">
       <h2 class="card-title">Motion</h2>
       <p class="card-desc">
         Springs, page fades, and calendar motion. Also respects the system
@@ -187,7 +188,7 @@ function confirmReplaceImport() {
       </p>
     </section>
 
-    <section class="card">
+    <section v-grid-block class="card">
       <h2 class="card-title">Corners</h2>
       <p class="card-desc">
         The corner of cards, pop-ups and buttons. Round is a circular arc;
@@ -201,7 +202,7 @@ function confirmReplaceImport() {
       />
     </section>
 
-    <section class="card">
+    <section v-grid-block class="card">
       <h2 class="card-title">Desktop</h2>
       <p class="card-desc">
         Mouse shortcuts on the Home screen (timeline and review panes).
@@ -221,7 +222,7 @@ function confirmReplaceImport() {
       </p>
     </section>
 
-    <section class="card">
+    <section v-grid-block class="card">
       <h2 class="card-title">Data</h2>
       <p class="card-desc">
         Manual backup and sync between devices. No login — move the JSON file
@@ -280,7 +281,7 @@ function confirmReplaceImport() {
       </p>
     </section>
 
-    <section class="card">
+    <section v-grid-block class="card">
       <h2 class="card-title">Database</h2>
       <p class="db-line">
         <span class="db-state">DB connected</span>
@@ -314,23 +315,19 @@ function confirmReplaceImport() {
 <style scoped>
 .settings {
   max-width: 36rem;
+  padding: var(--pad) var(--pad) var(--u-3);
   position: relative;
 }
 
 .settings h1 {
-  margin: 0 0 var(--space-4);
+  margin: 0 0 var(--gap);
   font-size: var(--size-page);
   font-weight: 700;
   line-height: var(--lh-page);
 }
 
-/* Settings sets a smaller gap under the title: its description follows. */
-.card-title {
-  margin-bottom: var(--space-2);
-}
-
 .card-desc {
-  margin: 0 0 var(--space-3);
+  margin: 0 0 var(--u-1);
   font-size: var(--size-body);
   color: var(--color-text-muted);
   line-height: var(--lh-prose);
@@ -339,7 +336,7 @@ function confirmReplaceImport() {
 .check-row {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--u-1);
   font-size: var(--size-body);
   font-weight: 700;
   color: var(--color-text);
@@ -355,7 +352,7 @@ function confirmReplaceImport() {
 }
 
 .check-hint {
-  margin: var(--space-2) 0 0;
+  margin: var(--u-1) 0 0;
   font-size: var(--size-body);
   color: var(--color-text-muted);
   line-height: var(--lh-body);
@@ -364,14 +361,15 @@ function confirmReplaceImport() {
 .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
-  margin-bottom: var(--space-3);
+  gap: var(--u-1);
+  margin-bottom: var(--u-1);
 }
 
 .btn {
   background: var(--color-bg);
   color: var(--color-text);
-  padding: var(--space-2) var(--space-3);
+  height: var(--control-h);
+  padding: 0 var(--u-1);
   font: inherit;
   font-size: var(--size-body);
   font-weight: 700;
@@ -409,8 +407,8 @@ function confirmReplaceImport() {
 }
 
 .hints {
-  margin: var(--space-3) 0 0;
-  padding-left: 1.1em;
+  margin: var(--u-1) 0 0;
+  padding-left: var(--u-2);
   font-size: var(--size-body);
   color: var(--color-text-muted);
   line-height: var(--lh-body);
@@ -421,7 +419,7 @@ function confirmReplaceImport() {
 }
 
 .status {
-  margin: var(--space-3) 0 0;
+  margin: var(--u-1) 0 0;
   font-size: var(--size-body);
   line-height: var(--lh-body);
   word-break: break-all;

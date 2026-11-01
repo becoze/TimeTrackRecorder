@@ -1,5 +1,14 @@
 /* Library side panels shared by the tag editor panel and the template editor (V3.3 T44). Included scoped in each. */
 
+/* The panel frame: 17 squares wide (T25 CHK-3). */
+.panel {
+  position: relative;
+  width: 272px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: var(--u-1) var(--pad) var(--pad);
+}
+
 .chrome {
   display: flex;
   align-items: center;
@@ -8,8 +17,8 @@
 }
 
 .icon-btn {
-  width: 22px;
-  height: 22px;
+  width: var(--control-h);
+  height: var(--control-h);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -27,15 +36,15 @@
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 10px;
+  gap: var(--u-1);
   font-size: var(--size-body);
-  margin-bottom: 10px;
+  margin-bottom: var(--u-1);
 }
 
 .inline {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--u-1);
   white-space: nowrap;
 }
 
@@ -54,7 +63,8 @@
   min-width: 0;
   width: 100%;
   border-radius: var(--radius-control);
-  padding: 4px 6px;
+  height: var(--control-h);
+  padding: 0 var(--u-1);
   font: inherit;
   background: var(--color-bg);
   color: var(--color-text);
@@ -62,8 +72,8 @@
 }
 
 .swatch-one {
-  width: 18px;
-  height: 18px;
+  width: var(--u-2);
+  height: var(--u-2);
   border-radius: 999px;
   border: 1px solid var(--color-border);
   padding: 0;
@@ -73,19 +83,17 @@
 .swatches {
   position: absolute;
   z-index: 6;
-  top: calc(100% + 4px);
-  left: 0;
-  width: 10.5rem;
+  width: 10rem;
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--u-1);
   margin: 0;
-  padding: 8px;
+  padding: var(--u-1);
 }
 
 .swatch {
-  width: 18px;
-  height: 18px;
+  width: var(--u-2);
+  height: var(--u-2);
   border: none;
   border-radius: var(--radius-control);
   cursor: pointer;

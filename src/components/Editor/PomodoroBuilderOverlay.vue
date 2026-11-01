@@ -168,8 +168,8 @@ function submit() {
   max-height: min(32rem, 70vh);
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 12px;
+  gap: var(--u-2);
+  padding: var(--pad);
 }
 .metrics {
   display: grid;
@@ -179,7 +179,7 @@ function submit() {
 .metric {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--u-1);
   font-size: var(--size-body);
   font-weight: 700;
 }
@@ -187,7 +187,7 @@ function submit() {
   width: 100%;
   box-sizing: border-box;
   border-radius: var(--radius-control);
-  padding: 10px 8px;
+  padding: var(--u-1);
   background: var(--color-bg);
   color: var(--color-text);
   font: inherit;
@@ -201,14 +201,15 @@ function submit() {
 .switch-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--u-1);
   font-size: var(--size-body);
   font-weight: 700;
 }
+/* A drawn switch: 40 × 24 track, 16px knob inset 4px (its inset is drawing, not spacing). */
 .switch {
-  width: 36px;
-  height: 20px;
-  padding: 2px;
+  width: calc(var(--unit) * 5);
+  height: var(--control-h);
+  padding: 4px;
   border-radius: 999px;
   background: var(--color-bg);
   cursor: pointer;
@@ -219,8 +220,8 @@ function submit() {
 }
 .switch-knob {
   display: block;
-  width: 14px;
-  height: 14px;
+  width: var(--u-2);
+  height: var(--u-2);
   border-radius: 999px;
   background: var(--color-surface);
   transition: transform 120ms ease;
@@ -231,18 +232,19 @@ function submit() {
 .topics {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px 12px;
+  gap: var(--u-1) var(--u-2);
 }
 .field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--u-1);
   font-size: var(--size-body);
   font-weight: 700;
 }
 .field input {
   border-radius: var(--radius-control);
-  padding: 6px 8px;
+  height: var(--control-h);
+  padding: 0 var(--u-1);
   background: var(--color-bg);
   color: var(--color-text);
   font: inherit;
@@ -255,11 +257,11 @@ function submit() {
   display: flex;
   flex-wrap: wrap;
   align-content: start;
-  gap: 6px;
+  gap: var(--u-1);
 }
 .swatch {
-  width: calc(18px * 1.3);
-  height: calc(18px * 1.3);
+  width: var(--control-h);
+  height: var(--control-h);
   border-radius: 999px;
   border: 2px solid transparent;
   padding: 0;

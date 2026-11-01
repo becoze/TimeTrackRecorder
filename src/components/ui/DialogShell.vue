@@ -50,20 +50,20 @@ onUnmounted(() => {
   z-index: 50;
   display: grid;
   place-items: center;
-  padding: var(--space-4);
+  padding: var(--pad);
   background: var(--backdrop);
 }
 
 .dialog {
   width: min(24rem, 100%);
-  padding: var(--space-4);
+  padding: var(--pad);
   background: var(--color-surface);
   border-radius: var(--radius-block);
   corner-shape: var(--corner-shape);
 }
 
 .dialog-title {
-  margin: 0 0 var(--space-2);
+  margin: 0 0 var(--u-1);
   font-size: var(--size-title);
   line-height: var(--lh-title);
   font-weight: 700;
@@ -71,7 +71,7 @@ onUnmounted(() => {
 
 /* The body comes from the page; type and colour inherit, the margin is reset here (T24 CHK-3). */
 .dialog-body {
-  margin: 0 0 var(--space-4);
+  margin: 0 0 var(--u-2);
   font-size: var(--size-body);
   line-height: var(--lh-prose);
   color: var(--color-text-muted);
@@ -85,6 +85,6 @@ onUnmounted(() => {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: var(--space-2);
+  gap: var(--u-1);
 }
 </style>

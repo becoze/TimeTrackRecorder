@@ -41,7 +41,8 @@ const emit = defineEmits<{ "update:modelValue": [value: T] }>();
 .segment-btn {
   border: none;
   background: transparent;
-  padding: 6px 12px;
+  height: var(--control-h);
+  padding: 0 var(--u-1);
   font: inherit;
   font-size: var(--size-body);
   font-weight: 700;

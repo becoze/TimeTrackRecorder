@@ -1,8 +1,10 @@
 <script setup lang="ts">
 // One floating pop-up box (V3.3 T49): Insert plan (Review), Import and the Pomodoro builder
-// (sandbox). It opens 4px under its button, right-aligned, and closes on a pointer down outside
+// (sandbox). It opens on the grid lines under its button, right-aligned (V3.2 T25 Q5c: the
+// wrapper around the button is the anchor), and closes on a pointer down outside
 // `guard` or on Esc — both caught before other handlers. Size and content stay with each pop-up.
 import { onMounted, onUnmounted } from "vue";
+import { vGridAnchor } from "../../composables/gridPlacement";
 
 const props = withDefaults(
   defineProps<{
@@ -40,7 +42,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <component :is="tag" class="popover surface-float">
+  <component :is="tag" v-grid-anchor="{ align: 'end' }" class="popover surface-float">
     <slot />
   </component>
 </template>
@@ -48,8 +50,6 @@ onUnmounted(() => {
 <style scoped>
 .popover {
   position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
   z-index: 8;
   overflow: auto;
 }

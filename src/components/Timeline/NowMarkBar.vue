@@ -60,11 +60,11 @@ function onNow(e: MouseEvent) {
 <style scoped>
 .now-mark-bar {
   position: absolute;
-  right: 10px;
+  right: var(--u-1);
   z-index: 2;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--u-1);
   transform: translateY(-50%);
   pointer-events: auto;
   font-family: var(--font-sans);
@@ -73,7 +73,7 @@ function onNow(e: MouseEvent) {
 
 .now-mark-bar__btn {
   margin: 0;
-  padding: 2px 7px;
+  padding: 0 var(--u-1);
   border-radius: var(--radius-control);
   background: var(--color-bg);
   color: var(--color-text-muted);

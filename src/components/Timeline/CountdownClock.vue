@@ -50,7 +50,7 @@ defineProps<{
 .countdown__topic {
   margin: 0;
   max-width: 100%;
-  padding: 0 12px;
+  padding: 0 var(--u-1);
   font-size: var(--size-body);
   font-weight: 700;
   letter-spacing: 0.02em;

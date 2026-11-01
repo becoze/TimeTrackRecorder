@@ -3,6 +3,7 @@ import { onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import DialogShell from "../../components/ui/DialogShell.vue";
 import { useGroupTemplates } from "../../composables/useGroupTemplates";
+import { vGridBlock } from "../../composables/gridPlacement";
 
 const router = useRouter();
 const { load, groups, create, remove, error } = useGroupTemplates();
@@ -45,7 +46,7 @@ function confirmDelete() {
 
 <template>
   <section class="page">
-    <div class="tree-card">
+    <div v-grid-block class="tree-card">
       <header class="tree-head">Groups</header>
       <p v-if="error" class="err">{{ error }}</p>
       <div class="card-body">

@@ -4,6 +4,8 @@ import TemplatePanel from "../../components/Library/TemplatePanel.vue";
 import DialogShell from "../../components/ui/DialogShell.vue";
 import { useCategories } from "../../composables/useCategories";
 import { useTemplates } from "../../composables/useTemplates";
+import { gridOrigin, vGridBlock } from "../../composables/gridPlacement";
+import { lineAtOrBefore } from "../../lib/layout/grid";
 import type { Template } from "../../lib/models/types";
 
 const { load: loadTemplates, templates, create, update, remove, error } =
@@ -81,7 +83,9 @@ function syncPanelFollow() {
   if (r.bottom < clip.top) next = minTop;
   else if (r.top > clip.bottom) next = maxTop;
   else next = r.top - bodyBox.top;
-  panelTop.value = Math.min(maxTop, Math.max(minTop, next));
+  // Its top rounds down to a grid line; the clamp stays as it was (V3.2 T25 CHK-3).
+  const top = Math.min(maxTop, Math.max(minTop, next));
+  panelTop.value = lineAtOrBefore(bodyBox.top + top, gridOrigin(body).y) - bodyBox.top;
 }
 
 watch(openTpl, async () => {
@@ -140,7 +144,7 @@ function confirmDelete() {
 
 <template>
   <section class="page">
-    <div class="tree-card">
+    <div v-grid-block class="tree-card">
       <header class="tree-head">Templates</header>
       <p v-if="error" class="err">{{ error }}</p>
       <div ref="cardBodyRef" class="card-body">

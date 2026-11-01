@@ -200,9 +200,9 @@ function onZoomReset() {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--u-2);
   margin-bottom: var(--gap);
-  padding: 0 var(--space-4);
+  padding: 0 var(--pad);
   background: var(--color-surface);
 }
 
@@ -210,7 +210,7 @@ function onZoomReset() {
 .toolbar-right {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--u-1);
 }
 
 .toolbar-right {
@@ -220,12 +220,12 @@ function onZoomReset() {
 .toolbar-center {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--u-1);
 }
 
 .brand {
   font-weight: 700;
-  margin-right: var(--space-2);
+  margin-right: var(--u-1);
 }
 
 .nav a.active {
@@ -236,7 +236,8 @@ function onZoomReset() {
   background: var(--color-bg);
   color: var(--color-text);
   border-radius: var(--radius-control);
-  padding: var(--space-1) var(--space-2);
+  height: var(--control-h);
+  padding: 0 var(--u-1);
   cursor: pointer;
   font: inherit;
   corner-shape: var(--corner-shape);
@@ -261,7 +262,7 @@ function onZoomReset() {
   font-variant-numeric: tabular-nums;
   font-weight: 700;
   color: var(--color-text);
-  padding: var(--space-1) var(--space-2);
+  padding: 0 var(--u-1);
 }
 
 .date-label.muted {
@@ -270,7 +271,7 @@ function onZoomReset() {
 }
 
 .zoom-pct {
-  min-width: 3.25rem;
+  min-width: 3.5rem;
   font-variant-numeric: tabular-nums;
   color: var(--color-text-muted);
   font-size: var(--size-body);
@@ -278,7 +279,7 @@ function onZoomReset() {
 
 .zoom-pct-spacer {
   display: inline-block;
-  min-width: 3.25rem;
+  min-width: 3.5rem;
 }
 
 .main {

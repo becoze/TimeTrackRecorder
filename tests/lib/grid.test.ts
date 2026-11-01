@@ -1,7 +1,7 @@
 // The app grid (V3.2 T25): snapping and block stretch, and that the maths matches the CSS tokens.
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { GAP_PX, GRID_PX, snapDown, stretchToSlot } from "../../src/lib/layout/grid";
+import { GAP_PX, GRID_PX, lineAtOrBefore, placePopup, snapDown, stretchToSlot } from "../../src/lib/layout/grid";
 
 describe("snapDown", () => {
   test("rounds down to the line at or before", () => {
@@ -28,6 +28,72 @@ describe("stretchToSlot", () => {
 
   test("sub-pixel noise just over a size does not add a square", () => {
     expect(stretchToSlot(40.0004)).toBe(40);
+  });
+});
+
+describe("lineAtOrBefore", () => {
+  test("lines run from the origin, so scrolled content keeps its own lines", () => {
+    expect(lineAtOrBefore(70, 0)).toBe(64);
+    expect(lineAtOrBefore(70, -5)).toBe(59);
+    expect(lineAtOrBefore(59, -5)).toBe(59);
+  });
+});
+
+describe("placePopup", () => {
+  const frame = { left: 0, top: 0, right: 1280, bottom: 800 };
+  const origin = { x: 0, y: 0 };
+  // A 24px button whose box sits off the lines.
+  const anchor = { left: 1100, top: 101, right: 1190, bottom: 125 };
+  const size = { width: 270, height: 150 };
+
+  test("below: top on the first line at least one gap under the anchor; width rounds down, height up", () => {
+    const box = placePopup({ anchor, size, align: "end", frame, origin });
+    expect(box.top).toBe(144); // 125 + 8 = 133 → 144
+    expect([box.right - box.left, box.bottom - box.top]).toEqual([256, 160]); // width down, height up
+  });
+
+  test("end-aligned: right edge on the line at or right of the anchor's", () => {
+    expect(placePopup({ anchor, size, align: "end", frame, origin }).right).toBe(1200);
+  });
+
+  test("start-aligned: left edge on the line at or left of the anchor's", () => {
+    const box = placePopup({ anchor: { ...anchor, left: 101, right: 200 }, size, align: "start", frame, origin });
+    expect(box.left).toBe(96);
+  });
+
+  test("near the bottom it flips above: bottom on the line at least one gap over the anchor", () => {
+    const low = { left: 1100, top: 701, right: 1190, bottom: 725 };
+    const box = placePopup({ anchor: low, size, align: "end", frame, origin });
+    expect(box.bottom).toBe(688); // 701 − 8 = 693 → 688
+    expect(box.top).toBe(528);
+  });
+
+  test("no room above either: it stays below", () => {
+    const short = { ...frame, bottom: 300 };
+    const box = placePopup({ anchor: { ...anchor, top: 141, bottom: 165 }, size, align: "end", frame: short, origin });
+    expect(box.top).toBe(176);
+  });
+
+  test("end-aligned that runs out on the left flips to start", () => {
+    const box = placePopup({ anchor: { left: 20, top: 101, right: 100, bottom: 125 }, size, align: "end", frame, origin });
+    expect(box.right - box.left).toBe(256);
+    expect(box.left).toBe(16);
+  });
+
+  test("start-aligned that runs out on the right flips to end", () => {
+    const box = placePopup({ anchor: { left: 1150, top: 101, right: 1250, bottom: 125 }, size, align: "start", frame, origin });
+    expect(box.right).toBe(1264);
+  });
+
+  test("a scrolled origin moves every line with the content", () => {
+    const box = placePopup({ anchor, size, align: "end", frame, origin: { x: 0, y: -5 } });
+    expect(box.top).toBe(139);
+  });
+
+  test("a point anchor (zero size) places like a box", () => {
+    const pt = { left: 300, top: 200, right: 300, bottom: 200 };
+    const box = placePopup({ anchor: pt, size: { width: 192, height: 88 }, align: "start", frame, origin });
+    expect([box.left, box.top, box.right, box.bottom]).toEqual([288, 208, 480, 304]);
   });
 });
 

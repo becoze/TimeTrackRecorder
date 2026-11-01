@@ -3,13 +3,14 @@
 
 .nav {
   display: flex;
-  gap: var(--space-2);
+  gap: var(--u-1);
 }
 
 .nav a {
   color: var(--color-text-muted);
   text-decoration: none;
-  padding: var(--space-1) var(--space-2);
+  padding: 0 var(--u-1);
+  line-height: var(--control-h);
   border-radius: var(--radius-control);
   corner-shape: var(--corner-shape);
 }

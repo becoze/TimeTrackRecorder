@@ -4,6 +4,8 @@
 //   npm run capture                 capture into .capture/current/
 //   npm run capture:diff            capture, then pixel-compare with the baseline (exit 1 on any difference)
 //   npm run capture:diff -- --only home,sandbox   only screens whose names start with these
+//   npm run capture:grid            check every [data-grid] box against the grid at two window sizes
+//                                   (V3.2 T25 Q9), with overlay screenshots in .capture/grid/
 //
 // Runs `tauri dev` under a separate identity (src-tauri/tauri.capture.json) so the app opens
 // %APPDATA%\TimeTrackRecorder.Capture\timetrack.db — never the real DB. Drives the window
@@ -41,6 +43,7 @@ const TASKKILL = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "task
 function readMode(argv) {
   if (argv.includes("--baseline")) return "baseline";
   if (argv.includes("--diff")) return "diff";
+  if (argv.includes("--grid")) return "grid";
   return "capture";
 }
 const mode = readMode(process.argv.slice(2));
@@ -797,6 +800,92 @@ async function captureScenes(page, manifest, dir) {
   }
 }
 
+/** Two window sizes for the grid check: one whole squares, one with 8px and 12px left over. */
+const GRID_VIEWPORTS = [VIEWPORT, { width: 1000, height: 700 }];
+
+/**
+ * Every [data-grid] box on screen (V3.2 T25): left and top on a 16px line, counted from its
+ * scroller's content (lines move with scrolled content, CHK-2); height, and width when the box has
+ * a fill, whole 8px units. A side that touches the window edge takes the leftover (CHK-8).
+ */
+function gridMisses(page) {
+  return page.evaluate(() => {
+    const off = (v, step) => Math.abs(v / step - Math.round(v / step)) * step > 0.05;
+    const scroller = (el) => {
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        const s = getComputedStyle(p);
+        if (/auto|scroll/.test(`${s.overflowX} ${s.overflowY}`)) return p;
+      }
+      return null;
+    };
+    const origin = (s) => {
+      if (!s) return { x: 0, y: 0 };
+      const r = s.getBoundingClientRect();
+      return { x: r.left + s.clientLeft - s.scrollLeft, y: r.top + s.clientTop - s.scrollTop };
+    };
+    const boxes = [...document.querySelectorAll("[data-grid]")].map((el) => ({
+      name: `${el.tagName.toLowerCase()}.${[...el.classList].join(".")}`,
+      r: el.getBoundingClientRect(),
+      o: origin(scroller(el)),
+      filled: getComputedStyle(el).backgroundColor !== "rgba(0, 0, 0, 0)",
+    }));
+    const rules = [
+      (b) => off(b.r.left - b.o.x, 16) && `left ${b.r.left}`,
+      (b) => off(b.r.top - b.o.y, 16) && `top ${b.r.top}`,
+      (b) => b.filled && b.r.right < innerWidth - 0.5 && off(b.r.width, 8) && `width ${b.r.width}`,
+      (b) => b.r.bottom < innerHeight - 0.5 && off(b.r.height, 8) && `height ${b.r.height}`,
+    ];
+    const shown = boxes.filter((b) => b.r.width > 0 && b.r.height > 0);
+    return {
+      checked: shown.length,
+      misses: shown.flatMap((b) => rules.map((rule) => rule(b)).filter(Boolean).map((miss) => `${b.name} ${miss}`)),
+    };
+  });
+}
+
+/** The grid check: each screen at each window size; returns the misses. */
+async function gridScenes(page, manifest, dir) {
+  const goto = async (path) => {
+    await page.goto(`${DEV_URL}${path}`);
+    await settle(page);
+  };
+  const screens = [
+    ["home-review", () => openHomeAt(page, manifest.editorActivityId, manifest.date)],
+    ["home-editor", async () => {
+      await openHomeAt(page, manifest.editorActivityId, manifest.date);
+      await page.locator(".activity-row", { hasText: "Deep work" }).click();
+      await page.locator(CLOSE_EDITOR).waitFor();
+    }],
+    ["home-insert-plan", async () => {
+      await openHomeAt(page, manifest.editorActivityId, manifest.date);
+      await page.locator("button", { hasText: "Insert group / plan" }).click();
+      await page.locator(".pop[data-insert-plan]").waitFor();
+    }],
+    ["sandbox", () => goto(`/library/groups/${manifest.groupId}`)],
+    ["library-categories", () => goto("/library/categories")],
+    ["library-tag-panel", () => openTagPanel(page, "Health")],
+    ["library-templates", () => goto("/library/templates")],
+    ["library-groups", () => goto("/library/groups")],
+    ["settings", () => goto("/settings")],
+  ];
+  const misses = [];
+  for (const size of GRID_VIEWPORTS) {
+    await page.setViewportSize(size);
+    for (const [name, open] of screens) {
+      if (!wanted(name)) continue;
+      await open();
+      const found = await gridMisses(page);
+      log(`  ${name} @${size.width}: ${found.checked} boxes checked`);
+      for (const miss of found.misses) misses.push(`${name} @${size.width}×${size.height}: ${miss}`);
+      await page.keyboard.press("Control+Shift+G");
+      await shot(page, dir, `${name}-${size.width}`);
+      await page.keyboard.press("Control+Shift+G");
+    }
+  }
+  await page.setViewportSize(VIEWPORT);
+  return misses;
+}
+
 function compare(currentDir) {
   const diffDir = join(WORK, "diff");
   rmSync(diffDir, { recursive: true, force: true });
@@ -836,7 +925,7 @@ async function main() {
   removeDbFiles(APP_DB);
   copyFileSync(fixture.db, APP_DB);
 
-  const outDir = mode === "baseline" ? BASELINE_DIR : join(WORK, "current");
+  const outDir = { baseline: BASELINE_DIR, grid: join(WORK, "grid") }[mode] ?? join(WORK, "current");
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
 
@@ -849,7 +938,13 @@ async function main() {
     await page.goto(`${DEV_URL}/`);
     await page.waitForSelector("#app *", { timeout: 60_000 });
     await expectCspEnforced(page, violations);
-    await captureScenes(page, fixture.manifest, outDir);
+    if (mode === "grid") {
+      const misses = await gridScenes(page, fixture.manifest, outDir);
+      log(misses.length ? `${misses.length} box(es) off the grid:\n  ${misses.join("\n  ")}` : "every box on the grid");
+      process.exitCode = misses.length ? 1 : 0;
+    } else {
+      await captureScenes(page, fixture.manifest, outDir);
+    }
     await browser.close();
     if (violations.length > 0) {
       throw new Error(`Content Security Policy violations (${violations.length}):\n  ${[...new Set(violations)].join("\n  ")}`);

@@ -7,6 +7,7 @@ import { useRouter } from "vue-router";
 import CategoryBranch from "../Library/CategoryBranch.vue";
 import CategoryTag from "../Library/CategoryTag.vue";
 import { useCategories } from "../../composables/useCategories";
+import { vGridAnchor } from "../../composables/gridPlacement";
 
 const props = defineProps<{
   /** Selected tag ids, in pick order. */
@@ -26,9 +27,7 @@ const emit = defineEmits<{
 const router = useRouter();
 const { flat: categoryFlat, tree: categoryTree } = useCategories();
 const isOpen = ref(false);
-const fieldRef = ref<HTMLElement | null>(null);
 const addRef = ref<HTMLButtonElement | null>(null);
-const popTop = ref(0);
 /** Tree branches the user collapsed (kept across items). */
 const expanded = ref<Record<number, boolean>>({});
 
@@ -71,8 +70,6 @@ function toggle() {
   if (props.disabled) return;
   if (!isOpen.value) {
     emit("open");
-    // Pin the pop's top while open so wrapping chips don't shift it.
-    popTop.value = (fieldRef.value?.offsetHeight ?? 0) + 4;
   }
   isOpen.value = !isOpen.value;
 }
@@ -108,7 +105,7 @@ defineExpose({ isOpen, escape, close });
 </script>
 
 <template>
-  <div ref="fieldRef" class="tag-field">
+  <div class="tag-field">
     <slot name="label" />
     <div class="cat-picks" aria-label="Tag">
       <span v-for="cat in selectedTags" :key="cat.id" class="cat-pick">
@@ -126,7 +123,8 @@ defineExpose({ isOpen, escape, close });
         + Tags
       </button>
     </div>
-    <div v-if="isOpen" class="tag-pop surface-float" data-tag-pick :style="{ top: `${popTop}px` }">
+    <!-- Placed once on open (and on resize), so chips that wrap while it is open don't shift it. -->
+    <div v-if="isOpen" v-grid-anchor="{ align: 'start' }" class="tag-pop surface-float" data-tag-pick>
       <div class="tag-pop-head">
         <span>Tags</span>
         <button type="button" class="tag-edit" @click="onEditTags">Edit tags</button>
@@ -155,7 +153,7 @@ defineExpose({ isOpen, escape, close });
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--u-1);
 }
 
 .cat-pick,
@@ -169,7 +167,8 @@ defineExpose({ isOpen, escape, close });
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  padding: 0.2rem 0.5rem;
+  height: var(--control-h);
+  padding: 0 var(--u-1);
   border-radius: 999px;
   background: var(--color-bg);
   color: var(--color-text-muted);
@@ -189,11 +188,10 @@ defineExpose({ isOpen, escape, close });
 .tag-pop {
   position: absolute;
   z-index: 12;
-  left: 0;
-  right: 0;
+  width: 100%;
   max-height: 18rem;
   overflow: auto;
-  padding: 8px 8px 10px;
+  padding: var(--u-1);
 }
 
 /* Thin scrollbar like the other lists; its track stops short of the rounded corners (T24 CHK-1).
@@ -213,8 +211,8 @@ defineExpose({ isOpen, escape, close });
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 6px;
+  gap: var(--u-1);
+  margin-bottom: var(--u-1);
   font-size: var(--size-label);
   font-weight: 700;
   letter-spacing: var(--tracking-label);
@@ -226,7 +224,7 @@ defineExpose({ isOpen, escape, close });
   background: var(--color-bg);
   color: var(--color-text);
   border-radius: var(--radius-control);
-  padding: 2px 7px;
+  padding: 0 var(--u-1);
   font: inherit;
   font-size: var(--size-label);
   font-weight: 700;
@@ -245,6 +243,6 @@ defineExpose({ isOpen, escape, close });
 .tag-tree {
   list-style: none;
   margin: 0;
-  padding: 0 0 0 20px;
+  padding: 0 0 0 var(--u-2);
 }
 </style>

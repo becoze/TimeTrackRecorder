@@ -5,7 +5,8 @@
   background: var(--color-bg);
   color: var(--color-text);
   border-radius: var(--radius-control);
-  padding: 6px 10px;
+  height: var(--control-h);
+  padding: 0 var(--u-1);
   font: inherit;
   font-size: var(--size-body);
   font-weight: 700;

@@ -29,6 +29,8 @@ async function boot() {
   }
 
   createApp(App).use(router).mount("#app");
+  // Grid overlay, Ctrl+Shift+G (V3.2 T25); dropped from the production build.
+  if (import.meta.env.DEV) void import("./app/gridOverlay").then((m) => m.installGridOverlay());
 }
 
 boot();

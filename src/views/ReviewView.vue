@@ -6,6 +6,7 @@ import { useReduceMotion } from "../composables/useReduceMotion";
 import { useTimelineViewport } from "../composables/useTimelineViewport";
 import { usePlans } from "../composables/usePlans";
 import { useGroupTemplates } from "../composables/useGroupTemplates";
+import { vGridBlock } from "../composables/gridPlacement";
 import { utcIsoToLocalParts } from "../lib/timeline/aoInterval";
 import InsertPlanOverlay from "../components/Editor/InsertPlanOverlay.vue";
 import {
@@ -91,7 +92,7 @@ onMounted(() => {
   <section class="review" :style="motionStyle">
     <Transition :name="transitionName">
       <div :key="focusedDate" class="review-day">
-        <header class="review-header">
+        <header v-grid-block class="review-header">
           <div class="review-title">
             <h1>Review</h1>
             <div class="insert-wrap" data-insert-plan>
@@ -123,7 +124,7 @@ onMounted(() => {
             v-for="summary in [summaryFor(focusedDate)]"
             :key="focusedDate"
           >
-            <section class="card total-card">
+            <section v-grid-block class="card total-card">
               <h2 class="card-title">Total tracked</h2>
               <p class="total-value">
                 {{ formatDuration(summary.totalMinutes) }}
@@ -136,7 +137,7 @@ onMounted(() => {
               </p>
             </section>
 
-            <section class="card">
+            <section v-grid-block class="card">
               <h2 class="card-title">By category</h2>
               <p
                 v-if="summary.categories.length === 0"
@@ -166,7 +167,7 @@ onMounted(() => {
               </ul>
             </section>
 
-            <section class="card">
+            <section v-grid-block class="card">
               <h2 class="card-title">Activities</h2>
               <p
                 v-if="summary.activities.length === 0"
@@ -228,19 +229,19 @@ onMounted(() => {
   height: 100%;
   min-height: 0;
   overflow: auto;
-  padding: var(--space-4);
+  padding: var(--pad);
   box-sizing: border-box;
 }
 
 .review-header {
-  margin-bottom: var(--space-4);
+  margin-bottom: var(--gap);
 }
 
 .review-title {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--u-2);
 }
 
 .insert-wrap {
@@ -251,7 +252,8 @@ onMounted(() => {
 .insert-btn {
   font: inherit;
   font-size: var(--size-body);
-  padding: 4px 10px;
+  height: var(--control-h);
+  padding: 0 var(--u-1);
   border-radius: var(--radius-control);
   background: var(--color-surface);
   color: var(--color-text);
@@ -265,7 +267,7 @@ onMounted(() => {
 }
 
 .review h1 {
-  margin: 0 0 var(--space-1);
+  margin: 0;
   font-size: var(--size-page);
   font-weight: 700;
   line-height: var(--lh-page);
@@ -279,7 +281,7 @@ onMounted(() => {
 }
 
 .total-value {
-  margin: 0 0 var(--space-1);
+  margin: 0;
   font-size: var(--size-page);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -298,8 +300,8 @@ onMounted(() => {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-2) 0;
+  gap: var(--u-2);
+  padding: var(--u-1) 0;
   border-top: 1px solid var(--color-border);
   font-size: var(--size-body);
 }
@@ -335,7 +337,7 @@ onMounted(() => {
   position: absolute;
   inset: 0;
   overflow: auto;
-  padding: var(--space-4);
+  padding: var(--pad);
   box-sizing: border-box;
   pointer-events: none;
 }

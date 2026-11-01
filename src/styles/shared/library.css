@@ -7,7 +7,7 @@
 .tree-card {
   display: flex;
   flex-direction: column;
-  width: 50%;
+  width: calc(round(down, 50% + var(--gap), var(--grid)) - var(--gap));
   max-height: min(36rem, calc(100vh - 12rem));
   background: var(--color-surface);
   border-radius: var(--radius-block);
@@ -25,7 +25,7 @@
 
 .tree-head {
   flex: 0 0 auto;
-  padding: 10px 12px 8px;
+  padding: var(--u-1) var(--pad);
   font-size: var(--size-label);
   font-weight: 700;
   letter-spacing: var(--tracking-label);
@@ -36,20 +36,21 @@
 
 .tree-foot {
   flex: 0 0 auto;
-  padding: 8px 10px 10px;
+  padding: var(--u-1) var(--pad);
   border-top: 1px solid var(--color-border);
 }
 
 .row {
   align-items: center;
-  padding: 6px 4px;
+  min-height: var(--u-4); /* list rows are 32, the developer's call (T25) */
+  padding: 0 var(--u-1);
 }
 
 .panel-layer {
   position: absolute;
   top: 2px;
   right: 8px;
-  width: min(280px, calc(100% - 16px));
+  width: min(272px, calc(100% - 16px));
   z-index: 3;
   pointer-events: none;
 }
@@ -69,7 +70,8 @@
   min-width: 0;
   min-height: 8rem;
   overflow: auto;
-  padding: 4px 10px 8px;
+  /* Inset 16 like the head, so the rows start on a line (T25). */
+  padding: 0 var(--pad) var(--u-1);
 }
 
 .tree-scroll::-webkit-scrollbar {
@@ -99,7 +101,7 @@
 }
 
 .err {
-  margin-inline: 12px;
+  margin-inline: var(--pad);
   padding-left: 8px;
   border-left: 2px solid var(--color-danger);
   color: var(--color-text);
