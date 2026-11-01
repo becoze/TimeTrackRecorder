@@ -17,6 +17,7 @@ import { useGroupTemplates } from "../composables/useGroupTemplates";
 import { useGroupMembers } from "../composables/useGroupMembers";
 import { CREATE_METHOD_OPTIONS, type CreateMethod } from "../composables/useCreateMethod";
 import { useRightClickExit } from "../composables/useRightClickExit";
+import { useGridBlock } from "../composables/useGridBlock";
 import {
   isHomeTextEditTarget,
   peelCalOrCreate,
@@ -57,6 +58,9 @@ const {
   addPomodoro,
 } = useGroupMembers();
 const canvasRef = ref<{ abortIncompleteCreate: () => boolean } | null>(null);
+/** The header band wraps at narrow widths; it stretches to whole squares so the split starts on a line (T25 CHK-7). */
+const headRef = ref<HTMLElement | null>(null);
+useGridBlock(headRef);
 const importOpen = ref(false);
 const builderOpen = ref(route.query.pomodoro === "1");
 const builderFail = ref<string | null>(null);
@@ -270,7 +274,7 @@ onUnmounted(() => {
     class="sandbox"
     @contextmenu="onContextMenu"
   >
-    <header class="sandbox-head">
+    <header ref="headRef" class="sandbox-head">
       <button type="button" class="btn back" @click="goBack">← Groups</button>
       <input
         v-model="nameDraft"
@@ -388,8 +392,8 @@ onUnmounted(() => {
   align-items: center;
   gap: 10px;
   flex: 0 0 auto;
+  margin-bottom: var(--gap);
   padding: 8px 12px;
-  border-bottom: 1px solid var(--color-border);
   background: var(--color-surface);
 }
 .back {

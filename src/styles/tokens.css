@@ -7,10 +7,6 @@
   --ink: #1a1a18;
   --red: #da291c;
   --white: #ffffff;
-  --slate: #4a4a46;
-  --slate-muted: #d2d0c9; /* Paper 80% on Slate: labels */
-  --slate-zebra: #585753; /* Slate 8% toward Paper: zebra rows, picker hover */
-  --ink-field: #343431; /* Ink 12% toward Paper: field on Slate */
   --backdrop: rgba(26, 26, 24, 0.28);
 
   /* Neutral tokens — components use these; they point at the palette */
@@ -43,9 +39,13 @@
   --lh-prose: 24px; /* running prose: notes, dialog body, page intros */
   --tracking-label: 0.06em;
 
-  /* Grid (blueprint §3): slots on 16px lines, 8px gap cut from the trailing side */
+  /* Grid (blueprint §3, V3.2 T25): slots start on 16px lines; every visible size is whole 8px units;
+     the 8px gap between blocks is cut from a block's trailing side. Maths: lib/layout/grid.ts. */
+  --unit: 8px;
   --grid: 16px;
-  --gap: 8px;
+  --u-1: var(--unit);
+  --u-2: calc(var(--unit) * 2);
+  --gap: var(--u-1);
 
   --space-1: 0.25rem;
   --space-2: 0.5rem;
@@ -60,8 +60,7 @@
   --radius-control: 8px;
   --corner-shape: round;
 
-  --toolbar-height: 3rem;
-  --status-height: 2rem;
+  --toolbar-height: 3rem; /* the toolbar's slot; 40px show above the gap */
 
   /* Timeline canvas */
   --timeline-now: var(--red);
@@ -70,13 +69,7 @@
   --timeline-now-clock-date: rgba(95, 95, 90, 0.45);
   --timeline-ghost: var(--line);
   --timeline-axis-bg: var(--paper);
-  --timeline-day-header: var(--ink);
-  --timeline-today-band: var(--base);
-  --timeline-header-bg: var(--base);
   --timeline-preview: var(--ink);
-
-  /* Property editor */
-  --editor-width: 320px;
 
   /* Day rail */
   --day-rail-width: 96px;

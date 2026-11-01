@@ -282,7 +282,10 @@ function confirmReplaceImport() {
 
     <section class="card">
       <h2 class="card-title">Database</h2>
-      <p class="mono">{{ dbPath ?? "not connected" }}</p>
+      <p class="db-line">
+        <span class="db-state">DB connected</span>
+        <span class="db-path">{{ dbPath }}</span>
+      </p>
     </section>
 
     <DialogShell v-if="confirmReplace" title="Replace all local data?" @cancel="cancelReplace">
@@ -434,12 +437,25 @@ function confirmReplaceImport() {
   color: var(--color-text);
 }
 
-.mono {
+/* What the old status bar said (T25 Q4). The UI mounts only after the database opened (main.ts). */
+.db-line {
+  display: flex;
+  column-gap: var(--u-2);
   margin: 0;
-  font-family: var(--font-mono);
   font-size: var(--size-body);
-  word-break: break-all;
+  line-height: var(--lh-body);
   color: var(--color-text);
+}
+
+.db-state {
+  flex: 0 0 auto;
+}
+
+.db-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  word-break: break-all;
+  color: var(--color-text-muted);
 }
 
 </style>

@@ -259,6 +259,7 @@ defineExpose({ railEl, cancelPickCoast });
   <nav
     ref="railEl"
     class="day-rail"
+    data-grid="slot"
     :class="[
       {
         'is-dragging': dragging,
@@ -319,16 +320,16 @@ defineExpose({ railEl, cancelPickCoast });
 <style src="../../styles/shared/day-callout.css"></style>
 
 <style scoped>
+/* The rail's slot is 96px; 88 show, the 8px gap after it is the split pane's gutter (T25 Q1). */
 .day-rail {
   position: relative;
-  flex: 0 0 var(--day-rail-width);
-  width: var(--day-rail-width);
+  flex: 0 0 calc(var(--day-rail-width) - var(--gap));
+  width: calc(var(--day-rail-width) - var(--gap));
   height: 100%;
   min-height: 0;
   display: flex;
   flex-direction: column;
   background: var(--day-rail-bg);
-  border-left: 1px solid var(--color-border);
   font-family: var(--font-sans);
   user-select: none;
   touch-action: none;

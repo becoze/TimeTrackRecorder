@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted } from "vue";
 import { useRoute } from "vue-router";
-import { useDatabase } from "../composables/useDatabase";
 import { useTimelineViewport } from "../composables/useTimelineViewport";
 import { useGroupSandboxCamera } from "../composables/useGroupSandboxCamera";
 import { useReduceMotion } from "../composables/useReduceMotion";
@@ -11,7 +10,6 @@ import {
 } from "../lib/motion/pageTransition";
 
 const route = useRoute();
-const dbPath = useDatabase().path ?? "not connected";
 /** Home hosts Timeline|Review split; zoom + date nav apply there. */
 const isHome = computed(() => route.name === "home");
 const isSandbox = computed(() => route.name === "library-group-sandbox");
@@ -93,7 +91,7 @@ function onZoomReset() {
 
 <template>
   <div class="shell">
-    <header class="toolbar">
+    <header class="toolbar" data-grid="slot">
       <div class="toolbar-left">
         <span class="brand">TimeTrackRecorder</span>
         <nav class="nav">
@@ -184,11 +182,6 @@ function onZoomReset() {
         </Transition>
       </RouterView>
     </main>
-
-    <footer class="status">
-      <span>DB connected</span>
-      <span class="status-path" :title="dbPath">{{ dbPath }}</span>
-    </footer>
   </div>
 </template>
 
@@ -197,18 +190,20 @@ function onZoomReset() {
 <style scoped>
 .shell {
   display: grid;
-  grid-template-rows: var(--toolbar-height) 1fr var(--status-height);
+  grid-template-rows: var(--toolbar-height) minmax(0, 1fr);
   height: 100%;
+  background: var(--color-bg);
 }
 
+/* The toolbar's slot is 48px; the 8px gap is cut from its bottom (blueprint §3, T25 Q1). */
 .toolbar {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: var(--space-3);
+  margin-bottom: var(--gap);
   padding: 0 var(--space-4);
   background: var(--color-surface);
-  border-bottom: 1px solid var(--color-border);
 }
 
 .toolbar-left,
@@ -334,22 +329,5 @@ function onZoomReset() {
     opacity: 1 !important;
     transform: none !important;
   }
-}
-
-.status {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: 0 var(--space-4);
-  border-top: 1px solid var(--color-border);
-  background: var(--color-surface);
-  font-size: var(--size-body);
-  color: var(--color-text-muted);
-}
-
-.status-path {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 </style>
