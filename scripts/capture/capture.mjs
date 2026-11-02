@@ -426,6 +426,20 @@ async function homeScenes(page, manifest, dir) {
     await page.mouse.click(c.x(0), c.y(hm("10:00")));
     await page.mouse.move(c.x(3), c.y(hm("13:00"))); // off the block, so only the selection shows
   });
+  // The running Doing on the frozen today (V3.2 T51): start ring 11:00, end on the now line 12:00.
+  const openDoing = async () => {
+    await openHomeAt(page, manifest.doingActivityId, manifest.today);
+    return placeCanvas(page, "home", hm("10:30"), manifest.today);
+  };
+  await scene(page, dir, "home-doing", async () => {
+    const c = await openDoing();
+    await page.mouse.move(c.x(3), c.y(hm("13:00")));
+  });
+  await scene(page, dir, "home-doing-select", async () => {
+    const c = await openDoing();
+    await page.mouse.click(c.x(0), c.y(hm("11:30")));
+    await page.mouse.move(c.x(3), c.y(hm("13:00")));
+  });
   await scene(page, dir, "home-drag-move", async () => {
     const c = await open();
     await holdAndDrag(page, { x: c.x(0), y: c.y(hm("10:00")) }, { x: c.x(0), y: c.y(hm("11:10")) });

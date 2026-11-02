@@ -3,7 +3,8 @@ export type PathPoint = { x: number; y: number };
 /** Sizes copied from the timeline canvas so Doing chrome matches Dot/Line. */
 export type DoingMetrics = {
   dotR: number;
-  diamondR: number;
+  /** Half the Doing end's width and length (the notched arrowhead, V3.2 T51). */
+  headR: number;
   roundFrac: number;
   lineW: number;
   ringW: number;
@@ -19,8 +20,12 @@ export type DoingChromeSpec = {
   paintEnd: boolean;
   selected: boolean;
   selectedAccent: string;
+  /** The raised head's shadow colour (V3.2 T51 U10). */
+  shadowColour: string;
   alphaMul: number;
   metrics: DoingMetrics;
+  /** When given, the selection marks are handed here to be drawn after the pulse (V3.2 T51 F2). */
+  deferSelection?: (paint: (ctx: CanvasRenderingContext2D) => void) => void;
 };
 
 export type DoingChargeSpec = {

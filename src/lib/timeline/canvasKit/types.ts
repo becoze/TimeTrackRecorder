@@ -76,7 +76,7 @@ export type HitSpan = {
   bodyTop: number;
   bodyBot: number;
   topic: string;
-  /** Endpoint hit radius at the end disc (Doing diamond is larger). */
+  /** Endpoint hit radius at the end disc (the Doing arrowhead is larger). */
   endHitR: number;
   startMinutes: number;
   endMinutes: number;

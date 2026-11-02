@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // An activity's mark off the canvas (V3.2 T26, blueprint §8 Set A), 24 × 16 in the activity's colour:
 // Line ring–bar–ring, Dot one ring, Doing ring–bar–arrowhead (a solid notched arrowhead, our own
-// drawing after rare-ui's railtoc plane; approved on the judge sheet 2026-11-02). Holes take the
+// drawing after rare-ui's railtoc plane; approved on the judge sheet 2026-11-02; corners 2.5px, T51 U2). Holes take the
 // surface colour, so a zebra row that sets `--color-surface` gets matching holes. Kind from
 // `aoKind` / `memberKind`.
 import type { AoKind } from "../../lib/timeline/aoInterval";
@@ -36,7 +36,7 @@ defineProps<{
       </template>
       <path
         v-else
-        d="M22.658 7.329L15.342 3.671Q14 3 14.562 4.391L16.02 8L14.562 11.609Q14 13 15.342 12.329L22.658 8.671Q24 8 22.658 7.329Z"
+        d="M21.764 6.882L16.236 4.118Q14 3 14.936 5.318L16.02 8L14.936 10.682Q14 13 16.236 11.882L21.764 9.118Q24 8 21.764 6.882Z"
         fill="currentColor"
       />
     </template>

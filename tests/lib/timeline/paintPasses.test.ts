@@ -33,6 +33,7 @@ const c: CanvasColours = {
   ghost: "ghost",
   axisBg: "axisBg",
   preview: "preview",
+  shadow: "shadow",
 };
 
 function frameOf(ctx: CanvasRenderingContext2D, patch: Partial<PaintFrame> = {}): PaintFrame {

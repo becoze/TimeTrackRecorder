@@ -1,6 +1,6 @@
 import type { PathPoint } from "./types";
 
-export function addRoundedPolygon(
+function addRoundedPolygon(
   ctx: CanvasRenderingContext2D,
   pts: Array<{ x: number; y: number }>,
   cornerR: number,
@@ -27,93 +27,70 @@ export function roundedPolygon(
   addRoundedPolygon(ctx, pts, cornerR);
 }
 
-export function diamondVerts(
-  cx: number,
-  cy: number,
-  r: number,
-): Array<{ x: number; y: number }> {
-  return [
-    { x: cx, y: cy - r },
-    { x: cx + r, y: cy },
-    { x: cx, y: cy + r },
-    { x: cx - r, y: cy },
-  ];
-}
+/** The notch is 0.404 of `half` deep, the corners cut 0.5 of `half` (T26 D6: 2.02 of 5; T51 U2: 2.5 of 5). */
+const ARROW_NOTCH_FRAC = 0.404;
+const ARROW_CUT_FRAC = 0.5;
 
 function norm(x: number, y: number): { x: number; y: number } {
   const l = Math.hypot(x, y) || 1;
   return { x: x / l, y: y / l };
 }
 
-/** Flattened rounded-diamond stroke, clockwise from the top vertex. */
-function roundedDiamondPolyline(
-  cx: number,
-  cy: number,
-  r: number,
-  cr: number,
-): PathPoint[] {
-  const V = diamondVerts(cx, cy, r);
-  const out: PathPoint[] = [];
-  const arcN = 6;
-  for (let i = 0; i < 4; i++) {
-    const prev = V[(i + 3) % 4];
-    const curr = V[i];
-    const next = V[(i + 1) % 4];
-    const uIn = norm(curr.x - prev.x, curr.y - prev.y);
-    const uOut = norm(next.x - curr.x, next.y - curr.y);
-    const p0 = { x: curr.x - uIn.x * cr, y: curr.y - uIn.y * cr };
-    const p1 = { x: curr.x + uOut.x * cr, y: curr.y + uOut.y * cr };
-    const rot = { x: uIn.y, y: -uIn.x };
-    const cc = { x: p0.x + rot.x * cr, y: p0.y + rot.y * cr };
-    const a0 = Math.atan2(p0.y - cc.y, p0.x - cc.x);
-    const a1 = Math.atan2(p1.y - cc.y, p1.x - cc.x);
-    let da = a1 - a0;
-    while (da > 0) da -= Math.PI * 2;
-    while (da < -Math.PI) da += Math.PI * 2;
-    for (let k = 0; k <= arcN; k++) {
-      const t = a0 + (da * k) / arcN;
-      out.push({ x: cc.x + Math.cos(t) * cr, y: cc.y + Math.sin(t) * cr });
-    }
-  }
-  return out;
+/**
+ * The Doing end (V3.2 T51): the list mark's notched arrowhead (T26 D3–D6) at twice the size,
+ * pointing down the rail and centred on (cx, cy). `half` is half its width and length: tails at
+ * (cx ± half, cy − half), tip at (cx, cy + half). Order: tip, right tail, notch, left tail.
+ * `grow` moves every edge outward by that many px (negative = inward), keeping the angles.
+ */
+export function arrowVerts(cx: number, cy: number, half: number, grow = 0): PathPoint[] {
+  const v: PathPoint[] = [
+    { x: cx, y: cy + half },
+    { x: cx + half, y: cy - half },
+    { x: cx, y: cy - half + half * ARROW_NOTCH_FRAC },
+    { x: cx - half, y: cy - half },
+  ];
+  if (grow === 0) return v;
+  // Each edge's outward normal (this vertex order), then each vertex moved to where its two
+  // offset edges meet.
+  const normals = v.map((p, i) => {
+    const q = v[(i + 1) % v.length];
+    return norm(-(q.y - p.y), q.x - p.x);
+  });
+  return v.map((p, i) => {
+    const a = normals[(i + v.length - 1) % v.length];
+    const b = normals[i];
+    const k = grow / (1 + a.x * b.x + a.y * b.y);
+    return { x: p.x + (a.x + b.x) * k, y: p.y + (a.y + b.y) * k };
+  });
 }
 
-function walkTo(
-  ring: PathPoint[],
-  from: number,
-  to: number,
-  dir: 1 | -1,
-): PathPoint[] {
-  const n = ring.length;
-  const out: PathPoint[] = [ring[from]!];
-  let i = from;
-  const guard = n + 2;
-  for (let s = 0; s < guard; s++) {
-    i = (i + dir + n) % n;
-    out.push(ring[i]!);
-    if (i === to) break;
-  }
-  return out;
+/** Distance from the head's centre back to the notch, where the rail meets it. */
+export function arrowNotchInset(half: number): number {
+  return half - half * ARROW_NOTCH_FRAC;
 }
 
-/** Both halves of the diamond, each from the top junction down to the bottom. */
-export function diamondHalves(
-  cx: number,
-  cy: number,
-  r: number,
-  cr: number,
-): { left: PathPoint[]; right: PathPoint[] } {
-  const ring = roundedDiamondPolyline(cx, cy, r, cr);
-  let topI = 0;
-  let botI = 0;
-  for (let i = 1; i < ring.length; i++) {
-    if (ring[i].y < ring[topI].y) topI = i;
-    if (ring[i].y > ring[botI].y) botI = i;
-  }
-  return {
-    right: walkTo(ring, topI, botI, 1),
-    left: walkTo(ring, topI, botI, -1),
+/** Trace the arrowhead: tip and tails rounded like the list mark (quadratic, cut along each edge), the notch sharp. */
+export function addArrowPath(ctx: CanvasRenderingContext2D, v: PathPoint[], half: number) {
+  const cut = half * ARROW_CUT_FRAC;
+  const n = v.length;
+  const toward = (from: PathPoint, to: PathPoint) => {
+    const u = norm(to.x - from.x, to.y - from.y);
+    return { x: from.x + u.x * cut, y: from.y + u.y * cut };
   };
+  const start = toward(v[0], v[1]);
+  ctx.moveTo(start.x, start.y);
+  for (let i = 1; i <= n; i++) {
+    const curr = v[i % n];
+    if (i % n === 2) {
+      ctx.lineTo(curr.x, curr.y); // the notch stays sharp
+      continue;
+    }
+    const inPt = toward(curr, v[i - 1]);
+    const outPt = toward(curr, v[(i + 1) % n]);
+    ctx.lineTo(inPt.x, inPt.y);
+    ctx.quadraticCurveTo(curr.x, curr.y, outPt.x, outPt.y);
+  }
+  ctx.closePath();
 }
 
 /** Both halves of the start circle, each from the bottom junction up to the top. */

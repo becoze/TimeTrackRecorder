@@ -16,10 +16,13 @@ import { createTemplate, updateTemplate } from "../../src/lib/db/templates";
 import { createGroup, insertMember, updateGroupName } from "../../src/lib/db/groups";
 import { createPlan } from "../../tests/support/plans";
 import { localDateMinutesToUtcIso } from "../../src/lib/timeline/aoInterval";
+import { DOING_END } from "../../src/lib/timeline/doing";
 
 /** Fixed past day every capture shows (no now-line, no "today"). */
 export const FIXTURE_DATE = "2026-09-15";
 const NEXT_DATE = "2026-09-16";
+/** The frozen "today" (capture.mjs FROZEN_NOW, 12:00): a running Doing shows its end on the now line. */
+const TODAY = "2026-10-01";
 const at = (date: string, hhmm: string) => {
   const [h, m] = hhmm.split(":").map(Number);
   return localDateMinutesToUtcIso(date, h * 60 + m);
@@ -62,6 +65,9 @@ test("build capture fixture", async () => {
   const p2 = await add("Cool down", "#84E2AE", at(FIXTURE_DATE, "18:30"), at(FIXTURE_DATE, "19:00"));
   await createPlan("Evening routine", at(FIXTURE_DATE, "18:00"), [p1.id, p2.id]);
 
+  // A running Doing on the frozen today (V3.2 T51): no tags, so no other screen changes.
+  const doing = await add("Writing", "#A66FF0", at(TODAY, "11:00"), DOING_END);
+
   // Templates.
   const t1 = await createTemplate();
   await updateTemplate(t1.id, { topic: "Code review", category_ids: [dev.id], note: "Check tests first" });
@@ -78,7 +84,11 @@ test("build capture fixture", async () => {
   writeFileSync(out, exportSqlite());
   writeFileSync(
     manifest,
-    JSON.stringify({ date: FIXTURE_DATE, editorActivityId: deep.id, eveningActivityId: p1.id, groupId: group.id }, null, 2),
+    JSON.stringify(
+      { date: FIXTURE_DATE, editorActivityId: deep.id, eveningActivityId: p1.id, groupId: group.id, today: TODAY, doingActivityId: doing.id },
+      null,
+      2,
+    ),
   );
   expect(readFileSync(out).byteLength).toBeGreaterThan(0);
 });

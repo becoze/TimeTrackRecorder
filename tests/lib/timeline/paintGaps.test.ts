@@ -100,7 +100,7 @@ describe("paintJunctionNode: T43 gap cases", () => {
 });
 
 describe("paintDoingCharge: T43 gap cases", () => {
-  const metrics = { dotR: 8, diamondR: 10.4, roundFrac: 0.28, lineW: 10, ringW: 3.5 };
+  const metrics = { dotR: 8, headR: 10, roundFrac: 0.28, lineW: 10, ringW: 3.5 };
   beforeAll(() => {
     vi.spyOn(Math, "random").mockReturnValue(0.5);
   });

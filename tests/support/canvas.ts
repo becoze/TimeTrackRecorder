@@ -14,6 +14,7 @@ export function recordingCtx() {
   const log: string[] = [];
   const target: Record<string, unknown> = {
     measureText: (text: string) => ({ width: text.length * 6 }),
+    getTransform: () => ({ a: 1 }), // a canvas at scale 1
     createLinearGradient: (...args: number[]) => {
       log.push(`createLinearGradient(${args.map(fmt).join(",")})`);
       return { addColorStop: (at: number, colour: string) => log.push(`addColorStop(${fmt(at)},${colour})`) };
@@ -48,6 +49,7 @@ export const TEST_TOKENS: Record<string, string> = {
   "--timeline-ghost": "#c5cad3",
   "--timeline-axis-bg": "#efece4",
   "--timeline-preview": "#3a3934",
+  "--timeline-shadow": "rgba(26, 26, 24, 0.35)",
 };
 
 /** Stub `document` and `getComputedStyle` so token reads see `tokens`. */

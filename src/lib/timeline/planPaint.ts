@@ -3,7 +3,7 @@
 import { DOT_RADIUS, LINE_STROKE_W } from "./canvasKit/metrics";
 import { paintStationRing } from "./canvasKit/paintStation";
 import { paintDoingChrome } from "./doingPaint/chrome";
-import type { DoingMetrics } from "./doingPaint/types";
+import type { DoingChromeSpec, DoingMetrics } from "./doingPaint/types";
 import type { JunctionNode } from "./junctionLayout";
 
 /** One mix, 40% toward white. Same station paint as a normal disc — not a second stroke. */
@@ -63,7 +63,10 @@ export interface PlanEntry {
   colour: string;
   selected: boolean;
   selectAccent: string;
+  shadowColour: string;
   metrics: DoingMetrics;
+  /** The Doing part's selection marks go here to be drawn after the pulse (V3.2 T51 F2). */
+  deferSelection?: DoingChromeSpec["deferSelection"];
 }
 
 /** Doing chrome ends painted for a Line containing now (they wrap its charge). */
@@ -118,6 +121,8 @@ function paintLineAcrossNow(ctx: CanvasRenderingContext2D, e: PlanEntry): DoingW
     paintEnd: wrap.wrapEnd,
     selected: e.selected,
     selectedAccent: e.selectAccent,
+    shadowColour: e.shadowColour,
+    deferSelection: e.deferSelection,
     alphaMul: 1,
     metrics: e.metrics,
   });

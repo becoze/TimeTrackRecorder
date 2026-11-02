@@ -69,6 +69,7 @@
   --timeline-ghost: var(--line);
   --timeline-axis-bg: var(--paper);
   --timeline-preview: var(--ink);
+  --timeline-shadow: rgba(26, 26, 24, 0.35); /* Ink at 35%: the running Doing head's shadow, the one shadow (V3.2 T51 U10) */
 
   /* Day rail */
   --day-rail-width: 96px;

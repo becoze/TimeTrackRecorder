@@ -11,6 +11,7 @@ export const CANVAS_TOKENS = {
   ghost: "--timeline-ghost",
   axisBg: "--timeline-axis-bg",
   preview: "--timeline-preview",
+  shadow: "--timeline-shadow",
 } as const;
 
 export type CanvasColours = Record<keyof typeof CANVAS_TOKENS, string>;

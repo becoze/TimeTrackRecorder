@@ -8,7 +8,7 @@ import { recordingCtx, stubTokens } from "../../support/canvas";
 
 beforeAll(() => stubTokens());
 
-const metrics = { dotR: 8, diamondR: 10.4, roundFrac: 0.28, lineW: 10, ringW: 3.5 };
+const metrics = { dotR: 8, headR: 10, roundFrac: 0.28, lineW: 10, ringW: 3.5 };
 
 const planEntry = (patch: Partial<PlanEntry>): PlanEntry => ({
   spine: 110,
@@ -24,6 +24,7 @@ const planEntry = (patch: Partial<PlanEntry>): PlanEntry => ({
   colour: "#000000",
   selected: false,
   selectAccent: "#da291c",
+  shadowColour: "rgba(26,26,24,0.35)",
   metrics,
   ...patch,
 });

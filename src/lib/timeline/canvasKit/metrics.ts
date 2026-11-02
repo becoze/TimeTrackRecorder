@@ -8,8 +8,9 @@ export const LANE_COL_W = 56;
 export const LANE_GAP = 8;
 /** Station ring outer radius (metro hollow-dot style). */
 export const DOT_RADIUS = 8;
-export const DIAMOND_R = DOT_RADIUS * 1.3;
-/** Corner radius as a fraction of the diamond / play size (soft, still four-sided). */
+/** Half the Doing end's width and length: the list mark's arrowhead ×2 (V3.2 T51 Q2), then 30% larger (T51 update U1): 13. */
+export const DOING_HEAD_R = DOT_RADIUS * 1.25 * 1.3;
+/** Corner radius as a fraction of the play / pause size (soft, still four-sided). */
 export const ROUND_CORNER_FRAC = 0.28;
 /** Horizontal offset of the AO spine (line + endpoint discs) within a lane. */
 export const SPINE_X = 14;

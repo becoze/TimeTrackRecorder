@@ -1,19 +1,23 @@
 import { prefersReducedMotion } from "../spring";
 import {
-  addRoundedPolygon,
+  addArrowPath,
+  arrowNotchInset,
+  arrowVerts,
   circleHalves,
-  diamondHalves,
-  diamondVerts,
 } from "./geometry";
+import { JOINT_FADE, paintThroughJoint } from "./joint";
 import {
   offsetPoint,
   offsetRibbon,
   pathLength,
   pointAt,
 } from "./path";
+import { mixWhite } from "./tint";
 import type { DoingChargeSpec, DoingMetrics, PathPoint } from "./types";
 
 const PULSE_SPEED = 90;
+/** How far before the notch the pulse goes through the joint's layers: past the V's arms. */
+const JOINT_REACH = JOINT_FADE * 3;
 const FADE_BLOCK_LEN = 48;
 const FADE_BLOCK_W = 8;
 const ON_LINE_GAP_MS = 3000;
@@ -45,23 +49,6 @@ function emptyFade(now: number): FadeState {
 
 function emptyTrucks(now: number): TruckSide {
   return { runs: [], nextAt: now };
-}
-
-function hexToRgb(hex: string): { r: number; g: number; b: number } {
-  const h = hex.replace("#", "");
-  const n = h.length === 3 ? h.split("").map((c) => c + c).join("") : h;
-  const v = Number.parseInt(n.slice(0, 6), 16);
-  if (!Number.isFinite(v)) return { r: 174, g: 189, b: 195 };
-  return { r: (v >> 16) & 255, g: (v >> 8) & 255, b: v & 255 };
-}
-
-function mixRgb(ao: string, whiteAmt: number): string {
-  const { r, g, b } = hexToRgb(ao);
-  const t = Math.min(1, Math.max(0, whiteAmt));
-  const R = Math.round(r + (255 - r) * t);
-  const G = Math.round(g + (255 - g) * t);
-  const B = Math.round(b + (255 - b) * t);
-  return `rgb(${R},${G},${B})`;
 }
 
 function fadeMixWhite(t: number): number {
@@ -133,7 +120,10 @@ function inFade(pulseCoord: number, head: number): number | null {
   return (pulseCoord - tail) / FADE_BLOCK_LEN;
 }
 
-/** Stroke a polyline; colour from pulse coordinate along the path. */
+/**
+ * Stroke a polyline; colour from pulse coordinate along the path. Segments past `near.from` are
+ * gathered and handed to `near.paint` in one go.
+ */
 function paintFadeMapped(
   ctx: CanvasRenderingContext2D,
   pts: PathPoint[],
@@ -141,12 +131,14 @@ function paintFadeMapped(
   head: number,
   pulseAt: (dist: number) => number,
   width: number,
+  near?: { from: number; paint: (stroke: () => void) => void },
 ) {
   const total = pathLength(pts);
   if (total < 1 || pts.length < 2) return;
   const steps = Math.max(8, Math.ceil(total / 2));
   ctx.lineCap = "butt";
   ctx.lineWidth = width;
+  const nearStrokes: (() => void)[] = [];
   for (let i = 0; i < steps; i++) {
     const d0 = (total * i) / steps;
     const d1 = (total * (i + 1)) / steps;
@@ -154,12 +146,18 @@ function paintFadeMapped(
     if (tMid == null) continue;
     const p0 = pointAt(pts, d0);
     const p1 = pointAt(pts, d1);
-    ctx.strokeStyle = mixRgb(colour, fadeMixWhite(tMid));
-    ctx.beginPath();
-    ctx.moveTo(p0.x, p0.y);
-    ctx.lineTo(p1.x, p1.y);
-    ctx.stroke();
+    const strokeStyle = mixWhite(colour, fadeMixWhite(tMid));
+    const stroke = () => {
+      ctx.strokeStyle = strokeStyle;
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y);
+      ctx.lineTo(p1.x, p1.y);
+      ctx.stroke();
+    };
+    if (near && d1 > near.from) nearStrokes.push(stroke);
+    else stroke();
   }
+  if (near && nearStrokes.length > 0) near.paint(() => nearStrokes.forEach((stroke) => stroke()));
 }
 
 function clipCircleStroke(
@@ -177,28 +175,11 @@ function clipCircleStroke(
   ctx.clip("evenodd");
 }
 
-function clipDiamondStroke(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  r: number,
-  cr: number,
-  strokeW: number,
-) {
-  const rOut = r + strokeW / 2 + 0.5;
-  const rIn = Math.max(1, r - strokeW / 2);
+/** The solid head, 1px in from its edge, so the band passing through keeps the edge in colour (V3.2 T51 F1). */
+function clipHead(ctx: CanvasRenderingContext2D, cx: number, cy: number, half: number) {
   ctx.beginPath();
-  addRoundedPolygon(
-    ctx,
-    diamondVerts(cx, cy, rOut),
-    Math.max(0.5, cr * (rOut / r)),
-  );
-  addRoundedPolygon(
-    ctx,
-    diamondVerts(cx, cy, rIn),
-    Math.max(0.5, cr * (rIn / r)),
-  );
-  ctx.clip("evenodd");
+  addArrowPath(ctx, arrowVerts(cx, cy, half, -1), half);
+  ctx.clip();
 }
 
 function clipRail(
@@ -287,12 +268,12 @@ function pulseFor(aoId: number, nowMs: number): AoPulse {
   return fresh;
 }
 
-/** The fade block running down the rail, carried round the start ring and the end diamond when wrapped. */
+/** The fade block running down the rail, carried round the start ring and on through the end arrowhead when wrapped. */
 function paintOnLineFade(spec: DoingChargeSpec, head: number, L: number): void {
   const { ctx, colour, cx, y0, y1, wrapStart, wrapEnd } = spec;
   const m: DoingMetrics = spec.metrics;
   const startInset = wrapStart ? m.dotR : 0;
-  const endInset = wrapEnd ? m.diamondR : 0;
+  const endInset = wrapEnd ? arrowNotchInset(m.headR) : 0;
   const ySign = y1 >= y0 ? 1 : -1;
   const innerY0 = y0 + ySign * startInset;
   const innerY1 = y1 - ySign * endInset;
@@ -300,7 +281,13 @@ function paintOnLineFade(spec: DoingChargeSpec, head: number, L: number): void {
   const rail = railPts(cx, y0, y1);
   ctx.save();
   clipRail(ctx, cx, innerY0, innerY1, m.lineW);
-  paintFadeMapped(ctx, rail, colour, head, (d) => d, FADE_BLOCK_W);
+  // Near the head the pulse goes through the joint's layers with the rail, so the V gap never
+  // flashes solid (T51 U15, U16); the reach clears the V's arms at the rail's edges.
+  const railBox = { x: cx - m.lineW / 2, y: Math.min(y0, y1), w: m.lineW, h: Math.abs(y1 - y0) };
+  const near = wrapEnd
+    ? { from: L - endInset - JOINT_REACH, paint: (stroke: () => void) => paintThroughJoint(ctx, { cx, cy: y1, half: m.headR }, railBox, 1, stroke) }
+    : undefined;
+  paintFadeMapped(ctx, rail, colour, head, (d) => d, FADE_BLOCK_W, near);
   ctx.restore();
 
   if (wrapStart) {
@@ -313,14 +300,13 @@ function paintOnLineFade(spec: DoingChargeSpec, head: number, L: number): void {
     ctx.restore();
   }
   if (wrapEnd) {
-    const cr = m.diamondR * m.roundFrac;
-    const halves = diamondHalves(cx, y1, m.diamondR, cr);
+    // On through the head, notch to tip, across its full width (T51 F1).
+    const half = m.headR;
+    // A point d down the head's axis is rail position L − half + d, so the band runs on unbroken.
+    const across = [{ x: cx, y: y1 - half }, { x: cx, y: y1 + half }];
     ctx.save();
-    clipDiamondStroke(ctx, cx, y1, m.diamondR, cr, m.ringW);
-    const junction = L - endInset;
-    for (const side of [halves.left, halves.right]) {
-      paintFadeMapped(ctx, side, colour, head, (d) => junction + d, FADE_BLOCK_W);
-    }
+    clipHead(ctx, cx, y1, half);
+    paintFadeMapped(ctx, across, colour, head, (d) => L - half + d, half * 2 + 2);
     ctx.restore();
   }
 }
@@ -363,13 +349,17 @@ export function paintDoingCharge(spec: DoingChargeSpec): void {
   );
   if (head != null) paintOnLineFade(spec, head, L);
 
-  const full = railPts(cx, y0, y1);
-  const truckTravel = L + TRUCK_H;
+  // The trucks end level with the head's tails (T51 Q5); a Doing shorter than that has none.
+  const truckLen = L - (spec.wrapEnd ? spec.metrics.headR : 0);
+  const full = railPts(cx, y0, y0 + Math.sign(y1 - y0) * Math.max(0, truckLen));
+  const truckTravel = Math.max(0, truckLen) + TRUCK_H;
   const offset = spec.metrics.lineW / 2 + TRUCK_GAP_PX + TRUCK_W / 2;
   const leftHeads = stepTrucks(st.left, nowMs, truckTravel, sending);
   const rightHeads = stepTrucks(st.right, nowMs, truckTravel, sending);
-  paintTruckSide(ctx, full, leftHeads, -1, offset, colour);
-  paintTruckSide(ctx, full, rightHeads, 1, offset, colour);
+  if (truckLen > 0) {
+    paintTruckSide(ctx, full, leftHeads, -1, offset, colour);
+    paintTruckSide(ctx, full, rightHeads, 1, offset, colour);
+  }
 
   if (!sending && chargeIdle(st)) pulses.delete(aoId);
 }

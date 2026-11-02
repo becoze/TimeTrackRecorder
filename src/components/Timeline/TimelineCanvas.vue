@@ -12,7 +12,7 @@ import { usePlans } from "../../composables/usePlans";
 import { TOTAL_DAYS, useTimelineViewport } from "../../composables/useTimelineViewport";
 import {
   AXIS_WIDTH,
-  DIAMOND_R,
+  DOING_HEAD_R,
   DOT_RADIUS,
   LINE_STROKE_W,
   RING_STROKE_W,
@@ -122,7 +122,7 @@ const {
 
 const DOING_METRICS: DoingMetrics = {
   dotR: DOT_RADIUS,
-  diamondR: DIAMOND_R,
+  headR: DOING_HEAD_R,
   roundFrac: ROUND_CORNER_FRAC,
   lineW: LINE_STROKE_W,
   ringW: RING_STROKE_W,
@@ -268,7 +268,7 @@ function toEntry(en: DayEntry): CanvasEntry<ActivityObject> {
     startAbs: en.startAbs,
     endAbs: en.endAbs,
     seg: en.seg,
-    endHitR: isDoingEnd(en.ao.end_at) ? DIAMOND_R + 6 : DOT_RADIUS + 6,
+    endHitR: isDoingEnd(en.ao.end_at) ? DOING_HEAD_R + 6 : DOT_RADIUS + 6,
   };
 }
 
@@ -332,6 +332,15 @@ let frameToday = "";
 let frameNowAbs = 0;
 /** Doing ends painted this frame, which the charge wraps. */
 let doingWraps = new Map<number, DoingWrap>();
+/** Spines of the Doing heads on the now line this frame (Doings and running plans): the line breaks there (T51 Q9). */
+let nowHeads: number[] = [];
+/** Selection marks of Doings and running plans, drawn after the pulse and trucks (T51 F2). */
+let pendingSelections: ((ctx: CanvasRenderingContext2D) => void)[] = [];
+const deferSelection = (paint: (ctx: CanvasRenderingContext2D) => void) => {
+  pendingSelections.push(paint);
+};
+/** The break: 4px clear of the head where the line crosses its middle, half as wide as its tails (T51 Q10). */
+const NOW_GAP_HALF = DOING_HEAD_R / 2 + 4;
 /** Start-day spine from this frame. A charge must not aim the spring elsewhere. */
 let chargeSpine = new Map<number, number>();
 
@@ -352,7 +361,9 @@ function doingBlock(frame: PaintFrame, en: CanvasEntry<ActivityObject>, selected
       ...a,
       selected,
       selectedAccent: frame.c.select,
+      shadowColour: frame.c.shadow,
       metrics: DOING_METRICS,
+      deferSelection,
     });
 }
 
@@ -372,6 +383,7 @@ function paintEntryChrome(frame: PaintFrame, en: CanvasEntry<ActivityObject>, ge
   const discAtEnd = !geom.omitEnd && !en.seg.openBottom;
   if (isDoingEnd(en.row.end_at)) {
     addWrap(en.id, { wrapStart: discAtStart, wrapEnd: discAtEnd });
+    if (discAtEnd) nowHeads.push(geom.spine);
   } else {
     const span = liveSpanAbs(en.row);
     const wrap = paintPlanEntry(frame.ctx, {
@@ -388,9 +400,12 @@ function paintEntryChrome(frame: PaintFrame, en: CanvasEntry<ActivityObject>, ge
       colour: en.colour || frame.c.accent,
       selected: selectedId.value === en.id,
       selectAccent: frame.c.select,
+      shadowColour: frame.c.shadow,
       metrics: DOING_METRICS,
+      deferSelection,
     });
     if (wrap) addWrap(en.id, wrap);
+    if (wrap?.wrapEnd) nowHeads.push(geom.spine);
   }
   paintMenu(frame, en, geom, discAtEnd);
 }
@@ -399,7 +414,9 @@ function paintNowLineIn(frame: PaintFrame, band: LaneBand<ActivityObject>) {
   const day = band.days[0];
   if (!day || addDays(originDate.value, day.index) !== frameToday) return;
   const nowY = day.top + yWithinDay(minutesOfDay(), frame.zoom, frame.vh);
-  if (nowY >= -4 && nowY <= frame.cssH + 4) paintNowLine(frame.ctx, { cssW: frame.cssW, nowY, color: frame.c.now });
+  if (nowY >= -4 && nowY <= frame.cssH + 4) {
+    paintNowLine(frame.ctx, { cssW: frame.cssW, nowY, color: frame.c.now, heads: nowHeads, halfGap: NOW_GAP_HALF });
+  }
 }
 
 function paintHomeCharges(frame: PaintFrame) {
@@ -416,12 +433,15 @@ function paintHomeCharges(frame: PaintFrame) {
     metrics: DOING_METRICS,
   });
   pruneDoingCharge(activityIndex.value.byId); // charges of deleted activities go
+  for (const paint of pendingSelections) paint(frame.ctx);
 }
 
 const homeHooks: ShellHooks<ActivityObject> = {
   beginFrame: () => {
     menuHit.item = null;
     doingWraps = new Map();
+    nowHeads = [];
+    pendingSelections = [];
     chargeSpine = new Map();
     frameToday = todayLocal();
     frameNowAbs = absoluteMinutes(originDate.value, frameToday, minutesOfDay());

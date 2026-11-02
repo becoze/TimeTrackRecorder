@@ -22,7 +22,7 @@ function recordingCtx() {
   return { ctx: ctx as unknown as CanvasRenderingContext2D, calls };
 }
 
-const metrics = { dotR: 6, diamondR: 7.8, roundFrac: 0.28, lineW: 3, ringW: 2 };
+const metrics = { dotR: 6, headR: 7.5, roundFrac: 0.28, lineW: 3, ringW: 2 };
 
 describe("paintMenuButton", () => {
   test("play: one triangle; pause: two bars; same hit, left of the end, in the activity colour", () => {

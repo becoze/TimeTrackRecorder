@@ -25,7 +25,7 @@ export interface CanvasEntry<R> {
   startAbs: number;
   endAbs: number;
   seg: BandSegment;
-  /** Endpoint hit radius at the end disc (Home's Doing diamond is larger). */
+  /** Endpoint hit radius at the end disc (Home's Doing arrowhead is larger). */
   endHitR: number;
 }
 
