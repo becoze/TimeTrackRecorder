@@ -1,0 +1,22 @@
+// The solid icon set (V3.2 T26, blueprint §8): one path per glyph in a 16 × 16 box, filled with the
+// text colour. Objects are filled with knock-outs of at least 2px; symbols are 2px bars with square
+// ends. Paths approved on the judge sheet (TTR-Design/V3/tracks/V3.2-font-layout/refs/icons/
+// icon-sheet.html, 2026-11-02) and copied as they are; a new glyph is drawn there first.
+
+export type IconName = "chevron" | "close" | "plus" | "minus" | "reset" | "trash" | "filter" | "hash" | "grip";
+
+type Glyph = { d: string; rule?: "evenodd" };
+
+export const ICONS: Record<IconName, Glyph> = {
+  chevron: { d: "M2.293 5.707 3.707 4.293 8 8.586 12.293 4.293 13.707 5.707 8 11.414Z" },
+  close: {
+    d: "M3.707 2.293 13.707 12.293 12.293 13.707 2.293 3.707Z M12.293 2.293 13.707 3.707 3.707 13.707 2.293 12.293Z",
+  },
+  plus: { d: "M7 3h2v4h4v2H9v4H7V9H3V7h4Z" },
+  minus: { d: "M3 7h10v2H3Z" },
+  reset: { d: "M8 3A6 6 0 1 1 2 9H4A4 4 0 1 0 8 5Z M8 1V7L4.5 4Z" },
+  trash: { d: "M6 0h4v2H6Z M2 2h12v2H2Z M3 6h10l-.75 9h-8.5Z M7 8h2v5H7Z", rule: "evenodd" },
+  filter: { d: "M2 3h12l-4.5 5.5V13l-3 1.5V8.5Z" },
+  hash: { d: "M5 3h2v10H5Z M9 3h2v10H9Z M3 5h10v2H3Z M3 9h10v2H3Z" },
+  grip: { d: "M5 3h2v2H5Z M9 3h2v2H9Z M5 7h2v2H5Z M9 7h2v2H9Z M5 11h2v2H5Z M9 11h2v2H9Z" },
+};

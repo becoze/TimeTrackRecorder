@@ -19,6 +19,7 @@ import { DOING_END, canStartDoing, isDoingEnd } from "../../lib/timeline/doing";
 import type { ActivityObject } from "../../lib/models/types";
 import AoNoteEditor from "./AoNoteEditor.vue";
 import TagPicker from "../ui/TagPicker.vue";
+import Icon from "../ui/Icon.vue";
 import DialogShell from "../ui/DialogShell.vue";
 import { useCategories } from "../../composables/useCategories";
 import { useTemplates } from "../../composables/useTemplates";
@@ -576,7 +577,7 @@ onUnmounted(() => {
           aria-label="Close editor"
           @click="onClose"
         >
-          ✕
+          <Icon name="close" />
         </button>
       </div>
     </header>

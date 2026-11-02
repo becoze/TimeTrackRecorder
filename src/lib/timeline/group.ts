@@ -1,6 +1,7 @@
 // The group sandbox's maths (V3.3 T45: was groupSpan, groupImport and groupSummary): the span,
 // the group end, the summary numbers and where an Import stamp lands.
 import type { GroupTemplateMember } from "../models/types";
+import type { AoKind } from "./aoInterval";
 import { formatRelStamp } from "./relAxis";
 import { MINUTES_PER_DAY } from "./timeMath";
 import { snapAbsMinutes } from "./canvasKit/clock";
@@ -86,6 +87,11 @@ export function activityBlocks(
     else blocks.push({ day, members: [m] });
   }
   return blocks;
+}
+
+/** A member's mark (V3.2 T26): `duration_min === 0` is a Dot; members are never Doing. */
+export function memberKind(m: Pick<GroupTemplateMember, "duration_min">): AoKind {
+  return m.duration_min === 0 ? "dot" : "line";
 }
 
 export const GROUP_IMPORT_DURATION_MIN = 30;

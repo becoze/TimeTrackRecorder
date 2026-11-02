@@ -165,6 +165,19 @@ export function completeTimePair(
   return { timeFrom: a, timeTo: b };
 }
 
+/**
+ * True when the filter narrows the list (V3.2 T26 Q8): a field differs from the empty filter, or
+ * the colours differ from the reset set. The funnel shows it in Red.
+ */
+export function isUsageFilterApplied(f: UsageFilterState, defaultColours: string[]): boolean {
+  const empty = emptyUsageFilter();
+  const keys = (Object.keys(empty) as (keyof UsageFilterState)[]).filter((k) => k !== "selectedColours");
+  if (keys.some((k) => f[k] !== empty[k])) return true;
+  const picked = new Set(f.selectedColours.map((c) => c.toUpperCase()));
+  const reset = new Set(defaultColours.map((c) => c.toUpperCase()));
+  return picked.size !== reset.size || [...reset].some((c) => !picked.has(c));
+}
+
 /** Reset set for the colour row: one seed colour plus the strokes already on the list. */
 export function defaultSelectedColours(
   seedColour: string | null,

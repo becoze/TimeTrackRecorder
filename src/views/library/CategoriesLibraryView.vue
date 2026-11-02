@@ -13,6 +13,8 @@ import CategoryBranch from "../../components/Library/CategoryBranch.vue";
 import CategoryPanel from "../../components/Library/CategoryPanel.vue";
 import CategoryTag from "../../components/Library/CategoryTag.vue";
 import DialogShell from "../../components/ui/DialogShell.vue";
+import EmptyState from "../../components/ui/EmptyState.vue";
+import Icon from "../../components/ui/Icon.vue";
 import { useCategories } from "../../composables/useCategories";
 import { useActivities } from "../../composables/useActivities";
 import { gridOrigin, vGridAnchor, vGridBlock } from "../../composables/gridPlacement";
@@ -785,7 +787,7 @@ function confirmDelete() {
       <p v-if="error" class="err">{{ error }}</p>
       <div ref="cardBodyRef" class="card-body">
         <div ref="treeScrollRef" class="tree-scroll" @scroll="onTreeScroll">
-          <p v-if="displayTree.length === 0" class="empty">No tags yet.</p>
+          <EmptyState v-if="displayTree.length === 0">No tags yet.</EmptyState>
           <ul class="tree">
             <CategoryBranch
               v-for="node in displayTree"
@@ -893,7 +895,7 @@ function confirmDelete() {
       </div>
       <footer class="tree-foot">
         <button type="button" class="btn primary" @click="create({})">
-          + Add tags
+          <Icon name="plus" />Add tags
         </button>
       </footer>
     </div>

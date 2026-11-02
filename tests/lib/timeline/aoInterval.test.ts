@@ -7,6 +7,7 @@ import {
   aoLocalEndDate,
   aoLocalStartDate,
   aoLocalTimeLabels,
+  aoKind,
   aoTouchesDate,
   encodeChronologicalSpan,
   encodeLocalEndpoints,
@@ -54,6 +55,12 @@ describe("Dot, Line, Doing", () => {
     expect(isDotUtc("2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.900Z")).toBe(true);
     expect(isDotUtc("2026-01-01T00:00:00.000Z", "2026-01-01T00:00:01.000Z")).toBe(false);
     expect(isDotUtc("2026-01-01T00:00:00.000Z", DOING_END)).toBe(false);
+  });
+
+  test("aoKind: a running Doing first, then a Dot, else a Line (T26 CHK-2)", () => {
+    expect(aoKind("2026-01-01T00:00:00.000Z", DOING_END)).toBe("doing");
+    expect(aoKind("2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.500Z")).toBe("dot");
+    expect(aoKind("2026-01-01T00:00:00.000Z", "2026-01-01T00:30:00.000Z")).toBe("line");
   });
 
   test("doing sentinel helpers", () => {

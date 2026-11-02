@@ -1,4 +1,4 @@
-// Quality ratchet (V3.3 T35) — the coverage, duplication, raw-colour, raw-type, raw-corner and raw-spacing steps of `npm run check`.
+// Quality ratchet (V3.3 T35) — the coverage, duplication, raw-colour, raw-type, raw-corner, raw-spacing and raw-icon steps of `npm run check`.
 //
 // Each metric passes when its percentage holds OR its absolute count did not get worse.
 // Ratios alone fail when a task deletes well-tested or unique code (the count improves,
@@ -36,6 +36,10 @@ const SPACING_PROPS = new Set([
   ...["width", "height", "min-width", "min-height", "max-width", "max-height"],
 ]);
 const PX = /(?<![\w.-])(\d+(?:\.\d+)?)px/g;
+// Icons come from ui/Icon.vue (V3.2 T26, CP-12): in templates, an inline <svg, a text character
+// used as an icon, or a "+ " starting a label counts. Exemptions are named in the T26 build log.
+const ICON_HOME = "src/components/ui/Icon.vue";
+const RAW_ICON = [/<svg\b/g, /[×✕‹›↺⌫←−]/g, /(?:^|>)\s*\+\s/g];
 
 const read = (path) => JSON.parse(readFileSync(path, "utf8"));
 const base = read(BASELINE);
@@ -129,16 +133,36 @@ function countSpacing() {
   report("raw spacing", "rawSpacing", hits);
 }
 
+/** The template part of a .vue file, comments removed (scripts and styles hold no icons). */
+function templateLines(file) {
+  const text = readFileSync(file, "utf8");
+  const start = text.indexOf("<template>");
+  const end = text.lastIndexOf("</template>");
+  if (start < 0 || end < start) return [];
+  return text.slice(start, end).replaceAll(/<!--[\s\S]*?-->/g, "").split("\n");
+}
+
+function countIcons() {
+  const hits = [];
+  for (const file of sourceFiles(/\.vue$/, new Set([ICON_HOME]))) {
+    templateLines(file).forEach((line, i) => {
+      for (const pattern of RAW_ICON) for (const m of line.matchAll(pattern)) hits.push(`${file} template:${i + 1} ${m[0].trim()}`);
+    });
+  }
+  report("raw icons", "rawIcons", hits);
+}
+
 countLiterals({ name: "raw colours", key: "rawColours", patterns: [RAW_COLOUR], homes: COLOUR_HOMES, ext: /\.(vue|css|ts)$/ });
 countLiterals({ name: "raw type", key: "rawType", patterns: RAW_TYPE, homes: TYPE_HOMES, ext: /\.(vue|css)$/ });
 countCorners();
 countSpacing();
+countIcons();
 
 for (const [name, ratio, count, ok] of rows) {
   console.log(`${ok ? "ok  " : "FAIL"} ${name.padEnd(20)} ${ratio.padEnd(28)} ${count}`);
 }
 if (failures.length > 0) {
-  console.error(`\nRatchet failed: ${failures.join(", ")}. Coverage and duplication fail when percentage and count both got worse; raw colours, raw type, raw corners and raw spacing when the count grew.`);
+  console.error(`\nRatchet failed: ${failures.join(", ")}. Coverage and duplication fail when percentage and count both got worse; raw colours, raw type, raw corners, raw spacing and raw icons when the count grew.`);
   process.exit(1);
 }
 if (JSON.stringify(next) !== JSON.stringify(base)) {

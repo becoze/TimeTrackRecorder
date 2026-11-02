@@ -12,7 +12,7 @@
 
 .activity-row {
   display: grid;
-  grid-template-columns: var(--u-1) 1fr auto;
+  grid-template-columns: var(--u-3) 1fr auto; /* the AO mark, 24 wide (T26) */
   gap: var(--u-1);
   align-items: center;
   padding: var(--u-1) 0;
@@ -33,13 +33,6 @@
 
 .activity-row:focus-visible {
   outline-offset: 2px;
-}
-
-.swatch {
-  width: var(--u-1);
-  height: var(--u-1);
-  border-radius: 2px;
-  flex-shrink: 0;
 }
 
 .activity-main {

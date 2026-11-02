@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import CategoryBranch from "./CategoryBranch.vue";
 import CategoryTag from "./CategoryTag.vue";
 import Chevron from "../ui/Chevron.vue";
+import Icon from "../ui/Icon.vue";
 import type { CategoryTreeNode } from "../../lib/categories/nest";
 import type { Category } from "../../lib/models/types";
 import {
@@ -167,7 +168,7 @@ const kidsStyle = computed(() => ({
         aria-label="Drag to reorder"
         @pointerdown.stop="emit('tagPointerDown', node.category, $event)"
       >
-        <i /><i /><i /><i /><i /><i />
+        <Icon name="grip" />
       </button>
     </div>
     <div
@@ -256,19 +257,11 @@ const kidsStyle = computed(() => ({
   font-variant-numeric: tabular-nums;
 }
 .grip {
-  display: grid;
-  grid-template-columns: 3px 3px;
-  gap: 2px;
+  display: inline-flex;
   margin-left: auto;
-  padding: 5px 2px;
+  color: var(--color-text-muted);
   cursor: grab;
   flex: 0 0 auto;
-}
-.grip i {
-  width: 3px;
-  height: 3px;
-  border-radius: 999px;
-  background: var(--color-text-muted);
 }
 .kids-clip {
   overflow: hidden;

@@ -97,7 +97,6 @@
   margin-block: calc(var(--radius-block) / 2);
 }
 
-.empty,
 .err {
   font-size: var(--size-body);
   margin: 0 0 8px;

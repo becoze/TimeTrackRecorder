@@ -5,6 +5,7 @@ import GroupCanvas from "../components/Timeline/GroupCanvas.vue";
 import DayRail from "../components/Timeline/DayRail.vue";
 import CanvasRailRow from "../components/Timeline/CanvasRailRow.vue";
 import SegmentControl from "../components/ui/SegmentControl.vue";
+import Chevron from "../components/ui/Chevron.vue";
 import SplitPane from "../components/ui/SplitPane.vue";
 import GroupMemberPane from "../components/Editor/GroupMemberPane.vue";
 import GroupSummary from "../components/Editor/GroupSummary.vue";
@@ -273,7 +274,7 @@ onUnmounted(() => {
   >
     <!-- The band wraps at narrow widths; it stretches to whole squares so the split starts on a line (T25 CHK-7). -->
     <header v-grid-block class="sandbox-head">
-      <button type="button" class="btn back" @click="goBack">← Groups</button>
+      <button type="button" class="btn back" @click="goBack"><Chevron dir="left" />Groups</button>
       <input
         v-model="nameDraft"
         class="name"

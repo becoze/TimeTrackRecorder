@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted } from "vue";
 import { useRoute } from "vue-router";
+import Icon from "../components/ui/Icon.vue";
 import { useTimelineViewport } from "../composables/useTimelineViewport";
 import { useGroupSandboxCamera } from "../composables/useGroupSandboxCamera";
 import { useReduceMotion } from "../composables/useReduceMotion";
@@ -134,7 +135,7 @@ function onZoomReset() {
           :disabled="!zoomControlsEnabled"
           @click="onZoomOut"
         >
-          −
+          <Icon name="minus" />
         </button>
         <button
           v-if="showZoomPercent"
@@ -158,7 +159,7 @@ function onZoomReset() {
           :disabled="!zoomControlsEnabled"
           @click="onZoomIn"
         >
-          +
+          <Icon name="plus" />
         </button>
       </div>
     </header>
@@ -247,6 +248,9 @@ function onZoomReset() {
 /* Icon-only buttons are squares (T24 corners Q5), as tall as the toolbar's other buttons:
    4px padding top and bottom around the 16px line. A flex item can't take aspect-ratio here. */
 .btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 24px;
   height: 24px;
   padding: 0;

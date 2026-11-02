@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import Chevron from "../ui/Chevron.vue";
 
 const props = defineProps<{
   from: string | null;
@@ -125,11 +126,15 @@ function prevMonth() {
 <template>
   <div class="cal">
     <div class="cal-head">
-      <button type="button" class="nav" @click="prevMonth">‹</button>
+      <button type="button" class="nav" title="Previous month" aria-label="Previous month" @click="prevMonth">
+        <Chevron dir="left" />
+      </button>
       <span>{{ label }}</span>
       <button
         type="button"
         class="nav"
+        title="Next month"
+        aria-label="Next month"
         @click="
           () => {
             const { y, m } = yearMonth;
@@ -138,7 +143,7 @@ function prevMonth() {
           }
         "
       >
-        ›
+        <Chevron dir="right" />
       </button>
     </div>
     <div class="dow">
@@ -186,6 +191,9 @@ function prevMonth() {
   margin-bottom: var(--u-1);
 }
 .nav {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: none;
   background: transparent;
   cursor: pointer;

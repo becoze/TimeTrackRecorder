@@ -67,6 +67,14 @@ export function isDotUtc(start_at: string, end_at: string): boolean {
   return Math.abs(Date.parse(end_at) - Date.parse(start_at)) < 1000;
 }
 
+export type AoKind = "line" | "dot" | "doing";
+
+/** How an activity is marked off the canvas (V3.2 T26, CHK-2): a running Doing, else a Dot, else a Line. */
+export function aoKind(start_at: string, end_at: string): AoKind {
+  if (isDoingEnd(end_at)) return "doing";
+  return isDotUtc(start_at, end_at) ? "dot" : "line";
+}
+
 /** True when start and end fall on different local calendar days. */
 export function isCrossLocalDay(start_at: string, end_at: string): boolean {
   if (isDotUtc(start_at, end_at)) return false;

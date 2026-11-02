@@ -2,6 +2,8 @@
 import { onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import DialogShell from "../../components/ui/DialogShell.vue";
+import EmptyState from "../../components/ui/EmptyState.vue";
+import Icon from "../../components/ui/Icon.vue";
 import { useGroupTemplates } from "../../composables/useGroupTemplates";
 import { vGridBlock } from "../../composables/gridPlacement";
 
@@ -51,7 +53,7 @@ function confirmDelete() {
       <p v-if="error" class="err">{{ error }}</p>
       <div class="card-body">
         <div class="tree-scroll">
-          <p v-if="groups.length === 0" class="empty">No groups yet.</p>
+          <EmptyState v-if="groups.length === 0">No groups yet.</EmptyState>
           <ul class="list">
             <li
               v-for="g in groups"
@@ -67,7 +69,7 @@ function confirmDelete() {
                 aria-label="Delete group"
                 @click="askDelete(g.id, $event)"
               >
-                ⌫
+                <Icon name="trash" />
               </button>
             </li>
           </ul>
@@ -75,10 +77,10 @@ function confirmDelete() {
       </div>
       <footer class="tree-foot">
         <button type="button" class="btn" @click="addPomodoro">
-          + Pomodoro
+          <Icon name="plus" />Pomodoro
         </button>
         <button type="button" class="btn primary" @click="addGroup">
-          + Add
+          <Icon name="plus" />Add
         </button>
       </footer>
     </div>
@@ -107,6 +109,9 @@ function confirmDelete() {
   gap: 8px;
 }
 .trash {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: 0 0 auto;
   border: none;
   background: transparent;

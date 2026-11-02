@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import DialogShell from "../ui/DialogShell.vue";
 import TagPicker from "../ui/TagPicker.vue";
+import Icon from "../ui/Icon.vue";
 import AoNoteEditor from "./AoNoteEditor.vue";
 import { useCategories } from "../../composables/useCategories";
 import { COLOUR_CYCLE } from "../../lib/timeline/colourCycle";
@@ -207,7 +208,7 @@ async function confirmDeleteAction() {
         aria-label="Close editor"
         @click="emit('close')"
       >
-        ✕
+        <Icon name="close" />
       </button>
     </header>
 

@@ -2,9 +2,11 @@
 import UsageFilterPanel from "../filter/UsageFilterPanel.vue";
 import { vGridAnchor, vGridBlock } from "../../composables/gridPlacement";
 import Chevron from "../ui/Chevron.vue";
+import Icon from "../ui/Icon.vue";
+import AoMark from "../ui/AoMark.vue";
 import { COLOUR_CYCLE } from "../../lib/timeline/colourCycle";
-import { isDotUtc } from "../../lib/timeline/aoInterval";
-import type { UsageFilterState } from "../../lib/filter/usageFilter";
+import { aoKind } from "../../lib/timeline/aoInterval";
+import { isUsageFilterApplied, type UsageFilterState } from "../../lib/filter/usageFilter";
 import type { ActivityObject } from "../../lib/models/types";
 import type { Category } from "../../lib/models/types";
 
@@ -38,6 +40,12 @@ const emit = defineEmits<{
 }>();
 
 const id = () => props.category.id;
+
+/** The funnel turns Red while the filter narrows the list (T26 Q8). */
+function filterApplied(): boolean {
+  const f = props.filters[id()];
+  return !!f && isUsageFilterApplied(f, props.defaultColours);
+}
 </script>
 
 <template>
@@ -49,7 +57,7 @@ const id = () => props.category.id;
         aria-label="Close"
         @click="emit('togglePanel', category)"
       >
-        ×
+        <Icon name="close" />
       </button>
       <button
         type="button"
@@ -57,16 +65,7 @@ const id = () => props.category.id;
         aria-label="Delete tag"
         @click="emit('askDelete', id())"
       >
-        <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-          <path
-            d="M3.5 4h9M6.2 4V3.2h3.6V4M5.2 4.2l.5 8.3h4.6l.5-8.3"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.3"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
+        <Icon name="trash" />
       </button>
     </div>
     <div class="field-row" data-name-row>
@@ -117,16 +116,13 @@ const id = () => props.category.id;
         v-if="usageOpen[id()]"
         type="button"
         class="filt"
+        :class="{ on: filterApplied() }"
         data-filter-toggle
         title="Filter"
+        aria-label="Filter"
         @click="emit('toggleFilter', id())"
       >
-        <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-          <path
-            d="M2 3h12L9.5 8.5V13l-3 1.5V8.5L2 3z"
-            fill="currentColor"
-          />
-        </svg>
+        <Icon name="filter" />
       </button>
       <UsageFilterPanel
         v-if="usageOpen[id()] && filterOpen === id() && filters[id()]"
@@ -147,11 +143,7 @@ const id = () => props.category.id;
         :key="ao.id"
         @click="emit('usageRow', ao.id, $event)"
       >
-        <span
-          class="ao-mark"
-          :class="isDotUtc(ao.start_at, ao.end_at) ? 'dot-mark' : 'line-mark'"
-          :style="{ color: ao.colour || 'var(--color-text-muted)' }"
-        />
+        <AoMark :kind="aoKind(ao.start_at, ao.end_at)" :colour="ao.colour" />
         <span class="dur">{{ usageRow(ao).duration }}</span>
         <span class="when">{{ usageRow(ao).time }}</span>
         <span class="day">{{ usageRow(ao).date }}</span>
@@ -193,6 +185,10 @@ const id = () => props.category.id;
   background: transparent;
   color: var(--color-text-muted);
 }
+/* Red marks the state: the list is filtered (blueprint §8; T26 Q8). */
+.filt.on {
+  color: var(--color-mark);
+}
 .fold {
   display: inline-flex;
   font-size: var(--size-label);
@@ -212,7 +208,7 @@ const id = () => props.category.id;
    text, the time takes the rest, so columns line up and never overlap (T25). */
 .usage {
   display: grid;
-  grid-template-columns: 18px auto minmax(0, 1fr) auto;
+  grid-template-columns: var(--u-3) auto minmax(0, 1fr) auto;
   column-gap: var(--u-1);
   list-style: none;
   margin: 8px 0 0;
@@ -266,39 +262,5 @@ const id = () => props.category.id;
 .when {
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.ao-mark {
-  flex: 0 0 auto;
-  width: 18px;
-  height: 12px;
-  position: relative;
-}
-.ao-mark.dot-mark {
-  width: 10px;
-}
-.ao-mark.line-mark::before,
-.ao-mark.dot-mark::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 1px;
-  width: 10px;
-  height: 10px;
-  box-sizing: border-box;
-  border-radius: 999px;
-  border: 2px solid currentColor;
-  background: var(--color-surface);
-  z-index: 1;
-}
-.ao-mark.line-mark::after {
-  content: "";
-  position: absolute;
-  left: 8px;
-  top: 50%;
-  width: 10px;
-  height: 6px;
-  margin-top: -3px;
-  background: currentColor;
-  border-radius: 1px;
 }
 </style>

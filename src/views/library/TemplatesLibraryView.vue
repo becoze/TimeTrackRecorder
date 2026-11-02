@@ -2,6 +2,8 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import TemplatePanel from "../../components/Library/TemplatePanel.vue";
 import DialogShell from "../../components/ui/DialogShell.vue";
+import EmptyState from "../../components/ui/EmptyState.vue";
+import Icon from "../../components/ui/Icon.vue";
 import { useCategories } from "../../composables/useCategories";
 import { useTemplates } from "../../composables/useTemplates";
 import { gridOrigin, vGridBlock } from "../../composables/gridPlacement";
@@ -153,7 +155,7 @@ function confirmDelete() {
           class="tree-scroll"
           @scroll="syncPanelFollow"
         >
-          <p v-if="templates.length === 0" class="empty">No templates yet.</p>
+          <EmptyState v-if="templates.length === 0">No templates yet.</EmptyState>
           <ul class="list">
             <li
               v-for="tpl in templates"
@@ -196,7 +198,7 @@ function confirmDelete() {
       </div>
       <footer class="tree-foot">
         <button type="button" class="btn primary" @click="addTemplate">
-          + Add
+          <Icon name="plus" />Add
         </button>
       </footer>
     </div>

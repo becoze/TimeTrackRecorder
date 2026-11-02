@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onMounted, onUpdated, ref, watch } from "vue";
+import Icon from "../ui/Icon.vue";
 
 const props = defineProps<{
   name: string;
@@ -33,15 +34,7 @@ watch(() => props.name, () => void nextTick(syncTip));
     :style="{ '--tag-colour': colour || 'var(--color-border)' }"
     :title="tip"
   >
-    <svg class="hash" viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
-      <path
-        d="M5 1.2L4.2 10.8M7.8 1.2L7 10.8M2.1 4.4h8.2M1.7 7.6h8.2"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.35"
-        stroke-linecap="round"
-      />
-    </svg>
+    <Icon name="hash" class="hash" />
     <span class="name">{{ name }}</span>
     <button
       v-if="clearable"
@@ -50,7 +43,7 @@ watch(() => props.name, () => void nextTick(syncTip));
       :aria-label="`Remove ${name}`"
       @click.stop="emit('clear')"
     >
-      ×
+      <Icon name="close" />
     </button>
   </span>
 </template>
@@ -83,6 +76,7 @@ watch(() => props.name, () => void nextTick(syncTip));
   white-space: nowrap;
 }
 .clear {
+  display: inline-flex;
   flex: 0 0 auto;
   margin: 0 -2px 0 1px;
   padding: 0;

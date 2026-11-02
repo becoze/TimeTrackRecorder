@@ -9,6 +9,8 @@ import { useGroupTemplates } from "../composables/useGroupTemplates";
 import { vGridBlock } from "../composables/gridPlacement";
 import { utcIsoToLocalParts } from "../lib/timeline/aoInterval";
 import InsertPlanOverlay from "../components/Editor/InsertPlanOverlay.vue";
+import AoMark from "../components/ui/AoMark.vue";
+import EmptyState from "../components/ui/EmptyState.vue";
 import {
   buildDaySummary,
   formatDuration,
@@ -169,12 +171,9 @@ onMounted(() => {
 
             <section v-grid-block class="card">
               <h2 class="card-title">Activities</h2>
-              <p
-                v-if="summary.activities.length === 0"
-                class="muted empty"
-              >
+              <EmptyState v-if="summary.activities.length === 0">
                 Nothing recorded for this day.
-              </p>
+              </EmptyState>
               <ul v-else class="activity-list">
                 <li
                   v-for="row in summary.activities"
@@ -187,13 +186,7 @@ onMounted(() => {
                   @keydown.enter.prevent="onActivityActivate(row.id)"
                   @keydown.space.prevent="onActivityActivate(row.id)"
                 >
-                  <span
-                    class="swatch"
-                    :style="{
-                      background: row.colour ?? 'var(--color-border)',
-                    }"
-                    aria-hidden="true"
-                  />
+                  <AoMark :kind="row.kind" :colour="row.colour" />
                   <div class="activity-main">
                     <span class="topic">{{ row.topic }}</span>
                     <span class="time-range">

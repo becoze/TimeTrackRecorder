@@ -20,6 +20,7 @@ import {
   GROUP_SPAN_DAYS,
   importStampOffset,
   latestMinutes,
+  memberKind,
   startDayNumber,
   trackedMinutes,
 } from "../../../src/lib/timeline/group";
@@ -185,4 +186,8 @@ describe("label width and colour cycle", () => {
     expect(nextColour(COLOUR_CYCLE[COLOUR_CYCLE.length - 1])).toBe(COLOUR_CYCLE[0]);
     expect(nextColour("#123456")).toBe(COLOUR_CYCLE[0]);
   });
+});
+
+test("memberKind: a zero-length member is a Dot, any other a Line (T26)", () => {
+  expect([memberKind({ duration_min: 0 }), memberKind({ duration_min: 30 })]).toEqual(["dot", "line"]);
 });

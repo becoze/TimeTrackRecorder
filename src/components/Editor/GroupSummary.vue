@@ -8,8 +8,11 @@ import {
   activityBlocks,
   formatMemberRange,
   latestMinutes,
+  memberKind,
   trackedMinutes,
 } from "../../lib/timeline/group";
+import AoMark from "../ui/AoMark.vue";
+import EmptyState from "../ui/EmptyState.vue";
 
 const props = defineProps<{
   members: GroupTemplateMember[];
@@ -59,9 +62,7 @@ function onActivate(id: number) {
 
     <section v-grid-block class="card">
       <h2 class="card-title">Activities</h2>
-      <p v-if="blocks.length === 0" class="muted empty">
-        Nothing recorded.
-      </p>
+      <EmptyState v-if="blocks.length === 0">Nothing recorded.</EmptyState>
       <div v-else class="activity-blocks">
         <div v-for="block in blocks" :key="block.day" class="day-block">
           <h3 class="day-head">Day {{ block.day }}</h3>
@@ -77,11 +78,7 @@ function onActivate(id: number) {
               @keydown.enter.prevent="onActivate(row.id)"
               @keydown.space.prevent="onActivate(row.id)"
             >
-              <span
-                class="swatch"
-                :style="{ background: row.colour || 'var(--color-border)' }"
-                aria-hidden="true"
-              />
+              <AoMark :kind="memberKind(row)" :colour="row.colour" />
               <div class="activity-main">
                 <span class="topic">{{ row.topic }}</span>
                 <span class="time-range">{{ formatMemberRange(row) }}</span>

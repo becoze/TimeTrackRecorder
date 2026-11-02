@@ -4,6 +4,7 @@ import { computed, onMounted, onUnmounted, ref } from "vue";
 import Chevron from "../ui/Chevron.vue";
 import TimeScroller from "./TimeScroller.vue";
 import CalendarRange from "./CalendarRange.vue";
+import Icon from "../ui/Icon.vue";
 import { vGridAnchor } from "../../composables/gridPlacement";
 import DurationRuler from "./DurationRuler.vue";
 import { COLOUR_CYCLE } from "../../lib/timeline/colourCycle";
@@ -224,14 +225,14 @@ function resetAll() {
       aria-label="Reset all filters"
       @click="resetAll"
     >
-      ↺
+      <Icon name="reset" />
     </button>
 
     <section ref="dayPair" class="block pair">
       <div class="subj">
         <span class="lab">Day</span>
         <button type="button" class="reset" title="Reset day" @click="resetDay">
-          ↺
+          <Icon name="reset" />
         </button>
       </div>
       <div class="cols">
@@ -269,7 +270,7 @@ function resetAll() {
       <div class="subj">
         <span class="lab">Time</span>
         <button type="button" class="reset" title="Reset time" @click="resetTime">
-          ↺
+          <Icon name="reset" />
         </button>
       </div>
       <div class="cols">
@@ -310,7 +311,7 @@ function resetAll() {
       <div class="subj">
         <span class="lab">Event type</span>
         <button type="button" class="reset" title="Reset event type" @click="resetType">
-          ↺
+          <Icon name="reset" />
         </button>
       </div>
       <div class="checks">
@@ -341,7 +342,7 @@ function resetAll() {
       <div class="subj">
         <span class="lab">Duration</span>
         <button type="button" class="reset" title="Reset duration" @click="resetDur">
-          ↺
+          <Icon name="reset" />
         </button>
       </div>
       <div class="dur">
@@ -371,7 +372,7 @@ function resetAll() {
       <div class="subj">
         <span class="lab">Colour</span>
         <button type="button" class="reset" title="Reset colour" @click="resetColour">
-          ↺
+          <Icon name="reset" />
         </button>
       </div>
       <div class="xfer">
@@ -448,11 +449,12 @@ function resetAll() {
   position: absolute;
   top: var(--u-1);
   right: var(--u-1);
+  display: inline-flex;
+  align-items: center;
+  height: var(--control-h);
   border: none;
   background: transparent;
   cursor: pointer;
-  font-size: var(--size-section);
-  line-height: var(--control-h);
   padding: 0 var(--u-1);
   color: var(--color-text);
 }
@@ -483,12 +485,12 @@ function resetAll() {
   font-size: var(--size-body);
 }
 .reset {
+  display: inline-flex;
+  align-items: center;
   border: none;
   background: transparent;
   cursor: pointer;
-  font-size: var(--size-body);
-  padding: 0 2px;
-  line-height: 1;
+  padding: 0;
   color: var(--color-text);
 }
 .cols {

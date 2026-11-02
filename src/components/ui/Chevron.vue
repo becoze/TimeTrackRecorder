@@ -1,33 +1,19 @@
 <script setup lang="ts">
+// The chevron (V3.2 T26): the set's chevron glyph turned to point down, right, up or left; the turn
+// animates unless motion is reduced.
+import Icon from "./Icon.vue";
+
 defineProps<{
-  dir: "down" | "right" | "up";
+  dir: "down" | "right" | "up" | "left";
 }>();
 </script>
 
 <template>
-  <svg
-    class="chev-icon"
-    :class="dir"
-    viewBox="0 0 16 16"
-    aria-hidden="true"
-  >
-    <polyline
-      points="3.5,5.5 8,10.5 12.5,5.5"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.7"
-      stroke-linecap="butt"
-      stroke-linejoin="miter"
-    />
-  </svg>
+  <Icon name="chevron" class="chev-icon" :class="dir" />
 </template>
 
 <style scoped>
 .chev-icon {
-  width: 1em;
-  height: 1em;
-  display: block;
-  flex: 0 0 auto;
   transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 @media (prefers-reduced-motion: reduce) {
@@ -40,5 +26,8 @@ defineProps<{
 }
 .chev-icon.up {
   transform: rotate(180deg);
+}
+.chev-icon.left {
+  transform: rotate(90deg);
 }
 </style>

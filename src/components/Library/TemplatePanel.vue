@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from "vue";
 import AoNoteEditor from "../Editor/AoNoteEditor.vue";
+import Icon from "../ui/Icon.vue";
 import { vGridAnchor, vGridBlock } from "../../composables/gridPlacement";
 import TagPicker from "../ui/TagPicker.vue";
 import { COLOUR_CYCLE } from "../../lib/timeline/colourCycle";
@@ -50,7 +51,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
         aria-label="Close"
         @click="emit('close')"
       >
-        ×
+        <Icon name="close" />
       </button>
       <button
         type="button"
@@ -58,16 +59,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
         aria-label="Delete template"
         @click="emit('askDelete')"
       >
-        <svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
-          <path
-            d="M3.5 4h9M6.2 4V3.2h3.6V4M5.2 4.2l.5 8.3h4.6l.5-8.3"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.3"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
+        <Icon name="trash" />
       </button>
     </div>
     <div class="field-row" data-name-row>

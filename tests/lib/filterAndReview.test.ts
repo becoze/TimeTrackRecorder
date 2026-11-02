@@ -7,6 +7,7 @@ import {
   completeTimePair,
   defaultSelectedColours,
   emptyUsageFilter,
+  isUsageFilterApplied,
   parseHm,
   type UsageFilterState,
 } from "../../src/lib/filter/usageFilter";
@@ -120,12 +121,30 @@ describe("usage filter", () => {
   });
 });
 
+describe("usage filter applied (T26 Q8)", () => {
+  const reset = ["#AA0000", "#00BB00"];
+  const base = { ...emptyUsageFilter(), selectedColours: ["#aa0000", "#00BB00"] };
+
+  test("the reset filter is not applied, whatever the colours' case or order", () => {
+    expect(isUsageFilterApplied(base, reset)).toBe(false);
+    expect(isUsageFilterApplied({ ...base, selectedColours: ["#00bb00", "#AA0000"] }, reset)).toBe(false);
+  });
+
+  test("any narrowed field, or a colour picked or dropped, is applied", () => {
+    expect(isUsageFilterApplied({ ...base, dayFrom: "2026-10-01" }, reset)).toBe(true);
+    expect(isUsageFilterApplied({ ...base, includeDot: false }, reset)).toBe(true);
+    expect(isUsageFilterApplied({ ...base, durationMin: 10 }, reset)).toBe(true);
+    expect(isUsageFilterApplied({ ...base, selectedColours: ["#AA0000"] }, reset)).toBe(true);
+    expect(isUsageFilterApplied({ ...base, selectedColours: [...reset, "#0000CC"] }, reset)).toBe(true);
+  });
+});
+
 describe("review day summary", () => {
   test("counts only the part of each activity on that local day", () => {
     const s = buildDaySummary(rows, "2026-01-06", []);
     expect(s.totalMinutes).toBe(120); // 22:00 → 24:00
     expect(s.activities).toEqual([
-      { id: 3, topic: "t3", colour: "#BBBBBB", start_time: "22:00", end_time: "24:00", durationMinutes: 120 },
+      { id: 3, topic: "t3", colour: "#BBBBBB", kind: "line", start_time: "22:00", end_time: "24:00", durationMinutes: 120 },
     ]);
   });
 

@@ -2,7 +2,9 @@ import type { ActivityObject, Category } from "../models/types";
 import { buildCategoryTree, flattenTree } from "../categories/nest";
 import {
   aoDaySegments,
+  aoKind,
   aoTouchesDate,
+  type AoKind,
 } from "../timeline/aoInterval";
 import { formatMinutesToTime } from "../timeline/timeMath";
 
@@ -10,6 +12,7 @@ export interface DayActivityRow {
   id: number;
   topic: string;
   colour: string | null;
+  kind: AoKind;
   start_time: string;
   end_time: string;
   durationMinutes: number;
@@ -140,6 +143,7 @@ export function buildDaySummary(
       id: a.id,
       topic: a.topic,
       colour: a.colour,
+      kind: aoKind(a.start_at, a.end_at),
       start_time: formatMinutesToTime(startMinutes),
       end_time: formatMinutesToTime(endMinutes),
       durationMinutes,

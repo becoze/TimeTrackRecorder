@@ -6,6 +6,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import CategoryBranch from "../Library/CategoryBranch.vue";
 import CategoryTag from "../Library/CategoryTag.vue";
+import Icon from "./Icon.vue";
 import { useCategories } from "../../composables/useCategories";
 import { vGridAnchor } from "../../composables/gridPlacement";
 
@@ -120,7 +121,7 @@ defineExpose({ isOpen, escape, close });
         :aria-expanded="isOpen"
         @click="toggle"
       >
-        + Tags
+        <Icon name="plus" />Tags
       </button>
     </div>
     <!-- Placed once on open (and on resize), so chips that wrap while it is open don't shift it. -->
@@ -167,6 +168,7 @@ defineExpose({ isOpen, escape, close });
   cursor: pointer;
   display: inline-flex;
   align-items: center;
+  gap: var(--u-1);
   height: var(--control-h);
   padding: 0 var(--u-1);
   border-radius: 999px;
