@@ -13,8 +13,10 @@ export interface RailSlot<V> {
   offset: number;
   value: V | null;
   label: string;
-  /** Small label under the number (Home: the month on the focus and on every 1st). */
+  /** Small label under the number (Home: the month on every 1st). */
   sub: string | null;
+  /** Label above the number while the day is focused, the stamp's (Home: its 3-letter month; Group: none). */
+  stamp: string | null;
   aria: string;
 }
 
@@ -31,19 +33,24 @@ export interface RailCamera<V> {
   syncDayBrowseFromFocus: () => void;
 }
 
-/** Home: the dates around the focus, "05" with the month under the focus and every 1st. */
+/** The stamp's month: three letters ("Sep"), shared with the month picker's hand-off (V3.2 T29). */
+export function railMonth(iso: string): string {
+  return parseLocalDate(iso).toLocaleDateString("en-US", { month: "short" });
+}
+
+/** Home: the dates around the focus, "05" with the month under every 1st and on the focus's stamp. */
 export function dateRailSlots(focusIso: string): RailSlot<string>[] {
   const slots: RailSlot<string>[] = [];
   for (let offset = -RAIL_RADIUS; offset <= RAIL_RADIUS; offset++) {
     const iso = addDays(focusIso, offset);
     const d = parseLocalDate(iso);
-    const showMonth = offset === 0 || d.getDate() === 1;
     slots.push({
       key: iso,
       offset,
       value: iso,
       label: String(d.getDate()).padStart(2, "0"),
-      sub: showMonth ? d.toLocaleDateString("en-GB", { month: "short" }) : null,
+      sub: d.getDate() === 1 ? d.toLocaleDateString("en-GB", { month: "short" }) : null,
+      stamp: railMonth(iso),
       aria: iso,
     });
   }
@@ -62,6 +69,7 @@ export function dayRailSlots(focusDay: number, spanDays: number): RailSlot<numbe
       value: inSpan ? day : null,
       label: inSpan ? String(day) : "",
       sub: null,
+      stamp: null,
       aria: inSpan ? `Day ${day}` : "",
     });
   }

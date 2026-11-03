@@ -13,17 +13,17 @@
       "uncovered": 621
     },
     "functions": {
-      "pct": 86.58,
+      "pct": 86.59,
       "uncovered": 152
     }
   },
   "duplication": {
-    "pct": 0.2,
-    "lines": 72,
-    "clones": 9
+    "pct": 0.18,
+    "lines": 66,
+    "clones": 8
   },
   "rawColours": 3,
-  "rawType": 12,
+  "rawType": 9,
   "rawCorners": 3,
   "rawSpacing": 20,
   "rawIcons": 2

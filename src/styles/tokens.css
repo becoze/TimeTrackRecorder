@@ -78,8 +78,28 @@
   --day-rail-num-muted: #a2a19b; /* Grey 55% toward Paper */
   --day-rail-num-focus: var(--ink);
   --day-rail-marker: var(--ink);
+  --day-rail-stamp-bar: var(--red); /* the Red bar under the focused day */
+
+  /*
+   * Day rail type (V3.2 T29, blueprint §3): one rail unit scales every number, the stamp's bar and
+   * its gaps; labels stay --size-label. 16px at an 800px-tall window and up.
+   */
+  --rail-u: clamp(10px, 2vh, 16px);
+  --size-rail-near: calc(var(--rail-u) * 1.47);
+  --size-rail-mid: calc(var(--rail-u) * 1.33);
+  --size-rail-far: calc(var(--rail-u) * 1.19);
+  /* The stamp: the focused day, sized to clear the weekday callout in the 88px rail (T29 Q2). */
+  --size-rail-focus: calc(var(--rail-u) * 3.3);
+  --lh-rail-focus: calc(var(--size-rail-focus) * 0.8125); /* the box hugs the digits; month and bar sit close */
+  --weight-rail-focus: 900; /* Black: the one weight outside 400 / 700 (blueprint §4) */
+  --tracking-rail-focus: 0em;
+  --rail-stamp-gap: calc(var(--rail-u) * 0.25); /* month to day, day to bar */
+  --rail-stamp-bar-w: calc(var(--rail-u) * 2);
+  --rail-stamp-bar-h: calc(var(--rail-u) * 0.25);
+  --rail-stamp-x: 3px; /* sideways nudge of the whole stamp from the rail's centre */
 
   /* Year-corner fold (Ink, year in Paper); smudge and month spiral share one surface (T22) */
+  --size-rail-year: 28px; /* the fold's year; the fold is due for a rebuild (T29 Q4) */
   --cal-fold: var(--ink);
   --cal-surface: var(--base);
 }

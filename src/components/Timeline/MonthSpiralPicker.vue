@@ -40,6 +40,7 @@ import {
   parseLocalDate,
 } from "../../lib/timeline/timeMath";
 import { registerCalBack } from "../../lib/desktop/homeBack";
+import { railMonth } from "../../lib/timeline/railSlots";
 import {
   calloutFrame,
   calloutPath,
@@ -68,7 +69,9 @@ export interface HandoffSlotGeom {
 export interface HandoffGeometry {
   slots: HandoffSlotGeom[];
   callout: { left: number; top: number; width: number; height: number };
+  /** The stamp's month label above the focused day, and its Red bar under it (V3.2 T29). */
   month: { left: number; top: number; width: number; height: number };
+  bar: { left: number; top: number; width: number; height: number } | null;
 }
 
 const props = defineProps<{
@@ -144,6 +147,7 @@ let handoffIso: string | null = null;
 let flyItems: FlyItem[] = [];
 let flyCallout: HTMLElement | null = null;
 let flyMonth: HTMLElement | null = null;
+let flyBar: HTMLElement | null = null;
 let handoffRaf: number | null = null;
 /** Prevent double close during double-rAF wait in finishHandoff. */
 let handoffFinishing = false;
@@ -232,10 +236,6 @@ const chrome = computed(() => {
     })),
   };
 });
-
-function shortMonth(iso: string): string {
-  return parseLocalDate(iso).toLocaleDateString("en-GB", { month: "short" });
-}
 
 function close() {
   if (browsePhase.value === "handoff") {
@@ -428,6 +428,7 @@ function clearFlyLayer() {
   flyItems = [];
   flyCallout = null;
   flyMonth = null;
+  flyBar = null;
   const layer = handoffLayerEl.value;
   if (layer) layer.innerHTML = "";
 }
@@ -817,8 +818,22 @@ function buildFlyLayer(
 
   flyMonth = document.createElement("div");
   flyMonth.className = "msp__fly-chrome msp__fly-month";
-  flyMonth.textContent = shortMonth(iso);
+  flyMonth.textContent = railMonth(iso);
   layer.appendChild(flyMonth);
+
+  flyBar = document.createElement("div");
+  flyBar.className = "msp__fly-chrome msp__fly-bar";
+  layer.appendChild(flyBar);
+}
+
+/** The flying Red bar sits on the stamp's bar, faded to `opacity`. */
+function placeFlyBar(bar: HandoffGeometry["bar"], opacity: number) {
+  if (!flyBar || !bar) return;
+  flyBar.style.left = `${bar.left}px`;
+  flyBar.style.top = `${bar.top}px`;
+  flyBar.style.width = `${bar.width}px`;
+  flyBar.style.height = `${bar.height}px`;
+  flyBar.style.opacity = String(opacity);
 }
 
 async function startHandoff() {
@@ -920,6 +935,7 @@ function snapFlyToLive() {
     flyMonth.style.top = `${mon.top + mon.height / 2}px`;
     flyMonth.style.opacity = "1";
   }
+  placeFlyBar(geom.bar, 1);
 }
 
 /** anim1 frame: the day labels slide across at their start height. */
@@ -942,7 +958,7 @@ function applyDrop(u: number) {
   }
 }
 
-/** anim3 frame: the callout slides in and the month label rises, both fading in. */
+/** anim3 frame: the callout slides in and the month label rises, both fading in with the stamp's bar. */
 function applyChrome(u: number) {
   if (flyCallout) {
     const f = calloutFrame(
@@ -970,6 +986,7 @@ function applyChrome(u: number) {
     flyMonth.style.top = `${f.top}px`;
     flyMonth.style.opacity = String(f.opacity);
   }
+  if (flyBar) flyBar.style.opacity = String(u);
 }
 
 /** Before anim3: place the callout and month label at their start, hidden, aimed at the measured rail. */
@@ -996,6 +1013,7 @@ function armChrome() {
     flyMonth.style.top = `${p.y0}px`;
     flyMonth.style.opacity = "0";
   }
+  placeFlyBar(geom?.bar ?? null, 0);
 }
 
 /** Land the step that just ended exactly on its targets, then start the next one. */
@@ -1477,7 +1495,8 @@ onUnmounted(() => {
 
 .msp__handoff-layer :deep(.msp__fly-day.is-focus) {
   color: var(--day-rail-num-focus);
-  font-weight: 700;
+  font-weight: var(--weight-rail-focus);
+  letter-spacing: var(--tracking-rail-focus);
 }
 
 .msp__handoff-layer :deep(.msp__fly-chrome) {
@@ -1497,7 +1516,11 @@ onUnmounted(() => {
   letter-spacing: var(--tracking-label);
   text-transform: uppercase;
   line-height: 1;
-  color: var(--day-rail-num);
+  color: var(--day-rail-num-focus);
   transform: translate(-50%, -50%);
+}
+
+.msp__handoff-layer :deep(.msp__fly-bar) {
+  background: var(--day-rail-stamp-bar);
 }
 </style>

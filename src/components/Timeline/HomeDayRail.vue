@@ -3,7 +3,7 @@
 // year-corner calendar — corner pose, smudge, month spiral and the fly-over handoff.
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import DayRail from "./DayRail.vue";
-import MonthSpiralPicker from "./MonthSpiralPicker.vue";
+import MonthSpiralPicker, { type HandoffGeometry, type HandoffSlotGeom } from "./MonthSpiralPicker.vue";
 import { useTimelineViewport } from "../../composables/useTimelineViewport";
 import { prefersReducedMotion, runSpringFrameLoop, SpringValue } from "../../lib/timeline/spring";
 import {
@@ -20,23 +20,6 @@ const DAY_NOON = 12 * 60;
 
 const viewport = useTimelineViewport();
 const { focusedDate, jumpToDate, exitDayPick, dayPickActive } = viewport;
-
-/** Geometry for T11 Part 3 handoff (every rail slot). */
-interface HandoffSlotGeom {
-  cx: number;
-  cy: number;
-  fontPx: number;
-  /** Live DayRail numeral color (computed). */
-  color: string;
-  /** Live DayRail numeral opacity (computed). */
-  opacity: number;
-}
-
-interface HandoffGeometry {
-  slots: HandoffSlotGeom[];
-  callout: { left: number; top: number; width: number; height: number };
-  month: { left: number; top: number; width: number; height: number };
-}
 
 const rail = ref<{ railEl: HTMLElement | null; cancelPickCoast: () => void } | null>(null);
 const cornerEl = ref<HTMLElement | null>(null);
@@ -157,20 +140,23 @@ function slotGeometry(slot: HTMLElement): HandoffSlotGeom | null {
   };
 }
 
-/** Where the month label sits (or would sit) under the focus numeral. */
+function boxOf(el: Element | null | undefined): HandoffGeometry["bar"] {
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return { left: r.left, top: r.top, width: r.width, height: r.height };
+}
+
+/** Where the stamp's month label sits (or would sit) above the focus numeral (V3.2 T29). */
 function monthGeometry(root: HTMLElement, callR: DOMRect): HandoffGeometry["month"] {
   const focusSlot = root.querySelector(".day-rail__slot.is-focus") as HTMLElement | null;
-  const monEl = focusSlot?.querySelector(".day-rail__month") as HTMLElement | null;
-  if (monEl) {
-    const m = monEl.getBoundingClientRect();
-    return { left: m.left, top: m.top, width: m.width, height: m.height };
-  }
+  const label = boxOf(focusSlot?.querySelector(".day-rail__stamp-label"));
+  if (label) return label;
   const fr = (focusSlot?.querySelector(".day-rail__num") as HTMLElement | null)?.getBoundingClientRect();
   return {
-    left: fr ? fr.left + fr.width / 2 - 20 : callR.left,
-    top: fr ? fr.bottom + 2 : callR.top + 40,
-    width: 40,
-    height: 14,
+    left: fr ? fr.left : callR.left,
+    top: fr ? fr.top - 16 : callR.top - 16,
+    width: 24,
+    height: 11,
   };
 }
 
@@ -196,6 +182,7 @@ function measureHandoffGeometry(): HandoffGeometry | null {
     slots,
     callout: { left: callR.left, top: callR.top, width: callR.width, height: callR.height },
     month: monthGeometry(root, callR),
+    bar: boxOf(root.querySelector(".day-rail__slot.is-focus .day-rail__stamp-bar")),
   };
 }
 
@@ -482,6 +469,8 @@ onUnmounted(() => {
 
 .day-rail--handoff :deep(.day-rail__num),
 .day-rail--handoff :deep(.day-rail__month),
+.day-rail--handoff :deep(.day-rail__stamp-label),
+.day-rail--handoff :deep(.day-rail__stamp-bar),
 .day-rail--handoff :deep(.day-rail__callout),
 .day-rail--handoff .day-rail__cal-corner {
   opacity: 0 !important;
@@ -492,6 +481,8 @@ onUnmounted(() => {
 /* D: pop chrome in at full opacity (no 0.12s opacity ease under fly teardown). */
 .day-rail--handoff-settle :deep(.day-rail__num),
 .day-rail--handoff-settle :deep(.day-rail__month),
+.day-rail--handoff-settle :deep(.day-rail__stamp-label),
+.day-rail--handoff-settle :deep(.day-rail__stamp-bar),
 .day-rail--handoff-settle :deep(.day-rail__callout) {
   transition: none !important;
 }
@@ -533,7 +524,7 @@ onUnmounted(() => {
   /* Bias toward hypotenuse so last two digits stay in-triangle; first may clip left. */
   left: 58%;
   top: 75%;
-  font-size: 28px;
+  font-size: var(--size-rail-year);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.01em;

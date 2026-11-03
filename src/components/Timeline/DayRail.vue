@@ -297,10 +297,13 @@ defineExpose({ railEl, cancelPickCoast });
               :aria-label="slot.aria"
               @click.stop="onSelect(slot.value)"
             >
-              <!-- Wrap sizes to numeral only so glyph centre = slot mid = noon (T12 follow-up). -->
+              <!-- Wrap sizes to numeral only so glyph centre = slot mid = noon (T12 follow-up).
+                   The stamp's label and bar hang outside it and show on the focus (V3.2 T29). -->
               <span class="day-rail__num-wrap">
+                <span v-if="slot.stamp" class="day-rail__stamp-label">{{ slot.stamp }}</span>
                 <span class="day-rail__num">{{ slot.label }}</span>
                 <span v-if="slot.sub" class="day-rail__month">{{ slot.sub }}</span>
+                <span class="day-rail__stamp-bar" aria-hidden="true"></span>
               </span>
             </button>
           </div>
@@ -399,20 +402,26 @@ defineExpose({ railEl, cancelPickCoast });
   line-height: 1;
 }
 
-/** Numeral-sized box; the month hangs below without shifting the glyph centre. */
+/** Numeral-sized box; the month, the stamp's label and its bar hang outside without shifting the glyph centre. */
 .day-rail__num-wrap {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   line-height: 1;
+  transition: translate 0.12s ease;
 }
 
 .day-rail__num {
   font-variant-numeric: tabular-nums;
   font-weight: 700;
   /* Opacity omitted — handoff exit must not ease 0→1 (white flash). */
-  transition: font-size 0.12s ease, color 0.12s ease;
+  transition:
+    font-size 0.12s ease,
+    color 0.12s ease,
+    font-weight 0.12s ease,
+    letter-spacing 0.12s ease,
+    line-height 0.12s ease;
 }
 
 .day-rail__month {
@@ -429,32 +438,77 @@ defineExpose({ railEl, cancelPickCoast });
   opacity: 0.75;
   white-space: nowrap;
   pointer-events: none;
+  transition: opacity 0.12s ease;
 }
 
-.day-rail__slot.is-focus .day-rail__num {
-  font-size: clamp(2.5rem, 6vh, 4rem);
+/*
+ * The Stamp (V3.2 T29, blueprint §3): the focused day in Black with its 3-letter month above and
+ * a Red bar under, one block whose month and bar line up with the day's left edge. Sizes, weight,
+ * gaps and the sideways nudge are tokens (tokens.css, "Day rail type").
+ */
+.day-rail__stamp-label,
+.day-rail__stamp-bar {
+  position: absolute;
+  left: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+
+.day-rail__stamp-label {
+  bottom: 100%;
+  margin-bottom: var(--rail-stamp-gap);
+  font-size: var(--size-label);
   font-weight: 700;
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  line-height: 1;
+  white-space: nowrap;
   color: var(--day-rail-num-focus);
 }
 
+.day-rail__stamp-bar {
+  top: 100%;
+  margin-top: var(--rail-stamp-gap);
+  width: var(--rail-stamp-bar-w);
+  height: var(--rail-stamp-bar-h);
+  background: var(--day-rail-stamp-bar);
+}
+
+.day-rail__slot.is-focus .day-rail__num-wrap {
+  translate: var(--rail-stamp-x) 0;
+}
+
+.day-rail__slot.is-focus .day-rail__num {
+  font-size: var(--size-rail-focus);
+  line-height: var(--lh-rail-focus);
+  font-weight: var(--weight-rail-focus);
+  letter-spacing: var(--tracking-rail-focus);
+  color: var(--day-rail-num-focus);
+}
+
+.day-rail__slot.is-focus .day-rail__stamp-label,
+.day-rail__slot.is-focus .day-rail__stamp-bar {
+  opacity: 1;
+}
+
+/* A 1st in focus: its month moves up into the stamp. */
 .day-rail__slot.is-focus .day-rail__month {
-  font-size: var(--size-label);
-  opacity: 0.9;
-  color: var(--day-rail-num);
+  opacity: 0;
 }
 
 .day-rail__slot.is-near .day-rail__num {
-  font-size: 2.1rem;
+  font-size: var(--size-rail-near);
   color: var(--day-rail-num);
 }
 
 .day-rail__slot.is-mid .day-rail__num {
-  font-size: 1.9rem;
+  font-size: var(--size-rail-mid);
   color: var(--day-rail-num-muted);
 }
 
 .day-rail__slot.is-far .day-rail__num {
-  font-size: 1.7rem;
+  font-size: var(--size-rail-far);
   color: var(--day-rail-num-muted);
   opacity: 0.55;
 }
@@ -543,6 +597,18 @@ defineExpose({ railEl, cancelPickCoast });
     opacity: 1 !important;
     transform: none !important;
     animation: none !important;
+  }
+
+  /* The stamp switches days at once (T29 Q6); size and colour keep the rail's built ease. */
+  .day-rail__num {
+    transition: font-size 0.12s ease, color 0.12s ease;
+  }
+
+  .day-rail__num-wrap,
+  .day-rail__month,
+  .day-rail__stamp-label,
+  .day-rail__stamp-bar {
+    transition: none;
   }
 }
 </style>
