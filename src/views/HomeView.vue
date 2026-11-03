@@ -7,6 +7,7 @@ import PropertyEditor from "../components/Editor/PropertyEditor.vue";
 import SplitPane from "../components/ui/SplitPane.vue";
 import { useActivities } from "../composables/useActivities";
 import { usePlans } from "../composables/usePlans";
+import { useHomeLoadToast } from "../composables/useHomeLoadToast";
 import { useTimelineViewport } from "../composables/useTimelineViewport";
 import { utcIsoToLocalParts } from "../lib/timeline/aoInterval";
 import { useRightClickExit } from "../composables/useRightClickExit";
@@ -21,6 +22,8 @@ const { selectedId, dismiss, select, activities, load } = useActivities();
 // Home owns the activities and plans loads; the canvas, editor and Review read them.
 void load();
 void usePlans().load();
+// A failed load is said, never shown as an empty timeline (V3.2 T50).
+useHomeLoadToast();
 const { armCanvasFollow } = useTimelineViewport();
 const hasEditor = computed(() => selectedId.value != null);
 

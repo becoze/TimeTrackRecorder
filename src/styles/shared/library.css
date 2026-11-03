@@ -98,14 +98,6 @@
 }
 
 .err {
-  font-size: var(--size-body);
-  margin: 0 0 8px;
-}
-
-.err {
-  margin-inline: var(--pad);
-  padding-left: 8px;
-  border-left: 2px solid var(--color-danger);
-  color: var(--color-text);
+  margin: 0 var(--pad) var(--u-1);
 }
 

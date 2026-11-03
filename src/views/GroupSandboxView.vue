@@ -326,7 +326,7 @@ onUnmounted(() => {
           @close="importOpen = false"
         />
       </div>
-      <p v-if="stampError" class="stamp-err">{{ stampError }}</p>
+      <p v-if="stampError" class="stamp-err error-line">{{ stampError }}</p>
     </header>
 
     <SplitPane class="sandbox-split" gutter-label="Resize canvas and member pane">
@@ -372,7 +372,7 @@ onUnmounted(() => {
       </template>
     </SplitPane>
   </section>
-  <p v-else-if="loadError" class="err">{{ loadError }}</p>
+  <p v-else-if="loadError" class="err error-line">{{ loadError }}</p>
 </template>
 
 <style scoped src="../styles/shared/buttons.css"></style>
@@ -425,17 +425,11 @@ onUnmounted(() => {
 .stamp-err {
   flex: 1 1 100%;
   margin: 0;
-  padding-left: 8px;
-  border-left: 2px solid var(--color-danger);
-  color: var(--color-text);
 }
 .sandbox-split {
   flex: 1 1 auto;
 }
 .err {
   margin: var(--pad);
-  padding-left: 8px;
-  border-left: 2px solid var(--color-danger);
-  color: var(--color-text);
 }
 </style>

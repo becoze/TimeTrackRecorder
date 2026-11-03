@@ -784,7 +784,7 @@ function confirmDelete() {
       :class="{ dnd: movingId != null }"
     >
       <header class="tree-head">Tags</header>
-      <p v-if="error" class="err">{{ error }}</p>
+      <p v-if="error" class="err error-line">{{ error }}</p>
       <div ref="cardBodyRef" class="card-body">
         <div ref="treeScrollRef" class="tree-scroll" @scroll="onTreeScroll">
           <EmptyState v-if="displayTree.length === 0">No tags yet.</EmptyState>

@@ -50,7 +50,7 @@ function confirmDelete() {
   <section class="page">
     <div v-grid-block class="tree-card">
       <header class="tree-head">Groups</header>
-      <p v-if="error" class="err">{{ error }}</p>
+      <p v-if="error" class="err error-line">{{ error }}</p>
       <div class="card-body">
         <div class="tree-scroll">
           <EmptyState v-if="groups.length === 0">No groups yet.</EmptyState>

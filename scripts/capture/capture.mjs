@@ -440,6 +440,18 @@ async function homeScenes(page, manifest, dir) {
     await page.mouse.click(c.x(0), c.y(hm("11:30")));
     await page.mouse.move(c.x(3), c.y(hm("13:00")));
   });
+  // The toast stack (V3.2 T50): one toast of each kind from the dev preview (Ctrl+Shift+T). The pointer
+  // rests on the stack, which pauses the info and success timers; every toast is closed afterwards.
+  await scene(page, dir, "toast-kinds", async () => {
+    const c = await open();
+    await page.mouse.move(c.x(3), c.y(hm("13:00")));
+    await page.keyboard.press("Control+Shift+T");
+    await page.locator(".toast").nth(2).waitFor();
+    await page.locator(".toast").first().hover();
+    return async () => {
+      while ((await page.locator(".toast__close").count()) > 0) await page.locator(".toast__close").first().click();
+    };
+  });
   await scene(page, dir, "home-drag-move", async () => {
     const c = await open();
     await holdAndDrag(page, { x: c.x(0), y: c.y(hm("10:00")) }, { x: c.x(0), y: c.y(hm("11:10")) });

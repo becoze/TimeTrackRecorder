@@ -280,7 +280,7 @@ async function confirmDeleteAction() {
         </button>
       </div>
 
-      <p v-if="saveError" class="error">{{ saveError }}</p>
+      <p v-if="saveError" class="error error-line">{{ saveError }}</p>
       <p class="hint">Changes save automatically. Esc closes.</p>
 
       <button type="button" class="btn-bank" @click="onSaveToBank">

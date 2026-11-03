@@ -17,6 +17,9 @@ import { useTemplates } from "../composables/useTemplates";
 import { useGroupTemplates } from "../composables/useGroupTemplates";
 import { usePlans } from "../composables/usePlans";
 import { useGroupMembers } from "../composables/useGroupMembers";
+import { errorText } from "../composables/listStore";
+import { useToasts } from "../composables/useToasts";
+import { exportToast, importToast, transferFailedToast, type Reload } from "../composables/transferToasts";
 import { vGridBlock } from "../composables/gridPlacement";
 import { exportToFile, importFromFile } from "../lib/sync/fileDialogs";
 import type { ImportMode } from "../lib/sync/types";
@@ -27,20 +30,21 @@ const { reduceMotion, setReduceMotion } = useReduceMotion();
 const { corners, setCorners } = useCorners();
 const { rightClickExit, setRightClickExit } = useRightClickExit();
 const { refresh, select } = useActivities();
-const { refresh: refreshCategories } = useCategories();
-const { refresh: refreshTemplates } = useTemplates();
-const { refresh: refreshGroups } = useGroupTemplates();
+const { refresh: refreshCategories, error: categoriesError } = useCategories();
+const { refresh: refreshTemplates, error: templatesError } = useTemplates();
+const { refresh: refreshGroups, error: groupsError } = useGroupTemplates();
 const { refresh: refreshPlans } = usePlans();
 const { refresh: refreshMembers } = useGroupMembers();
 
 const busy = ref(false);
-const status = ref<string | null>(null);
-const statusKind = ref<"ok" | "err">("ok");
 const confirmReplace = ref(false);
+const { show } = useToasts();
 
-/** A failed save reverts the setting; say so in the status line. */
+/** A failed save reverts the setting; a toast says so (V3.2 T50 Q7). */
 function saveSetting(save: Promise<void>) {
-  save.catch((e) => setStatus(e instanceof Error ? e.message : String(e), "err"));
+  save.catch((e) =>
+    show({ id: "setting-save", kind: "error", title: "Couldn't save the setting", description: errorText(e) }),
+  );
 }
 
 function onPick(method: CreateMethod) {
@@ -61,39 +65,38 @@ function onRightClickExitChange(e: Event) {
   saveSetting(setRightClickExit(checked));
 }
 
-function setStatus(message: string, kind: "ok" | "err") {
-  status.value = message;
-  statusKind.value = kind;
-}
-
-async function reloadAfterImport() {
+/**
+ * Re-reads every store the import wrote around. Each list store keeps its own load error; the
+ * member store throws, so its error is caught here. Activities and plans are Home's to report.
+ */
+async function reloadAfterImport(): Promise<Reload[]> {
   await select(null);
-  await Promise.all([
+  const [, , , , , members] = await Promise.all([
     refresh(),
     refreshCategories(),
     refreshTemplates(),
     refreshGroups(),
     refreshPlans(),
-    refreshMembers(),
+    refreshMembers().then(
+      () => null,
+      (e: unknown) => errorText(e),
+    ),
   ]);
+  return [
+    { part: "Tags", error: categoriesError.value },
+    { part: "Templates", error: templatesError.value },
+    { part: "Groups", error: groupsError.value },
+    { part: "Group members", error: members },
+  ];
 }
 
 async function onExport() {
   if (busy.value) return;
   busy.value = true;
-  status.value = null;
   try {
-    const result = await exportToFile();
-    if (!result) {
-      setStatus("Export cancelled.", "ok");
-      return;
-    }
-    setStatus(
-      `Exported ${result.activityCount} activities, ${result.groupCount} groups to ${result.path}`,
-      "ok",
-    );
+    show(exportToast(await exportToFile()));
   } catch (e) {
-    setStatus(e instanceof Error ? e.message : String(e), "err");
+    show(transferFailedToast("Export", e));
   } finally {
     busy.value = false;
   }
@@ -102,22 +105,11 @@ async function onExport() {
 async function runImport(mode: ImportMode) {
   if (busy.value) return;
   busy.value = true;
-  status.value = null;
   try {
     const result = await importFromFile(mode);
-    if (!result) {
-      setStatus("Import cancelled.", "ok");
-      return;
-    }
-    await reloadAfterImport();
-    const { stats } = result;
-    const label = mode === "replace" ? "Replace" : "Merge";
-    setStatus(
-      `${label} import done — activities +${stats.activitiesInserted}/~${stats.activitiesUpdated}/skip ${stats.activitiesSkipped}; groups +${stats.groupsInserted}/~${stats.groupsUpdated}/skip ${stats.groupsSkipped}; plans +${stats.plansInserted}/~${stats.plansUpdated}/skip ${stats.plansSkipped}`,
-      "ok",
-    );
+    show(importToast(result, result ? await reloadAfterImport() : []));
   } catch (e) {
-    setStatus(e instanceof Error ? e.message : String(e), "err");
+    show(transferFailedToast("Import", e));
   } finally {
     busy.value = false;
   }
@@ -270,15 +262,6 @@ function confirmReplaceImport() {
           are kept.
         </li>
       </ul>
-
-      <p
-        v-if="status"
-        class="status"
-        :class="statusKind === 'err' ? 'status-err' : 'status-ok'"
-        role="status"
-      >
-        {{ status }}
-      </p>
     </section>
 
     <section v-grid-block class="card">
@@ -415,23 +398,6 @@ function confirmReplaceImport() {
 }
 
 .hints strong {
-  color: var(--color-text);
-}
-
-.status {
-  margin: var(--u-1) 0 0;
-  font-size: var(--size-body);
-  line-height: var(--lh-body);
-  word-break: break-all;
-}
-
-.status-ok {
-  color: var(--color-text);
-}
-
-.status-err {
-  padding-left: 8px;
-  border-left: 2px solid var(--color-danger);
   color: var(--color-text);
 }
 

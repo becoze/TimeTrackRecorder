@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted } from "vue";
 import { useRoute } from "vue-router";
 import Icon from "../components/ui/Icon.vue";
+import ToastHost from "../components/ui/ToastHost.vue";
 import { useTimelineViewport } from "../composables/useTimelineViewport";
 import { useGroupSandboxCamera } from "../composables/useGroupSandboxCamera";
 import { useReduceMotion } from "../composables/useReduceMotion";
@@ -183,6 +184,7 @@ function onZoomReset() {
         </Transition>
       </RouterView>
     </main>
+    <ToastHost />
   </div>
 </template>
 
@@ -197,7 +199,10 @@ function onZoomReset() {
 }
 
 /* The toolbar's slot is 48px; the 8px gap is cut from its bottom (blueprint §3, T25 Q1). */
+/* Above the toasts (30), so they slide in and out behind it; under dialogs (50). V3.2 T50 U2. */
 .toolbar {
+  position: relative;
+  z-index: 40;
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;

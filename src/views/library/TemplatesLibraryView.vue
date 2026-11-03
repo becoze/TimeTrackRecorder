@@ -148,7 +148,7 @@ function confirmDelete() {
   <section class="page">
     <div v-grid-block class="tree-card">
       <header class="tree-head">Templates</header>
-      <p v-if="error" class="err">{{ error }}</p>
+      <p v-if="error" class="err error-line">{{ error }}</p>
       <div ref="cardBodyRef" class="card-body">
         <div
           ref="listScrollRef"

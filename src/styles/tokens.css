@@ -122,3 +122,13 @@
   border-radius: var(--radius-block);
   corner-shape: var(--corner-shape);
 }
+
+/* The one error-line look (V3.2 T50, CP-14; T22 grill Q4): Ink text beside a 2px Red rule. Each
+   site keeps only its own margin. */
+.error-line {
+  padding-left: var(--u-1);
+  border-left: 2px solid var(--color-danger);
+  font-size: var(--size-body);
+  line-height: var(--lh-body);
+  color: var(--color-text);
+}

@@ -153,7 +153,7 @@ function submit() {
         </button>
       </div>
     </div>
-    <p v-if="localError || fail" class="err">{{ localError || fail }}</p>
+    <p v-if="localError || fail" class="err error-line">{{ localError || fail }}</p>
     <div class="actions">
       <button type="button" class="btn" @click="emit('close')">Cancel</button>
       <button type="submit" class="btn primary">Create</button>
@@ -276,9 +276,6 @@ function submit() {
 }
 .err {
   margin: 0;
-  padding-left: 8px;
-  border-left: 2px solid var(--color-danger);
-  color: var(--color-text);
 }
 .actions {
   display: flex;

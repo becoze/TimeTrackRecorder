@@ -129,11 +129,6 @@
 
 .error {
   margin: 0;
-  padding-left: 8px;
-  border-left: 2px solid var(--color-danger);
-  font-size: var(--size-body);
-  color: var(--color-text);
-  line-height: var(--lh-body);
 }
 
 .hint {

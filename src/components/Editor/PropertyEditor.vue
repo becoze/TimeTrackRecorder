@@ -780,7 +780,7 @@ onUnmounted(() => {
         />
       </div>
 
-      <p v-if="saveError" class="error">{{ saveError }}</p>
+      <p v-if="saveError" class="error error-line">{{ saveError }}</p>
       <p class="hint">Changes save automatically. Esc closes. Delete removes.</p>
 
       <div class="danger-zone">
