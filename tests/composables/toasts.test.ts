@@ -15,7 +15,8 @@ const store = useToasts();
 const ids = () => store.toasts.value.map((t) => t.id);
 
 function clear() {
-  store.resume();
+  store.setPointerOn(null);
+  store.setFocusInside(false);
   for (const id of ids()) store.dismiss(id);
 }
 
@@ -73,37 +74,59 @@ describe("the toast store", () => {
     expect(ids()).toEqual(["e"]);
   });
 
-  test("pausing stops the clock; resuming runs only what was left", () => {
+  test("the pointer on a toast stops the clock; moving off runs only what was left", () => {
     store.show({ id: "i", kind: "info", title: "I" });
     vi.advanceTimersByTime(3000);
-    store.pause();
+    store.setPointerOn("i");
     vi.advanceTimersByTime(10_000);
     expect(ids()).toEqual(["i"]);
-    store.resume();
+    store.setPointerOn(null);
     vi.advanceTimersByTime(1999);
     expect(ids()).toEqual(["i"]);
     vi.advanceTimersByTime(1);
     expect(ids()).toEqual([]);
   });
 
-  test("a toast shown while paused waits for the resume", () => {
-    store.pause();
+  test("a toast shown while focus is in the stack waits until focus leaves", () => {
+    store.setFocusInside(true);
     store.show({ id: "s", kind: "success", title: "S" });
     vi.advanceTimersByTime(10_000);
     expect(ids()).toEqual(["s"]);
-    store.resume();
+    store.setFocusInside(false);
     vi.advanceTimersByTime(5000);
     expect(ids()).toEqual([]);
   });
 
-  test("update changes a toast and its kind's timer; it does nothing once the toast has gone", () => {
+  test("posting again with the same id changes the toast and restarts its kind's timer", () => {
     store.show({ id: "x", kind: "error", title: "Saving" });
-    store.update("x", { kind: "success", title: "Saved" });
+    vi.advanceTimersByTime(60_000);
+    store.show({ id: "x", kind: "success", title: "Saved" });
     expect(store.toasts.value[0]).toMatchObject({ kind: "success", title: "Saved" });
+    vi.advanceTimersByTime(4999);
+    expect(ids()).toEqual(["x"]);
+    vi.advanceTimersByTime(1);
+    expect(ids()).toEqual([]);
+  });
+
+  test("the toast under the pointer removed by code ends the pause (no pointerleave comes; CHK-5)", () => {
+    store.show({ id: "e", kind: "error", title: "E" });
+    store.show({ id: "i", kind: "info", title: "I" });
+    store.setPointerOn("e");
+    vi.advanceTimersByTime(10_000);
+    expect(ids()).toEqual(["i", "e"]); // paused
+    store.dismiss("e"); // e.g. Home's load error cleared while the pointer rested on it
     vi.advanceTimersByTime(5000);
     expect(ids()).toEqual([]);
-    store.update("x", { title: "Too late" });
-    expect(ids()).toEqual([]);
+  });
+
+  test("focus inside keeps the pause even when the pointer's toast goes", () => {
+    store.show({ id: "e", kind: "error", title: "E" });
+    store.show({ id: "i", kind: "info", title: "I" });
+    store.setPointerOn("e");
+    store.setFocusInside(true);
+    store.dismiss("e");
+    vi.advanceTimersByTime(10_000);
+    expect(ids()).toEqual(["i"]);
   });
 
   test("a toast pushed out or dismissed takes its timer with it", () => {

@@ -6,11 +6,14 @@ import { ref } from "vue";
 
 export type ToastKind = "error" | "info" | "success";
 
-/** What each kind does: when it closes by itself (null = it stays) and how it is announced. */
-export const TOAST_KINDS: Record<ToastKind, { closeAfterMs: number | null; role: "alert" | "status" }> = {
-  error: { closeAfterMs: null, role: "alert" },
-  info: { closeAfterMs: 5000, role: "status" },
-  success: { closeAfterMs: 5000, role: "status" },
+/**
+ * What each kind does: when it closes by itself (null = it stays) and how it is announced (an
+ * alert interrupts; polite waits, through the stack's live region; T50 CHK-6).
+ */
+export const TOAST_KINDS: Record<ToastKind, { closeAfterMs: number | null; announce: "alert" | "polite" }> = {
+  error: { closeAfterMs: null, announce: "alert" },
+  info: { closeAfterMs: 5000, announce: "polite" },
+  success: { closeAfterMs: 5000, announce: "polite" },
 };
 
 /** Toasts on screen at once; a further one pushes the oldest out. */
@@ -39,6 +42,9 @@ const timers = new Map<string, { handle: ReturnType<typeof setTimeout> | null; l
 let nextId = 0;
 let nextOrder = 0;
 let paused = false;
+/** The toast under the pointer, and whether keyboard focus is in the stack (ToastHost tells). */
+let pointerOn: string | null = null;
+let focusInside = false;
 
 function clearTimer(id: string) {
   const t = timers.get(id);
@@ -78,22 +84,37 @@ function show(input: ToastInput): string {
     toasts.value = next.slice(0, MAX_TOASTS);
   }
   armTimer(toast);
+  settlePause();
   return toast.id;
-}
-
-/** Changes a toast on screen; does nothing if it has gone. */
-function update(id: string, change: Partial<Omit<ToastInput, "id">>) {
-  const current = toasts.value.find((t) => t.id === id);
-  if (!current) return;
-  show({ ...current, ...change, id });
 }
 
 function dismiss(id: string) {
   clearTimer(id);
   toasts.value = toasts.value.filter((t) => t.id !== id);
+  settlePause();
 }
 
-/** While the pointer or keyboard focus is on the stack, the close timers stop (and resume after). */
+/**
+ * The close timers stop while the pointer is on a toast that is still there, or keyboard focus is
+ * in the stack, and run again after. Derived each time either changes, so a toast removed under
+ * the pointer (Chromium sends no `pointerleave` then) can't leave the timers stopped (T50 CHK-5).
+ */
+function settlePause() {
+  const want = focusInside || (pointerOn != null && toasts.value.some((t) => t.id === pointerOn));
+  if (want) pause();
+  else resume();
+}
+
+function setPointerOn(id: string | null) {
+  pointerOn = id;
+  settlePause();
+}
+
+function setFocusInside(inside: boolean) {
+  focusInside = inside;
+  settlePause();
+}
+
 function pause() {
   if (paused) return;
   paused = true;
@@ -112,5 +133,5 @@ function resume() {
 }
 
 export function useToasts() {
-  return { toasts, show, update, dismiss, pause, resume };
+  return { toasts, show, dismiss, setPointerOn, setFocusInside };
 }

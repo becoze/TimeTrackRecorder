@@ -14,15 +14,15 @@ const LOOK: Record<ToastKind, { icon: IconName }> = {
   success: { icon: "success" },
 };
 
-const { toasts, dismiss, pause, resume } = useToasts();
+const { toasts, dismiss, setPointerOn, setFocusInside } = useToasts();
 // The Settings switch or the OS setting (T50 CHK-4).
 const { effectiveReduce } = useReduceMotion();
 const motionVars = toastMotionCssVars();
 
-/** Timers resume only when focus leaves the stack, not when it moves between toasts. */
+/** Focus moving between toasts stays inside; leaving the stack (or a removed button) ends it. */
 function onFocusOut(e: FocusEvent) {
   const host = e.currentTarget as HTMLElement;
-  if (!host.contains(e.relatedTarget as Node | null)) resume();
+  if (!host.contains(e.relatedTarget as Node | null)) setFocusInside(false);
 }
 
 /** A leaving toast keeps its place while it fades, so the others can glide up behind it. */
@@ -34,11 +34,13 @@ function holdPlace(el: Element) {
 </script>
 
 <template>
+  <!-- Info and success are read out politely by this live region; an error interrupts (role alert). -->
   <div
     class="toast-host"
     :class="{ 'is-reduced': effectiveReduce }"
     :style="motionVars"
-    @focusin="pause"
+    aria-live="polite"
+    @focusin="setFocusInside(true)"
     @focusout="onFocusOut"
   >
     <TransitionGroup name="toast" :css="!effectiveReduce" @before-leave="holdPlace">
@@ -47,9 +49,9 @@ function holdPlace(el: Element) {
         :key="t.id"
         class="toast surface-float"
         :style="{ zIndex: t.order }"
-        :role="TOAST_KINDS[t.kind].role"
-        @pointerenter="pause"
-        @pointerleave="resume"
+        :role="TOAST_KINDS[t.kind].announce === 'alert' ? 'alert' : undefined"
+        @pointerenter="setPointerOn(t.id)"
+        @pointerleave="setPointerOn(null)"
       >
         <span class="toast__tile" :class="`toast__tile--${t.kind}`">
           <Icon class="toast__glyph" :name="LOOK[t.kind].icon" />
