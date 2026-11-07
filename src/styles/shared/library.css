@@ -71,10 +71,13 @@
   flex: 1 1 auto;
   width: 100%;
   min-width: 0;
-  min-height: 8rem;
+  /* +3px with the margin below, so the floor's bottom edge stays where it was. */
+  min-height: calc(8rem + 3px);
   overflow: auto;
-  /* Inset 16 like the head, so the rows start on a line (T25). */
-  padding: 0 var(--pad) var(--u-1);
+  /* Inset 16 like the head, so the rows start on a line (T25). The box reaches 3px up into the
+     head's gap, so the first tag's active ring (3px outside its chip) isn't cut (V3.4 T54). */
+  padding: 3px var(--pad) var(--u-1);
+  margin-top: -3px;
 }
 
 .tree-scroll::-webkit-scrollbar {

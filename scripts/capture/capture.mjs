@@ -621,6 +621,9 @@ async function sharedUiScenes(page, manifest, dir) {
     await openTagPop(page);
   });
   await scene(page, dir, "library-tag-panel", () => openTagPanel(page, "Health"));
+  // The active ring of a first tag and of a first child, where the tree once clipped it (V3.4 T54).
+  await scene(page, dir, "library-tag-first", () => openTagPanel(page, "Work"));
+  await scene(page, dir, "library-tag-first-child", () => openTagPanel(page, "Dev"));
 }
 
 /**

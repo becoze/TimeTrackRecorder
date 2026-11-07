@@ -263,8 +263,11 @@ const kidsStyle = computed(() => ({
   cursor: grab;
   flex: 0 0 auto;
 }
+/* Clips the expand / collapse slide; the 3px margin lets a first child's active ring (3px outside
+   its chip) show past the top edge (V3.4 T54). */
 .kids-clip {
-  overflow: hidden;
+  overflow: clip;
+  overflow-clip-margin: 3px;
 }
 .kids {
   position: relative;
