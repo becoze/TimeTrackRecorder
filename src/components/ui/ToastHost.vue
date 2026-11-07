@@ -60,7 +60,7 @@ function holdPlace(el: Element) {
           <p class="toast__title">{{ t.title }}</p>
           <p v-if="t.description" class="toast__desc">{{ t.description }}</p>
         </div>
-        <button type="button" class="toast__close" aria-label="Close" title="Close" @click="dismiss(t.id)">
+        <button type="button" class="toast__close icon-btn" aria-label="Close" title="Close" @click="dismiss(t.id)">
           <Icon name="close" />
         </button>
       </div>
@@ -143,23 +143,11 @@ function holdPlace(el: Element) {
   color: var(--color-text-muted);
 }
 
+/* The look is the shared icon button (styles/shared/icon-button.css). */
 .toast__close {
   flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   width: var(--control-h);
   height: var(--control-h);
-  padding: 0;
-  background: var(--color-bg);
-  color: var(--color-text);
-  border-radius: var(--radius-control);
-  corner-shape: var(--corner-shape);
-  cursor: pointer;
-}
-
-.toast__close:hover {
-  background: var(--color-border);
 }
 
 /* The card (sonner's motion): in from one card-height above, out one card-height up; the rest glide. */
@@ -193,3 +181,5 @@ function holdPlace(el: Element) {
   }
 }
 </style>
+
+<style scoped src="../../styles/shared/icon-button.css"></style>

@@ -643,6 +643,23 @@ async function surfaceScenes(page, manifest, dir) {
     await page.locator("[role='dialog']").waitFor();
     return cancelDialog;
   });
+  // The editor's time picker (V3.4 T52): Start time in Type (a click on its digits) and in Scroll
+  // (its pen). Esc cancels, so nothing is saved.
+  const startTime = "[role='group'][aria-label='Start time']";
+  await scene(page, dir, "editor-time-type", async () => {
+    await openHomeAt(page, manifest.editorActivityId, manifest.date);
+    await page.locator(".activity-row", { hasText: "Deep work" }).click();
+    await page.locator(`${startTime} .tp__hit`).click();
+    await page.locator(`${startTime} input[aria-label='Hours']`).waitFor();
+    return () => page.keyboard.press("Escape");
+  });
+  await scene(page, dir, "editor-time-scroll", async () => {
+    await openHomeAt(page, manifest.editorActivityId, manifest.date);
+    await page.locator(".activity-row", { hasText: "Deep work" }).click();
+    await page.locator(`${startTime} [aria-label='Edit time']`).click();
+    await page.locator(`${startTime} .tp__wheel`).first().waitFor();
+    return () => page.keyboard.press("Escape");
+  });
   await scene(page, dir, "library-colour-pack", async () => {
     await openTagPanel(page, "Health");
     await page.locator(".panel-layer .swatch-one").click();
@@ -654,7 +671,7 @@ async function surfaceScenes(page, manifest, dir) {
     await page.locator(".panel-layer [data-filter-toggle]").click();
     await page.locator(".panel-layer .filter-pop").waitFor();
   };
-  // The calendar and the time scroller open on focus; blur after, so no caret blinks in the shot.
+  // The calendar opens on focus; blur after, so no caret blinks in the shot.
   const openFieldPop = async (placeholder, pop) => {
     await openFilter();
     await page.locator(`.filter-pop input[placeholder='${placeholder}']`).first().focus();
@@ -663,7 +680,13 @@ async function surfaceScenes(page, manifest, dir) {
   };
   await scene(page, dir, "library-filter", openFilter);
   await scene(page, dir, "library-filter-calendar", () => openFieldPop("DD/MM/YYYY", ".pop"));
-  await scene(page, dir, "library-filter-clock", () => openFieldPop("HH:MM", ".clock-pop"));
+  // The time picker (V3.4 T52): From opened into its wheels with the pen; Esc cancels after the shot.
+  await scene(page, dir, "library-filter-time", async () => {
+    await openFilter();
+    await page.locator(".filter-pop [role='group'][aria-label='Time from'] [aria-label='Edit time']").click();
+    await page.locator(".filter-pop .tp__wheel").first().waitFor();
+    return () => page.keyboard.press("Escape");
+  });
   await scene(page, dir, "library-jump-ask", async () => {
     await openTagPanel(page, "Health");
     await page.locator(".panel-layer .used").click();

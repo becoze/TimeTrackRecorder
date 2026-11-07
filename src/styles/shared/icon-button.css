@@ -1,0 +1,20 @@
+/* The square icon button: Base fill, one step darker (Line) on hover (style.md §5). Shared by the
+   toast's close (V3.2 T50) and the time picker's pen, tick and mode buttons (V3.4 T52). Included
+   scoped; a host sets only its size. */
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  padding: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  border-radius: var(--radius-control);
+  corner-shape: var(--corner-shape);
+  cursor: pointer;
+}
+
+.icon-btn:hover {
+  background: var(--color-border);
+}

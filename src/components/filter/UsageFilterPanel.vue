@@ -2,9 +2,9 @@
 /** Public filter UI. In: the value and the colour reset set. Out: the next value, and apply when the user leaves. */
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import Chevron from "../ui/Chevron.vue";
-import TimeScroller from "./TimeScroller.vue";
 import CalendarRange from "./CalendarRange.vue";
 import Icon from "../ui/Icon.vue";
+import TimePicker from "../ui/TimePicker.vue";
 import { vGridAnchor } from "../../composables/gridPlacement";
 import DurationRuler from "./DurationRuler.vue";
 import { COLOUR_CYCLE } from "../../lib/timeline/colourCycle";
@@ -14,7 +14,6 @@ import {
   completeDayPair,
   completeTimePair,
   emptyUsageFilter,
-  parseHm,
   type UsageFilterState,
 } from "../../lib/filter/usageFilter";
 
@@ -34,7 +33,6 @@ const root = ref<HTMLElement | null>(null);
 const dayPair = ref<HTMLElement | null>(null);
 const timePair = ref<HTMLElement | null>(null);
 const calFor = ref<"from" | "to" | null>(null);
-const clockFor = ref<"from" | "to" | null>(null);
 const colourOpen = ref(false);
 
 function patch(partial: Partial<UsageFilterState>) {
@@ -73,26 +71,9 @@ function onDayPick(iso: string) {
   patch({ dayFrom: lo, dayTo: hi });
 }
 
-function parseHmToMin(raw: string | null): number {
-  return parseHm(raw) ?? 0;
-}
-
-function minToHm(n: number): string {
-  const h = Math.floor(n / 60) % 24;
-  const m = n % 60;
-  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
-}
-
-function setTime(which: "from" | "to", minutes: number) {
-  const hm = minToHm(minutes);
+function setTime(which: "from" | "to", hm: string) {
   if (which === "from") patch({ timeFrom: hm });
   else patch({ timeTo: hm });
-}
-
-function onTextTime(which: "from" | "to", e: Event) {
-  const v = (e.target as HTMLInputElement).value;
-  if (which === "from") patch({ timeFrom: v || null });
-  else patch({ timeTo: v || null });
 }
 
 function onDayText(which: "from" | "to", e: Event) {
@@ -149,10 +130,7 @@ function onDocDown(e: PointerEvent) {
     fillDayIfNeeded();
     calFor.value = null;
   }
-  if (timePair.value && !timePair.value.contains(t)) {
-    fillTimeIfNeeded();
-    clockFor.value = null;
-  }
+  if (timePair.value && !timePair.value.contains(t)) fillTimeIfNeeded();
   if (!root.value) return;
   if (root.value.contains(t)) return;
   if (isToggle(e.target)) return;
@@ -192,7 +170,6 @@ function resetDay() {
   patch({ dayFrom: null, dayTo: null });
 }
 function resetTime() {
-  clockFor.value = null;
   patch({ timeFrom: null, timeTo: null });
 }
 function resetType() {
@@ -207,7 +184,6 @@ function resetColour() {
 }
 function resetAll() {
   calFor.value = null;
-  clockFor.value = null;
   colourOpen.value = false;
   emit("update:modelValue", {
     ...emptyUsageFilter(),
@@ -273,37 +249,26 @@ function resetAll() {
           <Icon name="reset" />
         </button>
       </div>
-      <div class="cols">
-        <label class="field">
+      <!-- One row each, labels inline (V3.4 T52): a time picker needs 176px, more than a column. -->
+      <div class="time-rows">
+        <div class="time-row">
           <span class="cap">From</span>
-          <input
-            :value="modelValue.timeFrom ?? ''"
-            class="inp"
-            placeholder="HH:MM"
-            @focus="clockFor = 'from'"
-            @input="onTextTime('from', $event)"
+          <TimePicker
+            :model-value="modelValue.timeFrom"
+            label="Time from"
+            nullable
+            @update:model-value="setTime('from', $event)"
           />
-        </label>
-        <label class="field">
+        </div>
+        <div class="time-row">
           <span class="cap">To</span>
-          <input
-            :value="modelValue.timeTo ?? ''"
-            class="inp"
-            placeholder="HH:MM"
-            @focus="clockFor = 'to'"
-            @input="onTextTime('to', $event)"
+          <TimePicker
+            :model-value="modelValue.timeTo"
+            label="Time to"
+            nullable
+            @update:model-value="setTime('to', $event)"
           />
-        </label>
-      </div>
-      <div v-if="clockFor" v-grid-anchor="{ align: 'start' }" class="pop clock-pop surface-float">
-        <TimeScroller
-          :minutes="
-            parseHmToMin(
-              clockFor === 'from' ? modelValue.timeFrom : modelValue.timeTo,
-            )
-          "
-          @update:minutes="setTime(clockFor!, $event)"
-        />
+        </div>
       </div>
     </section>
 
@@ -471,9 +436,6 @@ function resetAll() {
   position: absolute;
   z-index: 4;
 }
-.clock-pop {
-  padding: var(--u-1) var(--pad) var(--pad);
-}
 .subj {
   display: flex;
   align-items: center;
@@ -510,6 +472,17 @@ function resetAll() {
 }
 .cap.end {
   text-align: right;
+}
+.time-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--u-1);
+}
+.time-row {
+  display: grid;
+  grid-template-columns: var(--u-4) minmax(0, 1fr);
+  column-gap: var(--u-1);
+  align-items: center;
 }
 .inp {
   width: 100%;

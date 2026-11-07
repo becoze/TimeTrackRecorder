@@ -21,6 +21,7 @@ import AoNoteEditor from "./AoNoteEditor.vue";
 import TagPicker from "../ui/TagPicker.vue";
 import Icon from "../ui/Icon.vue";
 import DialogShell from "../ui/DialogShell.vue";
+import TimePicker from "../ui/TimePicker.vue";
 import { useCategories } from "../../composables/useCategories";
 import { useTemplates } from "../../composables/useTemplates";
 import { usePlans } from "../../composables/usePlans";
@@ -241,6 +242,22 @@ async function onGroupStartCommit() {
   }
   // The field still has focus, so the selection watch would skip the shifted times.
   await hydrateFromSelected();
+}
+
+// A time picker's confirm (V3.4 T52): set the field, then save as the native input's change did.
+function onGroupStartTimePick(hm: string) {
+  groupStartTime.value = hm;
+  void onGroupStartCommit();
+}
+
+function onStartTimePick(hm: string) {
+  startTime.value = hm;
+  onScheduleCommit();
+}
+
+function onEndTimePick(hm: string) {
+  endTime.value = hm;
+  onScheduleCommit();
 }
 
 async function confirmUngroupAction() {
@@ -587,19 +604,24 @@ onUnmounted(() => {
       <section v-if="plan" v-grid-block="32" class="plan-block">
         <p class="label">Class</p>
         <p class="plan-name">{{ plan.name }}</p>
-        <label class="field">
+        <div class="field">
           <span class="label">Group start</span>
           <span class="schedule-grid">
-            <input v-model="groupStartDate" type="date" class="input" @change="onGroupStartCommit" />
             <input
-              v-model="groupStartTime"
-              type="time"
+              v-model="groupStartDate"
+              type="date"
               class="input"
-              step="300"
+              aria-label="Group start date"
               @change="onGroupStartCommit"
             />
+            <TimePicker
+              :model-value="groupStartTime"
+              label="Group start time"
+              :step="5"
+              @update:model-value="onGroupStartTimePick"
+            />
           </span>
-        </label>
+        </div>
         <p class="label">Group end</p>
         <p class="plan-name">{{ groupEndLabel }}</p>
         <button type="button" class="btn-secondary" @click="confirmUngroup = true">
@@ -693,18 +715,16 @@ onUnmounted(() => {
               :disabled="plan != null"
             />
           </label>
-          <label class="field">
+          <div class="field">
             <span class="label-sub">Start time</span>
-            <input
-              v-model="startTime"
-              type="time"
-              class="input"
-              step="300"
-              @change="onScheduleCommit"
-              @blur="onScheduleCommit"
+            <TimePicker
+              :model-value="startTime"
+              label="Start time"
+              :step="5"
               :disabled="plan != null"
+              @update:model-value="onStartTimePick"
             />
-          </label>
+          </div>
           <label class="field">
             <span class="label-sub">End date</span>
             <input
@@ -725,27 +745,26 @@ onUnmounted(() => {
               @click="stopDoingNow"
             />
           </label>
-          <label class="field">
+          <div class="field">
             <span class="label-sub">End time</span>
-            <input
+            <TimePicker
               v-if="!isDoing"
-              v-model="endTime"
-              type="time"
-              class="input"
-              step="300"
-              @change="onScheduleCommit"
-              @blur="onScheduleCommit"
+              :model-value="endTime"
+              label="End time"
+              :step="5"
               :disabled="plan != null"
+              @update:model-value="onEndTimePick"
             />
             <input
               v-else
               class="input doing-end"
               type="text"
               readonly
+              aria-label="End time"
               value="End now"
               @click="stopDoingNow"
             />
-          </label>
+          </div>
           <div class="kind-switches">
             <button
               type="button"

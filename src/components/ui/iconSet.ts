@@ -2,7 +2,9 @@
 // text colour. Objects are filled with knock-outs of at least 2px; symbols are 2px bars with square
 // ends. Paths approved on the judge sheet (TTR-Design/V3/tracks/V3.2-font-layout/refs/icons/
 // icon-sheet.html, 2026-11-02; alert, info and success 2026-11-03, V3.2 T50) and copied as they are;
-// a new glyph is drawn there first.
+// a new glyph is drawn there first. Pen, type and scroll: V3.4 T52's sheet (TTR-Design/V3/tracks/
+// V3.4-polish/refs/TimePicker/glyph-sheet.html, 2026-11-07). Morph pairs share their path commands
+// (pen ⇄ success, type ⇄ scroll), so `<Icon morph>` can blend one into the other.
 
 export type IconName =
   | "chevron"
@@ -16,7 +18,10 @@ export type IconName =
   | "grip"
   | "alert"
   | "info"
-  | "success";
+  | "success"
+  | "pen"
+  | "type"
+  | "scroll";
 
 type Glyph = { d: string; rule?: "evenodd" };
 
@@ -34,5 +39,8 @@ export const ICONS: Record<IconName, Glyph> = {
   grip: { d: "M5 3h2v2H5Z M9 3h2v2H9Z M5 7h2v2H5Z M9 7h2v2H9Z M5 11h2v2H5Z M9 11h2v2H9Z" },
   alert: { d: "M7 2h2v8H7Z M7 12h2v2H7Z" },
   info: { d: "M7 2h2v2H7Z M7 6h2v8H7Z" },
-  success: { d: "M2.293 8.707 3.707 7.293 6 9.586 12.293 3.293 13.707 4.707 6 12.414Z" },
+  success: { d: "M2.293 8.707 L3.707 7.293 L6 9.586 L12.293 3.293 L13.707 4.707 L6 12.414 Z" },
+  pen: { d: "M2 14 L3.121 10.878 L7.54 6.459 L11.96 2.039 L13.961 4.04 L5.122 12.879 Z" },
+  type: { d: "M5 1 L11 1 L11 3 L5 3 Z M7 3 L9 3 L9 13 L7 13 Z M5 13 L11 13 L11 15 L5 15 Z" },
+  scroll: { d: "M5 3 L11 3 L11 5 L5 5 Z M14 7 L14 9 L2 9 L2 7 Z M5 11 L11 11 L11 13 L5 13 Z" },
 };
