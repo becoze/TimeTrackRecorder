@@ -21,6 +21,7 @@ import AoNoteEditor from "./AoNoteEditor.vue";
 import TagPicker from "../ui/TagPicker.vue";
 import Icon from "../ui/Icon.vue";
 import DialogShell from "../ui/DialogShell.vue";
+import DatePicker from "../ui/DatePicker.vue";
 import TimePicker from "../ui/TimePicker.vue";
 import { useCategories } from "../../composables/useCategories";
 import { useTemplates } from "../../composables/useTemplates";
@@ -244,7 +245,23 @@ async function onGroupStartCommit() {
   await hydrateFromSelected();
 }
 
-// A time picker's confirm (V3.4 T52): set the field, then save as the native input's change did.
+// A time or date picker's confirm (V3.4 T52, T53): set the field, then save as the native input's
+// change did.
+function onGroupStartDatePick(iso: string) {
+  groupStartDate.value = iso;
+  void onGroupStartCommit();
+}
+
+function onStartDatePick(iso: string) {
+  startDate.value = iso;
+  onScheduleCommit();
+}
+
+function onEndDatePick(iso: string) {
+  endDate.value = iso;
+  onScheduleCommit();
+}
+
 function onGroupStartTimePick(hm: string) {
   groupStartTime.value = hm;
   void onGroupStartCommit();
@@ -607,12 +624,10 @@ onUnmounted(() => {
         <div class="field">
           <span class="label">Group start</span>
           <span class="schedule-grid">
-            <input
-              v-model="groupStartDate"
-              type="date"
-              class="input"
-              aria-label="Group start date"
-              @change="onGroupStartCommit"
+            <DatePicker
+              :model-value="groupStartDate"
+              label="Group start date"
+              @update:model-value="onGroupStartDatePick"
             />
             <TimePicker
               :model-value="groupStartTime"
@@ -704,17 +719,15 @@ onUnmounted(() => {
           <span v-if="isMultiDay" class="overnight-tag">Multi-day</span>
         </span>
         <div class="schedule-grid">
-          <label class="field">
+          <div class="field">
             <span class="label-sub">Start date</span>
-            <input
-              v-model="startDate"
-              type="date"
-              class="input"
-              @change="onScheduleCommit"
-              @blur="onScheduleCommit"
+            <DatePicker
+              :model-value="startDate"
+              label="Start date"
               :disabled="plan != null"
+              @update:model-value="onStartDatePick"
             />
-          </label>
+          </div>
           <div class="field">
             <span class="label-sub">Start time</span>
             <TimePicker
@@ -725,26 +738,25 @@ onUnmounted(() => {
               @update:model-value="onStartTimePick"
             />
           </div>
-          <label class="field">
+          <div class="field">
             <span class="label-sub">End date</span>
-            <input
+            <DatePicker
               v-if="!isDoing"
-              v-model="endDate"
-              type="date"
-              class="input"
-              @change="onScheduleCommit"
-              @blur="onScheduleCommit"
+              :model-value="endDate"
+              label="End date"
               :disabled="plan != null"
+              @update:model-value="onEndDatePick"
             />
             <input
               v-else
               class="input doing-end"
               type="text"
               readonly
+              aria-label="End date"
               value="End now"
               @click="stopDoingNow"
             />
-          </label>
+          </div>
           <div class="field">
             <span class="label-sub">End time</span>
             <TimePicker

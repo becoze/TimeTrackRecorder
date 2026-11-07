@@ -1,14 +1,14 @@
 /**
- * Time picker motion (V3.4 T52 Q7, rare-ui's duration picker): the springs TimePicker runs, and
- * the CSS curves for what moves in CSS (the icon morph and the mode button's pop). Reduced motion
- * skips them all.
+ * Field picker motion (V3.4 T52 Q7, rare-ui's duration picker; shared with the date picker, T53):
+ * the springs the picker shell runs, and the CSS curves for what moves in CSS (the icon morph and
+ * the mode button's pop). Reduced motion skips them all.
  */
 import type { SpringConfig } from "../timeline/spring";
 import { springEasing } from "./springEasing";
 
 const spring = (stiffness: number, damping: number): SpringConfig => ({ stiffness, damping, mass: 1 });
 
-export const timePickerSprings = {
+export const pickerSprings = {
   /** Segments part and widen (rare-ui's gap spring). */
   split: spring(200, 28),
   /** The field grows into the wheels and back (rare-ui's width spring). */
@@ -35,14 +35,26 @@ export function swayFor(splitVelocity: number): number {
   return Math.max(-SWAY_MAX, Math.min(SWAY_MAX, lean));
 }
 
-export function timePickerMotionCssVars(): Record<string, string> {
+/** The date picker's own beats (T53 Q11): the picked box sliding, the month paging in. */
+export function datePickerMotionCssVars(): Record<string, string> {
+  const slide = springEasing(spring(250, 31));
+  const page = springEasing(spring(200, 28));
+  return {
+    "--dp-slide-ms": `${slide.ms}ms`,
+    "--dp-slide-ease": slide.easing,
+    "--dp-page-ms": `${page.ms}ms`,
+    "--dp-page-ease": page.easing,
+  };
+}
+
+export function pickerMotionCssVars(): Record<string, string> {
   const icon = springEasing(spring(200, 28));
   const pop = springEasing(spring(520, 30));
   return {
     "--icon-morph-ms": `${icon.ms}ms`,
     "--icon-morph-ease": icon.easing,
-    "--tp-pop-ms": `${pop.ms}ms`,
-    "--tp-pop-ease": pop.easing,
-    "--tp-pop-from": "0.4",
+    "--picker-pop-ms": `${pop.ms}ms`,
+    "--picker-pop-ease": pop.easing,
+    "--picker-pop-from": "0.4",
   };
 }

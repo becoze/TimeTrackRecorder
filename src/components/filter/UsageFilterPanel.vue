@@ -2,17 +2,16 @@
 /** Public filter UI. In: the value and the colour reset set. Out: the next value, and apply when the user leaves. */
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import Chevron from "../ui/Chevron.vue";
-import CalendarRange from "./CalendarRange.vue";
 import Icon from "../ui/Icon.vue";
+import DatePicker from "../ui/DatePicker.vue";
 import TimePicker from "../ui/TimePicker.vue";
-import { vGridAnchor } from "../../composables/gridPlacement";
 import DurationRuler from "./DurationRuler.vue";
 import { COLOUR_CYCLE } from "../../lib/timeline/colourCycle";
-import { isoToDmy, parseDayInput } from "../../lib/filter/dateFormat";
 import {
   DURATION_MINUTE_CAP,
   completeDayPair,
   completeTimePair,
+  setDayPair,
   emptyUsageFilter,
   type UsageFilterState,
 } from "../../lib/filter/usageFilter";
@@ -32,7 +31,6 @@ const emit = defineEmits<{
 const root = ref<HTMLElement | null>(null);
 const dayPair = ref<HTMLElement | null>(null);
 const timePair = ref<HTMLElement | null>(null);
-const calFor = ref<"from" | "to" | null>(null);
 const colourOpen = ref(false);
 
 function patch(partial: Partial<UsageFilterState>) {
@@ -59,27 +57,13 @@ function fillTimeIfNeeded() {
   }
 }
 
-function onDayPick(iso: string) {
-  const f = props.modelValue;
-  if (!f.dayFrom || (f.dayFrom && f.dayTo)) {
-    patch({ dayFrom: iso, dayTo: null });
-    return;
-  }
-  const a = f.dayFrom;
-  const lo = a <= iso ? a : iso;
-  const hi = a <= iso ? iso : a;
-  patch({ dayFrom: lo, dayTo: hi });
+function setDay(which: "from" | "to", iso: string) {
+  patch(setDayPair(props.modelValue.dayFrom, props.modelValue.dayTo, which, iso));
 }
 
 function setTime(which: "from" | "to", hm: string) {
   if (which === "from") patch({ timeFrom: hm });
   else patch({ timeTo: hm });
-}
-
-function onDayText(which: "from" | "to", e: Event) {
-  const iso = parseDayInput((e.target as HTMLInputElement).value);
-  if (which === "from") patch({ dayFrom: iso });
-  else patch({ dayTo: iso });
 }
 
 function toggleColour(hex: string) {
@@ -126,10 +110,7 @@ function isToggle(el: EventTarget | null): boolean {
 
 function onDocDown(e: PointerEvent) {
   const t = e.target as Node;
-  if (dayPair.value && !dayPair.value.contains(t)) {
-    fillDayIfNeeded();
-    calFor.value = null;
-  }
+  if (dayPair.value && !dayPair.value.contains(t)) fillDayIfNeeded();
   if (timePair.value && !timePair.value.contains(t)) fillTimeIfNeeded();
   if (!root.value) return;
   if (root.value.contains(t)) return;
@@ -166,7 +147,6 @@ function setDur(which: "min" | "max", raw: string) {
 }
 
 function resetDay() {
-  calFor.value = null;
   patch({ dayFrom: null, dayTo: null });
 }
 function resetTime() {
@@ -183,7 +163,6 @@ function resetColour() {
   patch({ selectedColours: [...props.defaultColours] });
 }
 function resetAll() {
-  calFor.value = null;
   colourOpen.value = false;
   emit("update:modelValue", {
     ...emptyUsageFilter(),
@@ -211,34 +190,28 @@ function resetAll() {
           <Icon name="reset" />
         </button>
       </div>
-      <div class="cols">
-        <label class="field">
+      <!-- One row each, labels inline, like Time (V3.4 T53 Q7); each calendar shades the pair (Q6). -->
+      <div class="pair-rows">
+        <div class="pair-row">
           <span class="cap">From</span>
-          <input
-            :value="isoToDmy(modelValue.dayFrom)"
-            class="inp"
-            placeholder="DD/MM/YYYY"
-            @focus="calFor = 'from'"
-            @change="onDayText('from', $event)"
+          <DatePicker
+            :model-value="modelValue.dayFrom"
+            :other="modelValue.dayTo"
+            label="Day from"
+            nullable
+            @update:model-value="setDay('from', $event)"
           />
-        </label>
-        <label class="field">
+        </div>
+        <div class="pair-row">
           <span class="cap">To</span>
-          <input
-            :value="isoToDmy(modelValue.dayTo)"
-            class="inp"
-            placeholder="DD/MM/YYYY"
-            @focus="calFor = 'to'"
-            @change="onDayText('to', $event)"
+          <DatePicker
+            :model-value="modelValue.dayTo"
+            :other="modelValue.dayFrom"
+            label="Day to"
+            nullable
+            @update:model-value="setDay('to', $event)"
           />
-        </label>
-      </div>
-      <div v-if="calFor" v-grid-anchor="{ align: 'start' }" class="pop surface-float">
-        <CalendarRange
-          :from="modelValue.dayFrom"
-          :to="modelValue.dayTo"
-          @pick="onDayPick"
-        />
+        </div>
       </div>
     </section>
 
@@ -250,8 +223,8 @@ function resetAll() {
         </button>
       </div>
       <!-- One row each, labels inline (V3.4 T52): a time picker needs 176px, more than a column. -->
-      <div class="time-rows">
-        <div class="time-row">
+      <div class="pair-rows">
+        <div class="pair-row">
           <span class="cap">From</span>
           <TimePicker
             :model-value="modelValue.timeFrom"
@@ -260,7 +233,7 @@ function resetAll() {
             @update:model-value="setTime('from', $event)"
           />
         </div>
-        <div class="time-row">
+        <div class="pair-row">
           <span class="cap">To</span>
           <TimePicker
             :model-value="modelValue.timeTo"
@@ -432,10 +405,6 @@ function resetAll() {
 .pair {
   position: relative;
 }
-.pop {
-  position: absolute;
-  z-index: 4;
-}
 .subj {
   display: flex;
   align-items: center;
@@ -455,17 +424,6 @@ function resetAll() {
   padding: 0;
   color: var(--color-text);
 }
-.cols {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--u-1);
-}
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--u-1);
-  min-width: 0;
-}
 .cap {
   font-size: var(--size-label);
   color: var(--color-text-muted);
@@ -473,12 +431,12 @@ function resetAll() {
 .cap.end {
   text-align: right;
 }
-.time-rows {
+.pair-rows {
   display: flex;
   flex-direction: column;
   gap: var(--u-1);
 }
-.time-row {
+.pair-row {
   display: grid;
   grid-template-columns: var(--u-4) minmax(0, 1fr);
   column-gap: var(--u-1);

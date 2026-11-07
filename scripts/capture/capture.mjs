@@ -649,8 +649,16 @@ async function surfaceScenes(page, manifest, dir) {
   await scene(page, dir, "editor-time-type", async () => {
     await openHomeAt(page, manifest.editorActivityId, manifest.date);
     await page.locator(".activity-row", { hasText: "Deep work" }).click();
-    await page.locator(`${startTime} .tp__hit`).click();
+    await page.locator(`${startTime} .picker__hit`).click();
     await page.locator(`${startTime} input[aria-label='Hours']`).waitFor();
+    return () => page.keyboard.press("Escape");
+  });
+  // The editor's date picker (V3.4 T53): Start date opened with a click on its text.
+  await scene(page, dir, "editor-date", async () => {
+    await openHomeAt(page, manifest.editorActivityId, manifest.date);
+    await page.locator(".activity-row", { hasText: "Deep work" }).click();
+    await page.locator("[role='group'][aria-label='Start date'] .picker__hit").click();
+    await page.locator("[role='group'][aria-label='Start date'] .dp__weeks").waitFor();
     return () => page.keyboard.press("Escape");
   });
   await scene(page, dir, "editor-time-scroll", async () => {
@@ -671,15 +679,14 @@ async function surfaceScenes(page, manifest, dir) {
     await page.locator(".panel-layer [data-filter-toggle]").click();
     await page.locator(".panel-layer .filter-pop").waitFor();
   };
-  // The calendar opens on focus; blur after, so no caret blinks in the shot.
-  const openFieldPop = async (placeholder, pop) => {
-    await openFilter();
-    await page.locator(`.filter-pop input[placeholder='${placeholder}']`).first().focus();
-    await page.locator(`.filter-pop ${pop}`).waitFor();
-    await page.evaluate(() => document.activeElement?.blur());
-  };
   await scene(page, dir, "library-filter", openFilter);
-  await scene(page, dir, "library-filter-calendar", () => openFieldPop("DD/MM/YYYY", ".pop"));
+  // The date picker (V3.4 T53): Day From opened into its calendar with the pen; Esc cancels after.
+  await scene(page, dir, "library-filter-day", async () => {
+    await openFilter();
+    await page.locator(".filter-pop [role='group'][aria-label='Day from'] [aria-label='Edit date']").click();
+    await page.locator(".filter-pop .dp__weeks").waitFor();
+    return () => page.keyboard.press("Escape");
+  });
   // The time picker (V3.4 T52): From opened into its wheels with the pen; Esc cancels after the shot.
   await scene(page, dir, "library-filter-time", async () => {
     await openFilter();

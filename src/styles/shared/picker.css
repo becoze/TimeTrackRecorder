@@ -1,0 +1,146 @@
+/* The field pickers' shared row (V3.4 T53 Q12, from T52's time picker; TimePicker, DatePicker):
+   segments, separators, buttons and the Rest hit area that each picker puts in PickerFrame's row.
+   Included scoped; usePickerShell sets the motion (--wide, --split, --grow run 0–1 on springs,
+   --sway, --shake-<field>). Rest is one field with the pen at the right; opening widens the value
+   segments; Type parts them; the open box grows into the picker's wheels or calendar. */
+
+.picker__seg {
+  position: relative;
+  flex: none;
+  height: var(--u-4);
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  border-radius: var(--radius-control);
+  corner-shape: var(--corner-shape);
+  background: var(--color-bg);
+}
+
+.picker__seg--num {
+  background: color-mix(in srgb, var(--color-bg) calc((1 - var(--grow)) * 100%), transparent);
+}
+
+.picker__seg--mode {
+  width: calc(32px * var(--wide));
+  overflow: hidden;
+}
+
+.picker__seg--end {
+  width: var(--u-4);
+}
+
+/* A separator between value segments (":" or "/"); the picker sets its width. */
+.picker__sep {
+  position: relative;
+  flex: none;
+  text-align: center;
+  opacity: calc(1 - var(--grow) * 0.5);
+}
+
+.picker__fill {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.picker__gap {
+  flex: none;
+  width: calc(8px * var(--wide));
+}
+
+.picker__num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap; /* "--" may not break in a narrow Rest segment */
+  transform: translateX(var(--sway));
+}
+
+.picker--muted .picker__num {
+  color: var(--color-text-muted);
+}
+
+.picker__input {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  /* No `font` shorthand: base.css already gives inputs the page font, and the shorthand would
+     reset .picker__num's fixed-width digits (T53 Q16). */
+  text-align: center;
+  border-radius: var(--radius-control);
+  corner-shape: var(--corner-shape);
+  outline-offset: -2px;
+}
+
+/* 32 × 32 always, so the icon is never re-laid out while the field opens: a growing button put it
+   on a fraction of a pixel that rounded back and forth (T53 Q19). The look (styles/shared/
+   icon-button.css: Base, Line on hover) is a layer behind the icon that grows from 24 at Rest to
+   32 open by transform, which does not move layout. */
+.picker__btn {
+  position: relative;
+  isolation: isolate;
+  width: var(--u-4);
+  height: var(--u-4);
+}
+
+.picker__btn.icon-btn,
+.picker__btn.icon-btn:hover {
+  background: transparent;
+}
+
+.picker__btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--color-bg);
+  border-radius: var(--radius-control);
+  corner-shape: var(--corner-shape);
+  transform: scale(calc(0.75 + 0.25 * var(--wide)));
+}
+
+.picker__btn:hover::before {
+  background: var(--color-border);
+}
+
+.picker__btn:focus-visible,
+.picker__hit:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Rest: the value is one button over the field, all but the pen (T52 Q2b, Q9a). */
+.picker__hit {
+  position: absolute;
+  inset: 0 var(--u-4) 0 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: text;
+  border-radius: var(--radius-control);
+  corner-shape: var(--corner-shape);
+}
+
+.picker__hit--full {
+  right: 0;
+  cursor: default;
+}
+
+/* The mode button pops in and out (T52 M2), as the toast's glyph does. */
+.picker-pop-enter-active {
+  animation: picker-pop var(--picker-pop-ms) var(--picker-pop-ease);
+}
+
+.picker-pop-leave-active {
+  animation: picker-pop var(--picker-pop-ms) var(--picker-pop-ease) reverse;
+}
+
+@keyframes picker-pop {
+  from {
+    transform: scale(var(--picker-pop-from));
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}

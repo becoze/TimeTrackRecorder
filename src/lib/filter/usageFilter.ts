@@ -153,6 +153,19 @@ export function completeDayPair(
   return { dayFrom: from, dayTo: to };
 }
 
+/** A day set on one side (V3.4 T53 Q6): the pair stays in order, swapping when the two cross. */
+export function setDayPair(
+  from: string | null,
+  to: string | null,
+  which: "from" | "to",
+  iso: string,
+): { dayFrom: string | null; dayTo: string | null } {
+  const a = which === "from" ? iso : from;
+  const b = which === "to" ? iso : to;
+  if (a && b && a > b) return { dayFrom: b, dayTo: a };
+  return { dayFrom: a, dayTo: b };
+}
+
 /** Leave a time pair with exactly one valid time → 00:00 / 23:59. */
 export function completeTimePair(
   from: string | null,

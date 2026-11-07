@@ -9,9 +9,9 @@ import {
   emptyUsageFilter,
   isUsageFilterApplied,
   parseHm,
+  setDayPair,
   type UsageFilterState,
 } from "../../src/lib/filter/usageFilter";
-import { isoToDmy, parseDayInput } from "../../src/lib/filter/dateFormat";
 import { buildDaySummary, formatDuration, sharePercent } from "../../src/lib/review/daySummary";
 import { localDateMinutesToUtcIso } from "../../src/lib/timeline/aoInterval";
 
@@ -112,12 +112,11 @@ describe("usage filter", () => {
     expect(defaultSelectedColours("#aaaaaa", ["#AAAAAA", "#bbbbbb", ""])).toEqual(["#AAAAAA", "#BBBBBB"]);
   });
 
-  test("day input accepts D/M/YYYY or ISO; displays DD/MM/YYYY", () => {
-    expect(parseDayInput("5/1/2026")).toBe("2026-01-05");
-    expect(parseDayInput("2026-01-05")).toBe("2026-01-05");
-    expect(parseDayInput("Jan 5")).toBeNull();
-    expect(isoToDmy("2026-01-05")).toBe("05/01/2026");
-    expect(isoToDmy(null)).toBe("");
+  test("a day set on one side keeps the pair in order, swapping when they cross (V3.4 T53)", () => {
+    expect(setDayPair(null, null, "from", "2026-03-04")).toEqual({ dayFrom: "2026-03-04", dayTo: null });
+    expect(setDayPair("2026-03-04", "2026-03-10", "to", "2026-03-20")).toEqual({ dayFrom: "2026-03-04", dayTo: "2026-03-20" });
+    expect(setDayPair("2026-03-04", "2026-03-10", "from", "2026-03-15")).toEqual({ dayFrom: "2026-03-10", dayTo: "2026-03-15" });
+    expect(setDayPair("2026-03-04", "2026-03-10", "to", "2026-03-01")).toEqual({ dayFrom: "2026-03-01", dayTo: "2026-03-04" });
   });
 });
 
