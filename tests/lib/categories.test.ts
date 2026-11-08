@@ -13,11 +13,10 @@ import {
   applyMoveInMemory,
   currentSlot,
   listLegalSlots,
+  nudgeSlot,
   pickLegalSlot,
-  pickSlotFromPointer,
+  pickSlotFromDrag,
   snapToLegalSlot,
-  type PointerSlotInput,
-  type RowBox,
 } from "../../src/lib/categories/drag";
 
 const cat = (id: number, name: string, parent_id: number | null, sort_order: number): Category => ({
@@ -47,6 +46,12 @@ describe("nest rules (grandchild max)", () => {
     expect(isDescendant(cats, 1, 3)).toBe(true);
     expect(isDescendant(cats, 3, 1)).toBe(false);
     expect(descendantIds(cats, 1)).toEqual([2, 3, 4]);
+  });
+
+  test("a broken parent loop stops the walk", () => {
+    const loop = [cat(1, "A", 2, 1), cat(2, "B", 1, 1)];
+    expect(depthFromRoot(loop, 1)).toBe(2);
+    expect(isDescendant(loop, 3, 1)).toBe(false);
   });
 
   test("attach: no self, no cycle, no fourth tier", () => {
@@ -101,78 +106,81 @@ describe("drag slots", () => {
   });
 });
 
-describe("pickSlotFromPointer", () => {
-  // One 24px row per flattened category, 16px indent per depth, tree 0..300 wide.
-  const flat = flattenTree(buildCategoryTree(cats));
-  const rows: RowBox[] = flat.map((r, i) => ({
-    id: r.category.id,
-    depth: r.depth,
-    left: r.depth * 16,
-    top: i * 24,
-    right: 300,
-    bottom: i * 24 + 24,
-  }));
-  const base = {
-    cats,
-    rows,
-    expanded: () => true,
-    indentPx: 16,
-    rowH: 24,
-    tree: { left: 0, top: 0, right: 300, bottom: rows.length * 24 },
-    zone: "tree" as const,
-  };
-  const last = { parentId: null, beforeId: null };
+// V3.4 T55 Q7: height picks the gap, sideways travel picks the level (16px a level).
+describe("pickSlotFromDrag", () => {
+  /** 32px rows, top to bottom, for these ids. */
+  const bands = (ids: number[]) => ids.map((id, i) => ({ id, top: i * 32, bottom: i * 32 + 32 }));
+  const drag = (c: Category[], moverId: number, ids: number[], y: number, dx = 0) =>
+    pickSlotFromDrag({ cats: c, moverId, rows: bands(ids), y, dx, indentPx: 16 });
 
-  test("chrome / outside keep the last slot", () => {
-    expect(pickSlotFromPointer({ ...base, moverId: 6, x: 10, y: 10, zone: "chrome" }, { parentId: 1, beforeId: 4 })).toEqual({
-      parentId: 1,
-      beforeId: 4,
-    });
+  // L1 Work, L1 TTR, L1 People (the developer's example).
+  const flat = [cat(10, "Work", null, 1), cat(11, "TTR", null, 2), cat(12, "People", null, 3)];
+
+  test("a straight drag up keeps the level; right nests under the row above", () => {
+    // People's row previewed below TTR; the pointer between Work and TTR.
+    expect(drag(flat, 12, [10, 11, 12], 40)).toEqual({ parentId: null, beforeId: 11 });
+    expect(drag(flat, 12, [10, 11, 12], 40, 16)).toEqual({ parentId: 10, beforeId: null });
+    expect(drag(flat, 12, [10, 11, 12], 40, 15)).toEqual({ parentId: null, beforeId: 11 });
+    expect(drag(flat, 12, [10, 11, 12], 40, 64)).toEqual({ parentId: 10, beforeId: null });
   });
 
-  test("pointer grid for moving Leisure and Dev", () => {
-    const out: string[] = [];
-    for (const moverId of [6, 2])
-      for (let y = 2; y < rows.length * 24 + 24; y += 6)
-        for (const x of [4, 20, 40, 150]) {
-          const s = pickSlotFromPointer({ ...base, moverId, x, y }, last);
-          out.push(`m${moverId} x${x} y${y} → ${s.parentId}/${s.beforeId}`);
-        }
-    expect(out).toMatchSnapshot();
+  test("left moves a tag out of its parent", () => {
+    // L1 Work, L2 People, L1 TTR.
+    const nested = [cat(10, "Work", null, 1), cat(12, "People", 10, 1), cat(11, "TTR", null, 2)];
+    expect(drag(nested, 12, [10, 12, 11], 48)).toEqual({ parentId: 10, beforeId: null });
+    expect(drag(nested, 12, [10, 12, 11], 48, -16)).toEqual({ parentId: null, beforeId: 11 });
   });
 
-  // V3.3 T43 Step 0: the branches the grid above doesn't reach, pinned before the refactor.
-  test("T43 gap cases", () => {
-    const pick = (name: string, over: Partial<PointerSlotInput> & { moverId: number; x: number; y: number }) => {
-      const s = pickSlotFromPointer({ ...base, ...over }, last);
-      return `${name} → ${s.parentId}/${s.beforeId}`;
-    };
-    // Work collapsed: its children have no rows.
-    const collapsedRows = rows.filter((r) => ![2, 3, 4].includes(r.id)).map((r, i) => ({ ...r, top: i * 24, bottom: i * 24 + 24 }));
-    // 10px gap after every row.
-    const gappedRows = rows.map((r, i) => ({ ...r, top: i * 34, bottom: i * 34 + 24 }));
-    // Home and Dev drawn on the same box (mid-animation overlap).
-    const overlapRows = rows.map((r) => (r.id === 5 ? { ...rows.find((q) => q.id === 2)!, id: 5, depth: 0 } : r));
-    // The tree starts 50px down.
-    const loweredRows = rows.map((r) => ({ ...r, top: r.top + 50, bottom: r.bottom + 50 }));
-    const soloCats = [cat(1, "Work", null, 1), cat(2, "Dev", 1, 1)];
-    const soloRows: RowBox[] = [
-      { id: 1, depth: 0, left: 0, top: 0, right: 300, bottom: 24 },
-      { id: 2, depth: 1, left: 16, top: 24, right: 300, bottom: 48 },
-    ];
-    expect([
-      pick("collapsed Work, pointer under Work", { moverId: 6, x: 40, y: 30, rows: collapsedRows, expanded: (id) => id !== 1 }),
-      pick("last root has no row box, pointer below the list", { moverId: 2, x: 150, y: 500, rows: rows.filter((r) => r.id !== 6) }),
-      pick("gap between Dev's block and Meetings", { moverId: 6, x: 150, y: 3 * 34 + 28, rows: gappedRows }),
-      pick("two rows on one box: the deeper one wins", { moverId: 6, x: 150, y: 30, rows: overlapRows }),
-      pick("only root is the mover", { moverId: 1, x: 150, y: 200, cats: soloCats, rows: soloRows }),
-      pick("pointer above the first root", { moverId: 6, x: 150, y: 10, rows: loweredRows }),
-    ]).toMatchSnapshot();
+  test("the row below sets the shallowest level; the row above one deeper than itself", () => {
+    // Leisure between Dev and Rust: only Dev's first child fits.
+    expect(drag(cats, 6, [1, 2, 3, 4, 5, 6], 60, -64)).toEqual({ parentId: 2, beforeId: 3 });
+    // Between Rust and Meetings: Dev's last child, or Work's child before Meetings.
+    expect(drag(cats, 6, [1, 2, 3, 4, 5, 6], 92, 32)).toEqual({ parentId: 2, beforeId: null });
+    expect(drag(cats, 6, [1, 2, 3, 4, 5, 6], 92, 16)).toEqual({ parentId: 1, beforeId: 4 });
+    expect(drag(cats, 6, [1, 2, 3, 4, 5, 6], 92, 0)).toEqual({ parentId: 1, beforeId: 4 });
   });
 
-  test("T43 gap case: the gap between two siblings that can't take the mover", () => {
-    // Work's subtree is 3 deep, so it can't nest anywhere; Home (row 4) ends at 160, Leisure starts at 170.
-    const gappedRows = rows.map((r, i) => ({ ...r, top: i * 34, bottom: i * 34 + 24 }));
-    expect(pickSlotFromPointer({ ...base, moverId: 1, x: 150, y: 165, rows: gappedRows }, last)).toEqual({ parentId: null, beforeId: 6 });
+  test("never past three tiers: shallower until the parent can take it", () => {
+    // Dev (with Rust) under Meetings would be a fourth tier, so it stays after Meetings.
+    expect(drag(cats, 2, [1, 4, 2, 5, 6], 80, 16)).toEqual({ parentId: 1, beforeId: null });
+  });
+
+  test("an empty list drops at the top level's end", () => {
+    expect(drag(cats, 5, [], 40)).toEqual({ parentId: null, beforeId: null });
+  });
+
+  test("unsorted tags fall back to id order; an unknown tag sits at the top level's end", () => {
+    const loose = [cat(1, "A", null, 0), cat(2, "B", null, 0), cat(3, "C", null, 0)].map((c) => ({ ...c, sort_order: null }));
+    expect(nudgeSlot(loose, 2, -1)).toEqual({ parentId: null, beforeId: 1 });
+    expect(applyMoveInMemory(loose, 3, null, 1).map((c) => [c.id, c.sort_order])).toEqual([[1, 2], [2, 3], [3, 1]]);
+    expect(currentSlot(cats, 99)).toEqual({ parentId: null, beforeId: null });
+  });
+
+  test("the mover's own children are skipped; the ends go to the top level", () => {
+    expect(drag(cats, 2, [1, 4, 2, 3, 5, 6], 80, 16)).toEqual({ parentId: 1, beforeId: null });
+    expect(drag(cats, 5, [1, 2, 3, 4, 5, 6], -10)).toEqual({ parentId: null, beforeId: 1 });
+    expect(drag(cats, 5, [1, 2, 3, 4, 6, 5], 500, -64)).toEqual({ parentId: null, beforeId: null });
+  });
+});
+
+describe("arrow keys on a tag's grip (V3.4 T55)", () => {
+  const cats = [
+    { id: 1, name: "A", colour: null, parent_id: null, sort_order: 1 },
+    { id: 2, name: "B", colour: null, parent_id: null, sort_order: 2 },
+    { id: 3, name: "C", colour: null, parent_id: null, sort_order: 3 },
+    { id: 4, name: "A1", colour: null, parent_id: 1, sort_order: 1 },
+  ] as unknown as Parameters<typeof nudgeSlot>[0];
+
+  test("move one place among siblings", () => {
+    expect(nudgeSlot(cats, 2, -1)).toEqual({ parentId: null, beforeId: 1 });
+    expect(nudgeSlot(cats, 2, 1)).toEqual({ parentId: null, beforeId: null });
+    expect(nudgeSlot(cats, 1, 1)).toEqual({ parentId: null, beforeId: 3 });
+  });
+
+  test("stop at the ends, stay under the same parent, and ignore unknown tags", () => {
+    expect(nudgeSlot(cats, 1, -1)).toBeNull();
+    expect(nudgeSlot(cats, 3, 1)).toBeNull();
+    expect(nudgeSlot(cats, 4, 1)).toBeNull();
+    expect(nudgeSlot(cats, 9, 1)).toBeNull();
   });
 });

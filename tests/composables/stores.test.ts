@@ -197,3 +197,37 @@ describe("category delete patches the other stores (CQ-5.2d)", () => {
     expect(acts.activities.value.find((r) => r.id === tagged.id)).toMatchObject({ category_ids: [keep.id], updated_at: E });
   });
 });
+
+describe("Library reorder and group sizes (V3.4 T55)", () => {
+  test("a template reorder is one write, mirrored in the store in the new order", async () => {
+    const t = useTemplates();
+    const [a, b, c] = [await t.create(), await t.create(), await t.create()];
+    const calls = await callsOf(() => t.reorder([c.id, a.id, b.id]));
+    expect(calls).toEqual(["db_batch"]);
+    expect(t.templates.value.map((x) => x.id)).toEqual([c.id, a.id, b.id]);
+    expect((await listLiveTemplates()).map((x) => x.id)).toEqual([c.id, a.id, b.id]);
+  });
+
+  test("a group reorder is mirrored; each group's size reads its members", async () => {
+    const { useGroupTemplates } = await import("../../src/composables/useGroupTemplates");
+    const { insertMember } = await import("../../src/lib/db/groups");
+    const g = useGroupTemplates();
+    await g.refresh();
+    const [a, b] = [await g.create(), await g.create()];
+    await g.reorder([b.id, a.id]);
+    expect(g.groups.value.map((x) => x.id)).toEqual([b.id, a.id]);
+    const run = { topic: "Run", colour: "#123456", note: null, category_ids: [] };
+    await insertMember(a.id, { ...run, offset_min: 0, duration_min: 30 });
+    await insertMember(a.id, { ...run, offset_min: 60, duration_min: 140 });
+    await insertMember(b.id, { ...run, offset_min: 0, duration_min: 60 });
+    expect(await g.sizes()).toEqual({ [a.id]: "2 members · 3h 20m", [b.id]: "1 member · 1h" });
+  });
+
+  test("a group with no members is just its count", async () => {
+    const { useGroupTemplates } = await import("../../src/composables/useGroupTemplates");
+    const g = useGroupTemplates();
+    await g.refresh();
+    const a = await g.create();
+    expect((await g.sizes())[a.id]).toBe("0 members");
+  });
+});

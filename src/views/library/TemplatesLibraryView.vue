@@ -1,19 +1,22 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import LibraryRow from "../../components/Library/LibraryRow.vue";
 import TemplatePanel from "../../components/Library/TemplatePanel.vue";
 import DialogShell from "../../components/ui/DialogShell.vue";
 import EmptyState from "../../components/ui/EmptyState.vue";
 import Icon from "../../components/ui/Icon.vue";
 import { useCategories } from "../../composables/useCategories";
+import { useFlatListReorder } from "../../composables/useListReorder";
 import { useTemplates } from "../../composables/useTemplates";
 import { gridOrigin, vGridBlock } from "../../composables/gridPlacement";
 import { lineAtOrBefore } from "../../lib/layout/grid";
 import type { Template } from "../../lib/models/types";
 
-const { load: loadTemplates, templates, create, update, remove, error } =
+const { load: loadTemplates, templates, create, update, remove, reorder: saveOrder, error } =
   useTemplates();
 const { load: loadCategories } = useCategories();
 
+const treeCardRef = ref<HTMLElement | null>(null);
 const cardBodyRef = ref<HTMLElement | null>(null);
 const listScrollRef = ref<HTMLElement | null>(null);
 const panelDockRef = ref<HTMLElement | null>(null);
@@ -22,6 +25,20 @@ const pendingDelete = ref<number | null>(null);
 const colourPickOpen = ref(false);
 const panelTop = ref(2);
 let noteTimer: ReturnType<typeof setTimeout> | null = null;
+
+// Drag or ↑ / ↓ to reorder (V3.4 T55, the shared flat-list drag); the panel follows its row.
+const rows = useFlatListReorder({
+  root: listScrollRef,
+  area: treeCardRef,
+  ids: () => templates.value.map((t) => t.id),
+  save: saveOrder,
+  onFrame: syncPanelFollow,
+});
+const { movingId, ghost, rowStyle, insertLine, pressRow, nudge } = rows;
+const shown = computed(() =>
+  rows.order.value.flatMap((id) => templates.value.filter((t) => t.id === id)),
+);
+const ghostTpl = computed(() => templates.value.find((t) => t.id === ghost.value?.id) ?? null);
 
 const openTpl = computed(() => {
   const id = openId.value;
@@ -41,14 +58,17 @@ onMounted(() => {
   void loadCategories();
   window.addEventListener("resize", syncPanelFollow);
   document.addEventListener("pointerdown", onDocColourDown, true);
+  rows.listen(true);
 });
 onUnmounted(() => {
+  rows.stop();
   window.removeEventListener("resize", syncPanelFollow);
   document.removeEventListener("pointerdown", onDocColourDown, true);
   if (noteTimer) clearTimeout(noteTimer);
 });
 
 function togglePanel(tpl: Template) {
+  if (movingId.value != null) return;
   colourPickOpen.value = false;
   if (openId.value === tpl.id) {
     openId.value = null;
@@ -146,7 +166,7 @@ function confirmDelete() {
 
 <template>
   <section class="page">
-    <div v-grid-block class="tree-card">
+    <div ref="treeCardRef" v-grid-block class="tree-card">
       <header class="tree-head">Templates</header>
       <p v-if="error" class="err error-line">{{ error }}</p>
       <div ref="cardBodyRef" class="card-body">
@@ -157,22 +177,30 @@ function confirmDelete() {
         >
           <EmptyState v-if="templates.length === 0">No templates yet.</EmptyState>
           <ul class="list">
-            <li
-              v-for="tpl in templates"
-              :key="tpl.id"
-              class="row"
-              :class="{ open: openId === tpl.id }"
-              data-tpl-row
-              :data-tpl-id="tpl.id"
-              @click="togglePanel(tpl)"
-            >
-              <span
-                class="swatch"
-                :style="{ background: tpl.colour }"
-              />
-              <span class="topic" :title="tpl.topic">{{ tpl.topic }}</span>
+            <li v-for="tpl in shown" :key="tpl.id">
+              <LibraryRow
+                class="row-link"
+                :class="{ 'row-moving': movingId === tpl.id }"
+                :style="rowStyle(tpl.id)"
+                :data-row-id="tpl.id"
+                data-tpl-row
+                :data-tpl-id="tpl.id"
+                :open="openId === tpl.id"
+                :grip-label="`Move ${tpl.topic}`"
+                @click="togglePanel(tpl)"
+                @grip-down="(e) => pressRow(tpl.id, e)"
+                @nudge="(dir) => nudge(tpl.id, dir)"
+              >
+                <span class="swatch" :style="{ background: tpl.colour }" />
+                <span class="topic" :title="tpl.topic">{{ tpl.topic }}</span>
+              </LibraryRow>
             </li>
           </ul>
+          <div
+            v-if="insertLine"
+            class="insert-line"
+            :style="{ top: `${insertLine.top}px`, left: `${insertLine.left}px`, width: `${insertLine.width}px` }"
+          />
         </div>
         <div
           v-if="openTpl"
@@ -203,6 +231,17 @@ function confirmDelete() {
       </footer>
     </div>
 
+    <Teleport to="body">
+      <div
+        v-if="ghost && ghostTpl"
+        class="row-ghost"
+        :style="{ left: `${ghost.x}px`, top: `${ghost.y}px` }"
+      >
+        <span class="swatch" :style="{ background: ghostTpl.colour }" />
+        <span class="topic">{{ ghostTpl.topic }}</span>
+      </div>
+    </Teleport>
+
     <DialogShell v-if="pendingDelete != null" title="Delete this template?" @cancel="pendingDelete = null">
       <p>Removes it from the Library and Apply list. Timeline AOs stay.</p>
       <template #actions>
@@ -222,8 +261,5 @@ function confirmDelete() {
 <style scoped src="../../styles/shared/library.css"></style>
 
 <style scoped>
-.row.open {
-  background: color-mix(in srgb, var(--color-text) 6%, transparent);
-}
 
 </style>

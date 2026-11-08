@@ -30,6 +30,19 @@ export async function runBatch(statements: Statement[]): Promise<void> {
 }
 
 /**
+ * A flat list's new order (V3.4 T55): each live row in `ids` gets its index + 1 as `sort_order`
+ * and the stamp, in one statement.
+ */
+export function sortOrderStatement(table: "templates" | "group_templates", ids: number[], stamp: string): Statement {
+  return {
+    sql: `UPDATE ${table} SET updated_at = $2,
+       sort_order = (SELECT key + 1 FROM json_each($1) WHERE value = ${table}.id)
+     WHERE id IN (SELECT value FROM json_each($1)) AND deleted_at IS NULL`,
+    args: [JSON.stringify(ids), stamp],
+  };
+}
+
+/**
  * `UPDATE` of the live row `id` that sets only the patched `columns` (undefined = untouched,
  * null = NULL) and stamps `updated_at`. `columns` is the allow-list of patchable names.
  */

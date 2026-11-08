@@ -9,7 +9,7 @@ import {
   softDeleteCategoryTree,
   updateCategory,
 } from "../../src/lib/db/categories";
-import { createTemplate, listLiveTemplates, softDeleteTemplate, updateTemplate } from "../../src/lib/db/templates";
+import { createTemplate, listLiveTemplates, reorderTemplates, softDeleteTemplate, updateTemplate } from "../../src/lib/db/templates";
 import {
   countLiveMembers,
   createGroup,
@@ -17,6 +17,8 @@ import {
   insertMember,
   listLiveGroups,
   listLiveMembers,
+  reorderGroups,
+  softDeleteGroup,
   softDeleteMember,
   updateGroupName,
   updateMember,
@@ -121,6 +123,18 @@ describe("templates", () => {
     await softDeleteTemplate(b.id);
     expect((await listLiveTemplates()).map((t) => t.id)).toEqual([a.id]);
   });
+
+  test("a new order reads back in that order, stamped; deleted rows are left alone (T55)", async () => {
+    const [a, b, c, gone] = [await createTemplate(), await createTemplate(), await createTemplate(), await createTemplate()];
+    await softDeleteTemplate(gone.id);
+    const stamp = await reorderTemplates([c.id, a.id, b.id, gone.id]);
+    const live = await listLiveTemplates();
+    expect(live.map((t) => [t.id, t.sort_order, t.updated_at])).toEqual([
+      [c.id, 1, stamp],
+      [a.id, 2, stamp],
+      [b.id, 3, stamp],
+    ]);
+  });
 });
 
 describe("groups", () => {
@@ -137,6 +151,17 @@ describe("groups", () => {
     expect(await countLiveMembers(g.id)).toBe(1);
     expect((await listLiveMembers(g.id)).map((m) => m.id)).toEqual([m1.id]);
     expect((await listLiveGroups()).map((x) => x.id)).toEqual([g.id]);
+  });
+
+  test("a new order reads back in that order, stamped; deleted rows are left alone (T55)", async () => {
+    const [a, b, gone] = [await createGroup(), await createGroup(), await createGroup()];
+    await softDeleteGroup(gone.id);
+    const stamp = await reorderGroups([b.id, gone.id, a.id]);
+    const live = await listLiveGroups();
+    expect(live.map((g) => [g.id, g.updated_at])).toEqual([
+      [b.id, stamp],
+      [a.id, stamp],
+    ]);
   });
 });
 

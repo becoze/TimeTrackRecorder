@@ -3,6 +3,7 @@ import {
   insertReturning,
   patchStatement,
   runBatch,
+  sortOrderStatement,
   updateReturning,
   type RowRef,
   type Statement,
@@ -185,6 +186,13 @@ export async function updateTemplate(
       : tagStatements(TEMPLATE_TAGS, id, patch.category_ids, now),
   );
   return withTags([row])[0];
+}
+
+/** The Library's new template order (V3.4 T55), one write; returns the stamp. */
+export async function reorderTemplates(ids: number[]): Promise<string> {
+  const stamp = new Date().toISOString();
+  await runBatch([sortOrderStatement("templates", ids, stamp)]);
+  return stamp;
 }
 
 export async function softDeleteTemplate(id: number): Promise<void> {

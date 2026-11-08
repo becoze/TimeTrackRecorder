@@ -2,6 +2,7 @@ import {
   createGroup,
   listAllLiveMembers,
   listLiveGroups,
+  reorderGroups,
   softDeleteGroup,
   updateGroupName,
 } from "../lib/db/groups";
@@ -9,6 +10,7 @@ import type { GroupTemplate } from "../lib/models/types";
 import { groupSpanMinutes } from "../lib/timeline/planMath";
 import { formatRelStamp } from "../lib/timeline/relAxis";
 import { listStore } from "./listStore";
+import { withOrder } from "../lib/layout/listOrder";
 
 const {
   rows: groups,
@@ -36,10 +38,28 @@ export function useGroupTemplates() {
     groups.value = groups.value.filter((g) => g.id !== id);
   }
 
+  /** The Library's new order (V3.4 T55): one write, mirrored without a reload. */
+  async function reorder(ids: number[]): Promise<void> {
+    const stamp = await reorderGroups(ids);
+    groups.value = withOrder(groups.value, ids, stamp);
+  }
+
   /** A member write stamped these groups in the DB (`stamp`); mirror it without a reload. */
   function stampGroups(ids: number[], stamp: string) {
     const hit = new Set(ids);
     groups.value = groups.value.map((g) => (hit.has(g.id) ? { ...g, updated_at: stamp } : g));
+  }
+
+  /** Each live group's size for the Library row (V3.4 T55): "4 members · 3h 20m"; members read fresh. */
+  async function sizes(): Promise<Record<number, string>> {
+    const members = await listAllLiveMembers();
+    return Object.fromEntries(
+      groups.value.map((g) => {
+        const own = members.filter((m) => m.group_id === g.id);
+        const count = `${own.length} ${own.length === 1 ? "member" : "members"}`;
+        return [g.id, own.length ? `${count} · ${formatRelStamp(groupSpanMinutes(own))}` : count];
+      }),
+    );
   }
 
   /** Groups that can be inserted on Home (live, with members) and their span label; members read fresh. */
@@ -61,6 +81,8 @@ export function useGroupTemplates() {
     create,
     rename,
     remove,
+    reorder,
+    sizes,
     stampGroups,
     insertable,
   };

@@ -621,6 +621,55 @@ async function sharedUiScenes(page, manifest, dir) {
     await openTagPop(page);
   });
   await scene(page, dir, "library-tag-panel", () => openTagPanel(page, "Health"));
+  // A tag held mid-drag (V3.4 T55; Q7: height picks the gap, sideways travel the level): Home
+  // straight up above Work (reorder), then under Health one indent right (nest). Esc cancels.
+  const holdTag = async (name, target) => {
+    await page.goto(`${DEV_URL}/library/categories`);
+    await settle(page);
+    const grip = page.locator("[data-cat-row]", { hasText: name }).locator("[data-row-grip]");
+    const g = await grip.boundingBox();
+    const to = await target();
+    const x = g.x + g.width / 2;
+    await page.mouse.move(x, g.y + g.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x + to.dx, to.y, { steps: 12 });
+    return async () => {
+      await page.keyboard.press("Escape");
+      await page.mouse.up();
+    };
+  };
+  const rowBox = (name) => page.locator("[data-cat-row]", { hasText: name }).first().locator(".tag-btn").boundingBox();
+  await scene(page, dir, "library-tag-drag-reorder", () =>
+    holdTag("Home", async () => {
+      const w = await rowBox("Work");
+      return { dx: 0, y: w.y + 2 };
+    }),
+  );
+  await scene(page, dir, "library-tag-drag-nest", () =>
+    holdTag("Home", async () => {
+      const h = await rowBox("Health");
+      return { dx: 16, y: h.y + h.height + 6 };
+    }),
+  );
+  // A template and a group held mid-drag (V3.4 T55): the last row above the first; Esc cancels.
+  const holdLast = async (url, rowSel) => {
+    await page.goto(`${DEV_URL}${url}`);
+    await settle(page);
+    const rows = page.locator(rowSel);
+    const g = await rows.last().locator("[data-row-grip]").boundingBox();
+    const first = await rows.first().boundingBox();
+    await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(g.x + g.width / 2, first.y + 4, { steps: 12 });
+    // On to the top of the next row, still dropping above it: nothing but the line may react (Q9).
+    await page.mouse.move(g.x + g.width / 2, first.y + first.height + 4, { steps: 4 });
+    return async () => {
+      await page.keyboard.press("Escape");
+      await page.mouse.up();
+    };
+  };
+  await scene(page, dir, "library-template-drag", () => holdLast("/library/templates", "[data-tpl-row]"));
+  await scene(page, dir, "library-group-drag", () => holdLast("/library/groups", "[data-group-row]"));
   // The active ring of a first tag and of a first child, where the tree once clipped it (V3.4 T54).
   await scene(page, dir, "library-tag-first", () => openTagPanel(page, "Work"));
   await scene(page, dir, "library-tag-first-child", () => openTagPanel(page, "Dev"));

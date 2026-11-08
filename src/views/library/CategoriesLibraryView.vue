@@ -17,21 +17,20 @@ import EmptyState from "../../components/ui/EmptyState.vue";
 import Icon from "../../components/ui/Icon.vue";
 import { useCategories } from "../../composables/useCategories";
 import { useActivities } from "../../composables/useActivities";
+import { useListReorder } from "../../composables/useListReorder";
 import { gridOrigin, vGridAnchor, vGridBlock } from "../../composables/gridPlacement";
 import {
   applyMoveInMemory,
-  CATEGORY_DRAG_THRESHOLD_PX,
   currentSlot,
-  pickSlotFromPointer,
-  slotDepth,
+  nudgeSlot,
+  pickSlotFromDrag,
   slotEq,
   type DropSlot,
-  type HitZone,
-  type RowBox,
 } from "../../lib/categories/drag";
 import { buildCategoryTree } from "../../lib/categories/nest";
 import { tagUsage } from "../../lib/categories/usage";
 import { lineAtOrBefore } from "../../lib/layout/grid";
+import type { RowBand } from "../../lib/layout/listOrder";
 import {
   applyUsageFilter,
   defaultSelectedColours,
@@ -44,12 +43,6 @@ import {
   isDotUtc,
   utcIsoToLocalParts,
 } from "../../lib/timeline/aoInterval";
-import {
-  prefersReducedMotion,
-  runSpringFrameLoop,
-  SPRING_DIRECT,
-  SpringValue,
-} from "../../lib/timeline/spring";
 import type { ActivityObject } from "../../lib/models/types";
 import type { Category } from "../../lib/models/types";
 
@@ -79,18 +72,6 @@ const jumpAsk = ref<{ id: number; x: number; y: number } | null>(null);
 const jumpAskEl = ref<HTMLElement | null>(null);
 const pendingDelete = ref<number | null>(null);
 const colourPickFor = ref<number | null>(null);
-const movingId = ref<number | null>(null);
-const previewSlot = ref<DropSlot | null>(null);
-const ghost = ref<{
-  x: number;
-  y: number;
-  name: string;
-  colour: string | null;
-} | null>(null);
-const offsets = reactive<Record<number, { x: number; y: number }>>({});
-const insertLine = ref<{ top: number; left: number; width: number } | null>(
-  null,
-);
 const connector = ref<{
   d: string;
   width: number;
@@ -98,15 +79,33 @@ const connector = ref<{
 } | null>(null);
 const panelTop = ref(2);
 
-type Press = { id: number; x: number; y: number; ox: number; oy: number };
-let press: Press | null = null;
 let expandSnap: { id: number; open: boolean } | null = null;
 let indentPx = 28;
-let rowH = 36;
-const springs = new Map<number, { x: SpringValue; y: SpringValue }>();
-let stopSprings: (() => void) | null = null;
-let stopGhostSpring: (() => void) | null = null;
-let settling = false;
+/** Where the last press on a grip started, for the sideways travel that picks a level (Q7). */
+let pressX = 0;
+
+// The drag (V3.4 T55: the shared `useListReorder`); the tree passes its own slots, with parents.
+const reorder = useListReorder<DropSlot>({
+  root: treeScrollRef,
+  area: treeCardRef,
+  rowSelector: "[data-cat-row]",
+  rowId: (el) => Number(el.dataset.catId),
+  current: (id) => currentSlot(categories.value, id),
+  slotAt: tagSlotAt,
+  eq: slotEq,
+  commit: commitMove,
+  measure: captureMetrics,
+  landing: pillRect,
+  onStart: collapseMover,
+  onEnd: restoreMover,
+  onFrame: syncChrome,
+});
+const { movingId, previewSlot, ghost, insertLine, rowStyle } = reorder;
+/** The tag the ghost copies. */
+const ghostTag = computed(() => {
+  const g = ghost.value;
+  return g ? (categories.value.find((c) => c.id === g.id) ?? null) : null;
+});
 
 function onDocColourDown(e: PointerEvent) {
   if (colourPickFor.value == null) return;
@@ -118,23 +117,15 @@ function onDocColourDown(e: PointerEvent) {
 onMounted(() => {
   void load();
   void loadActivities();
-  window.addEventListener("pointermove", onWinMove);
-  window.addEventListener("pointerup", onWinUp);
-  window.addEventListener("pointercancel", onWinUp);
-  window.addEventListener("keydown", onKey);
+  reorder.listen(true);
   window.addEventListener("resize", syncChrome);
   document.addEventListener("pointerdown", onDocColourDown, true);
 });
 onUnmounted(() => {
-  window.removeEventListener("pointermove", onWinMove);
-  window.removeEventListener("pointerup", onWinUp);
-  window.removeEventListener("pointercancel", onWinUp);
-  window.removeEventListener("keydown", onKey);
+  reorder.stop();
   window.removeEventListener("resize", syncChrome);
   document.removeEventListener("pointerdown", onDocColourDown, true);
   document.removeEventListener("pointerdown", onAskOutside, true);
-  stopSprings?.();
-  stopGhostSpring?.();
 });
 
 const displayTree = computed(() => {
@@ -198,6 +189,8 @@ const openCat = computed(() => {
 
 function isExpanded(id: number): boolean {
   if (movingId.value === id) return false;
+  // A folded tag opens while the dragged tag would drop into it, so its row stays in view.
+  if (movingId.value != null && previewSlot.value?.parentId === id) return true;
   return expanded.value[id] !== false;
 }
 
@@ -299,40 +292,11 @@ function applyFilter(id: number) {
   if (cat) initUsageFilter(cat);
 }
 
-function rowStyle(id: number): Record<string, string> {
-  const o = offsets[id];
-  if (!o || (o.x === 0 && o.y === 0)) return {};
-  return { transform: `translate(${o.x}px, ${o.y}px)` };
-}
-
-function measureRoot(): HTMLElement | null {
-  return treeScrollRef.value;
-}
-
-function measureRows(): Map<number, DOMRect> {
-  const out = new Map<number, DOMRect>();
-  const root = measureRoot();
-  if (!root) return out;
-  for (const el of root.querySelectorAll<HTMLElement>("[data-cat-row]")) {
-    const id = Number(el.dataset.catId);
-    if (Number.isFinite(id)) out.set(id, el.getBoundingClientRect());
-  }
-  return out;
-}
-
-function layoutPoint(id: number, visual: DOMRect): { x: number; y: number } {
-  const o = offsets[id] ?? { x: 0, y: 0 };
-  return { x: visual.left - o.x, y: visual.top - o.y };
-}
-
 function captureMetrics() {
-  const rows = measureRows();
   let d0: number | null = null;
   let d1: number | null = null;
-  let h = 0;
-  const root = measureRoot();
-  for (const [id, r] of rows) {
-    const p = layoutPoint(id, r);
+  const root = treeScrollRef.value;
+  for (const [id, p] of reorder.layoutRows()) {
     const depth = Number(
       root
         ?.querySelector(`[data-cat-row][data-cat-id="${id}"]`)
@@ -340,175 +304,50 @@ function captureMetrics() {
     );
     if (depth === 0 && d0 == null) d0 = p.x;
     if (depth === 1 && d1 == null) d1 = p.x;
-    if (!h) h = r.height;
   }
   indentPx = d1 != null && d0 != null ? Math.max(16, d1 - d0) : 28;
-  rowH = h > 0 ? h : 32;
 }
 
-function applyOffsets() {
-  for (const [id, s] of springs) {
-    offsets[id] = { x: s.x.value, y: s.y.value };
-  }
-  syncChrome();
+/** A dragged tag's children fold away while it moves; they come back as they were. */
+function collapseMover(id: number) {
+  expandSnap = { id, open: expanded.value[id] !== false };
+  expanded.value = { ...expanded.value, [id]: false };
 }
 
-function flipFrom(prev: Map<number, DOMRect>) {
-  const next = measureRows();
-  const mid = movingId.value;
-  for (const [id, lastVis] of next) {
-    const last = layoutPoint(id, lastVis);
-    const firstVis = prev.get(id);
-    const first = firstVis ? layoutPoint(id, firstVis) : last;
-    let pair = springs.get(id);
-    if (!pair) {
-      pair = {
-        x: new SpringValue(0, SPRING_DIRECT),
-        y: new SpringValue(0, SPRING_DIRECT),
-      };
-      springs.set(id, pair);
-    }
-    if (id === mid) {
-      pair.x.jump(0);
-      pair.y.jump(0);
-      offsets[id] = { x: 0, y: 0 };
-      continue;
-    }
-    const dx = first.x - last.x;
-    const dy = first.y - last.y;
-    pair.x.value += dx;
-    pair.y.value += dy;
-    pair.x.setTarget(0);
-    pair.y.setTarget(0);
-  }
-  applyOffsets();
-  stopSprings?.();
-  if (prefersReducedMotion()) {
-    for (const s of springs.values()) {
-      s.x.jump(0);
-      s.y.jump(0);
-    }
-    applyOffsets();
-    return;
-  }
-  const list = [...springs.values()].flatMap((s) => [s.x, s.y]);
-  stopSprings = runSpringFrameLoop(list, applyOffsets);
+function restoreMover(id: number) {
+  const snap = expandSnap;
+  expandSnap = null;
+  if (snap != null && snap.id === id) expanded.value = { ...expanded.value, [id]: snap.open };
 }
 
-function setGhost(e: PointerEvent, p: Press) {
-  const cat = categories.value.find((c) => c.id === p.id);
-  ghost.value = {
-    x: e.clientX - p.ox,
-    y: e.clientY - p.oy,
-    name: cat?.name ?? "",
-    colour: cat?.colour ?? null,
-  };
+/** A drop: the new parent opens so the tag stays in view; then the move is saved. */
+function commitMove(id: number, slot: DropSlot) {
+  if (slot.parentId != null) expanded.value = { ...expanded.value, [slot.parentId]: true };
+  void move(id, slot.parentId, slot.beforeId);
 }
 
-async function enterMove(p: Press, e: PointerEvent) {
-  const prev = measureRows();
-  expandSnap = { id: p.id, open: expanded.value[p.id] !== false };
-  movingId.value = p.id;
-  expanded.value = { ...expanded.value, [p.id]: false };
-  previewSlot.value = currentSlot(categories.value, p.id);
-  setGhost(e, p);
-  await nextTick();
-  if (movingId.value !== p.id) return;
-  captureMetrics();
-  flipFrom(prev);
-  updatePreview(e);
-}
-
-function collectRowBoxes(): RowBox[] {
-  const root = measureRoot();
+function collectRowBands(): RowBand[] {
+  const root = treeScrollRef.value;
   if (!root) return [];
-  const out: RowBox[] = [];
+  const out: RowBand[] = [];
   for (const el of root.querySelectorAll<HTMLElement>("[data-cat-row]")) {
     const id = Number(el.dataset.catId);
-    const depth = Number(el.dataset.catDepth ?? 0);
     if (!Number.isFinite(id)) continue;
     const r = el.getBoundingClientRect();
-    out.push({
-      id,
-      depth,
-      left: r.left,
-      top: r.top,
-      right: r.right,
-      bottom: r.bottom,
-    });
+    out.push({ id, top: r.top, bottom: r.bottom });
   }
   return out;
 }
 
-function hitZone(e: PointerEvent): HitZone {
-  if (!insideTree(e)) return "outside";
-  const r = treeScrollRef.value?.getBoundingClientRect();
-  if (!r) return "chrome";
-  if (
-    e.clientX >= r.left &&
-    e.clientX <= r.right &&
-    e.clientY >= r.top &&
-    e.clientY <= r.bottom
-  ) {
-    return "tree";
-  }
-  return "chrome";
-}
-
-function updatePreview(e: PointerEvent) {
-  const mid = movingId.value;
-  if (mid == null || !press) return;
-  setGhost(e, press);
-  const zone = hitZone(e);
-  const last = previewSlot.value ?? currentSlot(categories.value, mid);
-  if (zone !== "tree") {
-    syncChrome();
-    return;
-  }
-  captureMetrics();
-  const scroll = treeScrollRef.value?.getBoundingClientRect();
-  if (!scroll) {
-    syncChrome();
-    return;
-  }
-  const slot = pickSlotFromPointer(
-    {
-      cats: categories.value,
-      moverId: mid,
-      x: e.clientX,
-      y: e.clientY,
-      rows: collectRowBoxes(),
-      expanded: (id) => id !== mid && expanded.value[id] !== false,
-      indentPx,
-      rowH,
-      tree: {
-        left: scroll.left,
-        top: scroll.top,
-        right: scroll.right,
-        bottom: scroll.bottom,
-      },
-      zone,
-    },
-    last,
-  );
-  if (previewSlot.value && slotEq(previewSlot.value, slot)) {
-    syncChrome();
-    return;
-  }
-  const prev = measureRows();
-  previewSlot.value = slot;
-  void nextTick(() => flipFrom(prev));
-}
-
-function insideTree(e: PointerEvent): boolean {
-  const r = treeCardRef.value?.getBoundingClientRect();
-  if (!r) return false;
-  return (
-    e.clientX >= r.left &&
-    e.clientX <= r.right &&
-    e.clientY >= r.top &&
-    e.clientY <= r.bottom
-  );
+function tagSlotAt(e: PointerEvent, mid: number): DropSlot {
+  return pickSlotFromDrag({
+    cats: categories.value,
+    moverId: mid,
+    rows: collectRowBands(),
+    y: e.clientY,
+    dx: e.clientX - pressX,
+    indentPx,
+  });
 }
 
 function pillRect(id: number): DOMRect | null {
@@ -520,145 +359,21 @@ function pillRect(id: number): DOMRect | null {
   return (pill ?? row)?.getBoundingClientRect() ?? null;
 }
 
-function finishSettle(
-  mid: number,
-  snap: { id: number; open: boolean } | null,
-) {
-  if (!settling) return;
-  settling = false;
-  stopGhostSpring?.();
-  stopGhostSpring = null;
-  ghost.value = null;
-  const prev = measureRows();
-  movingId.value = null;
-  previewSlot.value = null;
-  if (snap != null && snap.id === mid) {
-    expanded.value = { ...expanded.value, [mid]: snap.open };
-  }
-  void nextTick(() => {
-    flipFrom(prev);
-    syncChrome();
-  });
-}
-
-function endMove(commit: boolean) {
-  if (settling) return;
-  const mid = movingId.value;
-  const slot = previewSlot.value;
-  const snap = expandSnap;
-  expandSnap = null;
-  press = null;
-  insertLine.value = null;
-  if (mid == null) return;
-
-  const persist =
-    commit &&
-    slot != null &&
-    !slotEq(currentSlot(categories.value, mid), slot);
-
-  if (!commit) {
-    previewSlot.value = null;
-  } else if (persist && slot?.parentId != null) {
-    expanded.value = { ...expanded.value, [slot.parentId]: true };
-  }
-  if (persist && slot) {
-    void move(mid, slot.parentId, slot.beforeId);
-  }
-
-  settling = true;
-  const start = ghost.value;
-  void (async () => {
-    const prev = measureRows();
-    await nextTick();
-    flipFrom(prev);
-    await nextTick();
-    const dest = pillRect(mid);
-    if (!start || !dest || prefersReducedMotion()) {
-      finishSettle(mid, snap);
-      return;
-    }
-    const sx = new SpringValue(start.x, SPRING_DIRECT);
-    const sy = new SpringValue(start.y, SPRING_DIRECT);
-    sx.setTarget(dest.left);
-    sy.setTarget(dest.top);
-    stopGhostSpring?.();
-    stopGhostSpring = runSpringFrameLoop([sx, sy], () => {
-      if (ghost.value) {
-        ghost.value = { ...ghost.value, x: sx.value, y: sy.value };
-      }
-      if (sx.atRest && sy.atRest) finishSettle(mid, snap);
-    });
-  })();
+/** ↑ / ↓ on a tag's grip: one place among its siblings, the rows springing; focus stays on it. */
+async function onTagNudge(cat: Category, dir: 1 | -1) {
+  const slot = nudgeSlot(categories.value, cat.id, dir);
+  if (!slot || movingId.value != null) return;
+  await reorder.animate(() => move(cat.id, slot.parentId, slot.beforeId));
+  treeScrollRef.value
+    ?.querySelector<HTMLElement>(`[data-cat-row][data-cat-id="${cat.id}"] [data-row-grip]`)
+    ?.focus();
 }
 
 function onTagPointerDown(cat: Category, e: PointerEvent) {
-  if (settling || movingId.value != null) return;
-  if (e.button !== 0) return;
   const grip = e.currentTarget as HTMLElement;
-  const row = grip.closest("[data-cat-row]");
-  const pill = row?.querySelector<HTMLElement>(".tag-btn");
-  const r = (pill ?? grip).getBoundingClientRect();
-  press = {
-    id: cat.id,
-    x: e.clientX,
-    y: e.clientY,
-    ox: e.clientX - r.left,
-    oy: e.clientY - r.top,
-  };
-}
-
-function onWinMove(e: PointerEvent) {
-  if (!press) return;
-  if (movingId.value == null) {
-    const dx = e.clientX - press.x;
-    const dy = e.clientY - press.y;
-    if (Math.hypot(dx, dy) < CATEGORY_DRAG_THRESHOLD_PX) return;
-    void enterMove(press, e);
-    return;
-  }
-  updatePreview(e);
-}
-
-function onWinUp(e: PointerEvent) {
-  if (settling) return;
-  if (movingId.value != null) {
-    endMove(insideTree(e));
-    return;
-  }
-  press = null;
-}
-
-function onKey(e: KeyboardEvent) {
-  if (e.key !== "Escape" || movingId.value == null) return;
-  e.preventDefault();
-  if (settling) return;
-  endMove(false);
-}
-
-function syncInsertLine() {
-  const mid = movingId.value;
-  const slot = previewSlot.value;
-  const scroll = treeScrollRef.value;
-  if (mid == null || slot == null || !scroll) {
-    insertLine.value = null;
-    return;
-  }
-  const row = scroll.querySelector<HTMLElement>(
-    `[data-cat-row][data-cat-id="${mid}"]`,
-  );
-  const box = scroll.getBoundingClientRect();
-  if (!row) {
-    insertLine.value = null;
-    return;
-  }
-  const r = row.getBoundingClientRect();
-  const depth = slotDepth(categories.value, slot);
-  const left = 10 + 20 + depth * indentPx;
-  insertLine.value = {
-    top: r.top + r.height / 2 - box.top + scroll.scrollTop,
-    left,
-    width: Math.max(24, box.width - left - 12),
-  };
+  const pill = grip.closest("[data-cat-row]")?.querySelector<HTMLElement>(".tag-btn");
+  pressX = e.clientX;
+  reorder.press(cat.id, e, pill ?? grip);
 }
 
 function syncConnector() {
@@ -752,7 +467,6 @@ function syncPanelFollow() {
 
 function syncChrome() {
   syncPanelFollow();
-  syncInsertLine();
   syncConnector();
 }
 
@@ -781,7 +495,6 @@ function confirmDelete() {
       ref="treeCardRef"
       v-grid-block
       class="tree-card"
-      :class="{ dnd: movingId != null }"
     >
       <header class="tree-head">Tags</header>
       <p v-if="error" class="err error-line">{{ error }}</p>
@@ -802,6 +515,7 @@ function confirmDelete() {
               @toggle-expand="toggleExpand"
               @toggle-panel="togglePanel"
               @tag-pointer-down="onTagPointerDown"
+              @nudge="onTagNudge"
             />
           </ul>
           <div
@@ -906,7 +620,7 @@ function confirmDelete() {
         class="cat-ghost"
         :style="{ left: `${ghost.x}px`, top: `${ghost.y}px` }"
       >
-        <CategoryTag :name="ghost.name" :colour="ghost.colour" />
+        <CategoryTag :name="ghostTag?.name ?? ''" :colour="ghostTag?.colour ?? null" />
       </div>
     </Teleport>
 
@@ -928,11 +642,6 @@ function confirmDelete() {
 <style scoped src="../../styles/shared/library.css"></style>
 
 <style scoped>
-.tree-card.dnd {
-  user-select: none;
-  cursor: grabbing;
-}
-
 /* The tag status panel is 19 squares, so its usage rows show the full time range (T25 CHK-15). */
 .panel-layer {
   --panel-w: 304px;
@@ -941,30 +650,6 @@ function confirmDelete() {
   list-style: none;
   margin: 0;
   padding: 0 0 0 var(--u-2);
-}
-.insert-line {
-  position: absolute;
-  height: 2px;
-  background: var(--color-accent);
-  pointer-events: none;
-  z-index: 4;
-}
-.insert-line::before,
-.insert-line::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  width: 7px;
-  height: 7px;
-  margin-top: -3.5px;
-  border-radius: 999px;
-  background: var(--color-accent);
-}
-.insert-line::before {
-  left: -3px;
-}
-.insert-line::after {
-  right: -3px;
 }
 .connector {
   position: absolute;

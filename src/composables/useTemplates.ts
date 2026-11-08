@@ -2,12 +2,14 @@ import {
   createTemplate,
   createTemplateFrom,
   listLiveTemplates,
+  reorderTemplates,
   softDeleteTemplate,
   updateTemplate,
 } from "../lib/db/templates";
 import type { Template } from "../lib/models/types";
 import { listStore } from "./listStore";
 import { withoutTags } from "../lib/categories/usage";
+import { withOrder } from "../lib/layout/listOrder";
 
 const {
   rows: templates,
@@ -50,6 +52,12 @@ export function useTemplates() {
     return row;
   }
 
+  /** The Library's new order (V3.4 T55): one write, mirrored without a reload. */
+  async function reorder(ids: number[]): Promise<void> {
+    const stamp = await reorderTemplates(ids);
+    templates.value = withOrder(templates.value, ids, stamp);
+  }
+
   /** A category delete stripped `ids` in the DB (stamped `stamp`); mirror it without a reload. */
   function dropTags(ids: number[], stamp: string) {
     templates.value = withoutTags(templates.value, ids, stamp);
@@ -65,6 +73,7 @@ export function useTemplates() {
     createFrom,
     update,
     remove,
+    reorder,
     dropTags,
   };
 }

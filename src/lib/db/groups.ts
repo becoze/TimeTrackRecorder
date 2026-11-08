@@ -4,6 +4,7 @@ import {
   insertReturning,
   patchStatement,
   runBatch,
+  sortOrderStatement,
   updateReturning,
   type RowRef,
   type Statement,
@@ -85,6 +86,13 @@ export async function updateGroupName(
     patchStatement("group_templates", ["name"], id, { name: name.trim() || "untitled" }, now),
     [],
   );
+}
+
+/** The Library's new group order (V3.4 T55), one write; returns the stamp. */
+export async function reorderGroups(ids: number[]): Promise<string> {
+  const stamp = new Date().toISOString();
+  await runBatch([sortOrderStatement("group_templates", ids, stamp)]);
+  return stamp;
 }
 
 export async function softDeleteGroup(id: number): Promise<void> {

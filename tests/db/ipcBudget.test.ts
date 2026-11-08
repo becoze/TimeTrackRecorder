@@ -5,8 +5,8 @@ import { freshDb } from "../support/db";
 import { callsOf } from "../support/ipcLog";
 import { createActivity, updateActivity } from "../../src/lib/db/activities";
 import { createCategory, moveCategory, softDeleteCategoryTree } from "../../src/lib/db/categories";
-import { createTemplate, updateTemplate } from "../../src/lib/db/templates";
-import { createGroup, insertMember, softDeleteMember, updateMember } from "../../src/lib/db/groups";
+import { createTemplate, reorderTemplates, updateTemplate } from "../../src/lib/db/templates";
+import { createGroup, insertMember, reorderGroups, softDeleteMember, updateMember } from "../../src/lib/db/groups";
 import { deleteWholePlanInstance, shiftPlanInstance } from "../../src/lib/db/planInstances";
 import { createPlan } from "../support/plans";
 import { usePlans } from "../../src/composables/usePlans";
@@ -77,6 +77,13 @@ describe("set-based writes", () => {
     expect.soft(await callsOf(() => moveCategory(c.id, null, a.id))).toEqual(["select", "db_batch"]);
     // T39: the tree and the member tags are read in parallel (which groups get stamped).
     expect.soft(await callsOf(() => softDeleteCategoryTree(a.id))).toEqual(["select", "select", "db_batch"]);
+  });
+
+  test("Library reorder: templates, groups (T55)", async () => {
+    const [a, b] = [await createTemplate(), await createTemplate()];
+    expect.soft(await callsOf(() => reorderTemplates([b.id, a.id]))).toEqual(["db_batch"]);
+    const [g, h] = [await createGroup(), await createGroup()];
+    expect.soft(await callsOf(() => reorderGroups([h.id, g.id]))).toEqual(["db_batch"]);
   });
 
   test("plan shift / delete all (two members)", async () => {

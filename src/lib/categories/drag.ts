@@ -7,8 +7,7 @@ import {
   isDescendant,
   type CategoryTreeNode,
 } from "./nest";
-
-export const CATEGORY_DRAG_THRESHOLD_PX = 6;
+import { flatSlotAt, type RowBand } from "../layout/listOrder";
 
 export type DropSlot = {
   parentId: number | null;
@@ -26,6 +25,21 @@ export function currentSlot(cats: Category[], id: number): DropSlot {
   const i = sibs.findIndex((c) => c.id === id);
   const next = i >= 0 ? sibs[i + 1] : undefined;
   return { parentId, beforeId: next?.id ?? null };
+}
+
+/** ↑ (-1) / ↓ (+1) on a tag's grip (V3.4 T55): one place among its siblings; null at an end. */
+export function nudgeSlot(cats: Category[], id: number, dir: 1 | -1): DropSlot | null {
+  const me = cats.find((c) => c.id === id);
+  if (!me) return null;
+  const parentId = me.parent_id ?? null;
+  const siblings = cats
+    .filter((c) => (c.parent_id ?? null) === parentId)
+    .sort((a, b) => (a.sort_order ?? a.id) - (b.sort_order ?? b.id));
+  const at = siblings.findIndex((c) => c.id === id);
+  const to = at + dir;
+  if (to < 0 || to >= siblings.length) return null;
+  const before = dir < 0 ? siblings[to] : siblings[to + 1];
+  return { parentId, beforeId: before?.id ?? null };
 }
 
 /** Same sibling rewrite as `moveCategory`, in memory. */
@@ -95,7 +109,7 @@ export function listLegalSlots(cats: Category[], moverId: number): DropSlot[] {
   return out;
 }
 
-export function slotDepth(cats: Category[], slot: DropSlot): number {
+function slotDepth(cats: Category[], slot: DropSlot): number {
   if (slot.parentId == null) return 0;
   return depthFromRoot(cats, slot.parentId) + 1;
 }
@@ -140,81 +154,6 @@ export function pickLegalSlot(
   ).slot;
 }
 
-export type RowBox = {
-  id: number;
-  depth: number;
-  left: number;
-  top: number;
-  right: number;
-  bottom: number;
-};
-
-export type HitZone = "tree" | "chrome" | "outside";
-
-export type PointerSlotInput = {
-  cats: Category[];
-  moverId: number;
-  x: number;
-  y: number;
-  rows: RowBox[];
-  expanded: (id: number) => boolean;
-  indentPx: number;
-  rowH: number;
-  tree: { left: number; top: number; right: number; bottom: number };
-  zone: HitZone;
-};
-
-type Rect = { left: number; top: number; right: number; bottom: number };
-
-type Region = {
-  rect: Rect;
-  slot: DropSlot;
-  priority: number;
-  depth: number;
-};
-
-function contains(r: Rect, x: number, y: number): boolean {
-  return x >= r.left && x < r.right && y >= r.top && y < r.bottom;
-}
-
-function rectArea(r: Rect): number {
-  return Math.max(0, r.right - r.left) * Math.max(0, r.bottom - r.top);
-}
-
-function sibsForMove(
-  cats: Category[],
-  parentId: number | null,
-  moverId: number,
-): Category[] {
-  return childrenOf(cats, parentId).filter(
-    (c) => c.id !== moverId && !isDescendant(cats, moverId, c.id),
-  );
-}
-
-function firstChildSlot(
-  cats: Category[],
-  parentId: number,
-  moverId: number,
-): DropSlot {
-  const kids = sibsForMove(cats, parentId, moverId);
-  return { parentId, beforeId: kids[0]?.id ?? null };
-}
-
-function siblingSlot(
-  cats: Category[],
-  moverId: number,
-  id: number,
-  after: boolean,
-): DropSlot {
-  const row = cats.find((c) => c.id === id);
-  const parentId = row?.parent_id ?? null;
-  const sibs = sibsForMove(cats, parentId, moverId);
-  const i = sibs.findIndex((c) => c.id === id);
-  if (i < 0) return { parentId, beforeId: null };
-  if (!after) return { parentId, beforeId: id };
-  return { parentId, beforeId: sibs[i + 1]?.id ?? null };
-}
-
 export function snapToLegalSlot(
   cats: Category[],
   moverId: number,
@@ -230,169 +169,66 @@ export function snapToLegalSlot(
   );
 }
 
-/** What one pointer pick needs: the input, clamped sizes, row boxes and a block-bottom cache. */
-type SlotCtx = {
-  input: PointerSlotInput;
-  indent: number;
-  rowH: number;
-  boxes: Map<number, RowBox>;
-  bottoms: Map<number, number>;
+function sibsForMove(
+  cats: Category[],
+  parentId: number | null,
+  moverId: number,
+): Category[] {
+  return childrenOf(cats, parentId).filter(
+    (c) => c.id !== moverId && !isDescendant(cats, moverId, c.id),
+  );
+}
+
+/** `id` itself, or its ancestor at `depth`. */
+function ancestorAt(cats: Category[], id: number, depth: number): number {
+  let cur = id;
+  for (let d = depthFromRoot(cats, id); d > depth; d--) {
+    cur = cats.find((c) => c.id === cur)?.parent_id ?? cur;
+  }
+  return cur;
+}
+
+/** Right under the row `aboveId`, at `depth`: its first child one level down, else after its ancestor there. */
+function slotUnder(cats: Category[], moverId: number, aboveId: number, depth: number): DropSlot {
+  if (depth > depthFromRoot(cats, aboveId)) {
+    return { parentId: aboveId, beforeId: sibsForMove(cats, aboveId, moverId)[0]?.id ?? null };
+  }
+  const anchor = ancestorAt(cats, aboveId, depth);
+  const parentId = cats.find((c) => c.id === anchor)?.parent_id ?? null;
+  const sibs = sibsForMove(cats, parentId, moverId);
+  const i = sibs.findIndex((c) => c.id === anchor);
+  return { parentId, beforeId: sibs[i + 1]?.id ?? null };
+}
+
+export type DragSlotInput = {
+  cats: Category[];
+  moverId: number;
+  /** The rows on screen, top to bottom (the mover's own is skipped). */
+  rows: RowBand[];
+  /** The pointer's height on screen. */
+  y: number;
+  /** Sideways pointer travel since the press. */
+  dx: number;
+  indentPx: number;
 };
 
-/** Children of `id` the mover could sit among, if `id` is expanded and they have rows. */
-function visibleKids(ctx: SlotCtx, id: number): Category[] {
-  if (!ctx.input.expanded(id)) return [];
-  return sibsForMove(ctx.input.cats, id, ctx.input.moverId).filter((c) => ctx.boxes.has(c.id));
-}
-
-/** Bottom of a row's block: its row, plus its visible children and one nest row if it can take the mover. */
-function blockBottom(ctx: SlotCtx, id: number): number {
-  const hit = ctx.bottoms.get(id);
-  if (hit != null) return hit;
-  const row = ctx.boxes.get(id);
-  if (!row) return 0;
-  let b = row.bottom;
-  if (canAttachAsChild(ctx.input.cats, ctx.input.moverId, id)) {
-    const kids = visibleKids(ctx, id);
-    b =
-      kids.length === 0
-        ? row.bottom + ctx.rowH
-        : Math.max(...kids.map((k) => blockBottom(ctx, k.id))) + ctx.rowH;
-  }
-  ctx.bottoms.set(id, b);
-  return b;
-}
-
-/** The row itself: nest into it if it can take the mover, else go before / after it. */
-function rowRegion(ctx: SlotCtx, row: RowBox, nest: boolean, after: boolean): Region {
-  const { cats, moverId } = ctx.input;
-  return {
-    rect: { left: row.left, top: row.top, right: row.right, bottom: row.bottom },
-    slot: nest ? firstChildSlot(cats, row.id, moverId) : siblingSlot(cats, moverId, row.id, after),
-    priority: 0,
-    depth: row.depth,
-  };
-}
-
-/** The indented band under a row that can take the mover: first child, or last child past the tail. */
-function nestBandRegion(ctx: SlotCtx, row: RowBox): Region | null {
-  const bandTop = row.bottom;
-  const bandBot = blockBottom(ctx, row.id);
-  if (bandBot <= bandTop) return null;
-  const kids = visibleKids(ctx, row.id);
-  const lastKid = kids[kids.length - 1];
-  const tailStart = lastKid ? blockBottom(ctx, lastKid.id) : bandTop;
-  return {
-    rect: { left: row.left + ctx.indent, top: bandTop, right: ctx.input.tree.right, bottom: bandBot },
-    slot:
-      !lastKid || ctx.input.y >= tailStart
-        ? { parentId: row.id, beforeId: null }
-        : firstChildSlot(ctx.input.cats, row.id, ctx.input.moverId),
-    priority: 2,
-    depth: row.depth,
-  };
-}
-
-/** The gutter left of an indented row, down its block: a sibling slot beside it. */
-function gutterRegion(ctx: SlotCtx, row: RowBox, parentId: number | null, after: boolean): Region | null {
-  const parentBox = parentId != null ? ctx.boxes.get(parentId) : undefined;
-  const gutterLeft = parentBox?.left ?? ctx.input.tree.left;
-  if (row.left <= gutterLeft) return null;
-  return {
-    rect: { left: gutterLeft, top: row.top, right: row.left, bottom: blockBottom(ctx, row.id) },
-    slot: siblingSlot(ctx.input.cats, ctx.input.moverId, row.id, after),
-    priority: 1,
-    depth: row.depth,
-  };
-}
-
-/** Empty space between a row's block and its next sibling's row: before that sibling. */
-function gapRegion(ctx: SlotCtx, row: RowBox, parentId: number | null): Region | null {
-  const sibs = sibsForMove(ctx.input.cats, parentId, ctx.input.moverId);
-  const i = sibs.findIndex((s) => s.id === row.id);
-  const next = i >= 0 ? sibs[i + 1] : undefined;
-  const nextBox = next ? ctx.boxes.get(next.id) : undefined;
-  const gapTop = blockBottom(ctx, row.id);
-  if (!next || !nextBox || nextBox.top <= gapTop) return null;
-  return {
-    rect: { left: row.left, top: gapTop, right: ctx.input.tree.right, bottom: nextBox.top },
-    slot: { parentId, beforeId: next.id },
-    priority: 1,
-    depth: row.depth,
-  };
-}
-
-/** Every drop region for every row but the mover's, in a fixed order (ties keep it). */
-function dropRegions(ctx: SlotCtx): Region[] {
-  const { cats, moverId, y } = ctx.input;
-  const regions: Region[] = [];
-  for (const row of ctx.input.rows) {
-    if (row.id === moverId) continue;
-    const nest = canAttachAsChild(cats, moverId, row.id);
-    const after = y >= (row.top + row.bottom) / 2;
-    const parentId = cats.find((c) => c.id === row.id)?.parent_id ?? null;
-    const own = [
-      rowRegion(ctx, row, nest, after),
-      nest ? nestBandRegion(ctx, row) : null,
-      gutterRegion(ctx, row, parentId, after),
-      gapRegion(ctx, row, parentId),
-    ];
-    for (const r of own) if (r) regions.push(r);
-  }
-  return regions;
-}
-
-/** Lowest priority, then smallest area, then deepest row. */
-function bestRegion(regions: Region[], x: number, y: number): Region | null {
-  const hits = regions.filter((r) => rectArea(r.rect) > 0 && contains(r.rect, x, y));
-  if (hits.length === 0) return null;
-  hits.sort(
-    (a, b) =>
-      a.priority - b.priority ||
-      rectArea(a.rect) - rectArea(b.rect) ||
-      b.depth - a.depth,
-  );
-  return hits[0];
-}
-
-/** Outside every region: above the first root, below the last, or keep the last slot. */
-function outsideSlot(ctx: SlotCtx, last: DropSlot): DropSlot {
-  const { cats, moverId, x, y } = ctx.input;
-  const moverBox = ctx.boxes.get(moverId);
-  if (moverBox && contains(moverBox, x, y)) return last;
-
-  const roots = sibsForMove(cats, null, moverId);
-  if (roots.length === 0) {
-    return snapToLegalSlot(cats, moverId, { parentId: null, beforeId: null });
-  }
-  const first = ctx.boxes.get(roots[0].id);
-  const lastRoot = roots[roots.length - 1];
-  if (first && y < first.top) {
-    return snapToLegalSlot(cats, moverId, { parentId: null, beforeId: roots[0].id });
-  }
-  if (y >= blockBottom(ctx, lastRoot.id)) {
-    return snapToLegalSlot(cats, moverId, { parentId: null, beforeId: null });
-  }
-  return last;
-}
-
 /**
- * Invisible item-margin hit-test. Smallest / most specific region wins.
- * Regions never paint; caller draws ghost + insert line.
+ * Where a dragged tag would drop (V3.4 T55 Q7). Its height picks the gap between rows, as in a
+ * flat list. Its level is where it started, one deeper for each indent dragged right and one
+ * shallower for each indent left; kept between the level of the row below and one deeper than
+ * the row above, then shallower until the parent can take it (three tiers at most).
  */
-export function pickSlotFromPointer(
-  input: PointerSlotInput,
-  last: DropSlot,
-): DropSlot {
-  if (input.zone === "chrome" || input.zone === "outside") return last;
-  const ctx: SlotCtx = {
-    input,
-    indent: Math.max(16, input.indentPx),
-    rowH: Math.max(8, input.rowH),
-    boxes: new Map(input.rows.map((r) => [r.id, r])),
-    bottoms: new Map(),
-  };
-  const hit = bestRegion(dropRegions(ctx), input.x, input.y);
-  if (hit) return snapToLegalSlot(input.cats, input.moverId, hit.slot);
-  return outsideSlot(ctx, last);
+export function pickSlotFromDrag(input: DragSlotInput): DropSlot {
+  const { cats, moverId } = input;
+  const rows = input.rows.filter((r) => r.id !== moverId && !isDescendant(cats, moverId, r.id));
+  const { beforeId } = flatSlotAt(rows, moverId, input.y);
+  const gap = beforeId == null ? rows.length : rows.findIndex((r) => r.id === beforeId);
+  const above = rows[gap - 1];
+  if (!above) return snapToLegalSlot(cats, moverId, { parentId: null, beforeId });
+  const steps = Math.trunc(input.dx / Math.max(16, input.indentPx));
+  const floor = beforeId == null ? 0 : depthFromRoot(cats, beforeId);
+  const ceiling = depthFromRoot(cats, above.id) + 1;
+  let depth = Math.min(ceiling, Math.max(floor, depthFromRoot(cats, moverId) + steps));
+  while (depth > 0 && !canAttachAsChild(cats, moverId, ancestorAt(cats, above.id, depth - 1))) depth--;
+  return snapToLegalSlot(cats, moverId, slotUnder(cats, moverId, above.id, depth));
 }

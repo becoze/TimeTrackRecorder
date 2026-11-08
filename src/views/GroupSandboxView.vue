@@ -6,6 +6,8 @@ import DayRail from "../components/Timeline/DayRail.vue";
 import CanvasRailRow from "../components/Timeline/CanvasRailRow.vue";
 import SegmentControl from "../components/ui/SegmentControl.vue";
 import Chevron from "../components/ui/Chevron.vue";
+import DialogShell from "../components/ui/DialogShell.vue";
+import Icon from "../components/ui/Icon.vue";
 import SplitPane from "../components/ui/SplitPane.vue";
 import GroupMemberPane from "../components/Editor/GroupMemberPane.vue";
 import GroupSummary from "../components/Editor/GroupSummary.vue";
@@ -131,6 +133,21 @@ async function pruneIfEmpty(): Promise<boolean> {
   pruned = true;
   await removeGroup(group.value.id);
   return true;
+}
+
+/** Delete lives on the group's page, not its Library row (V3.4 T55 Q2): confirmed, then back. */
+const confirmDelete = ref(false);
+
+async function deleteGroup() {
+  confirmDelete.value = false;
+  if (!group.value || pruned) return;
+  if (nameTimer) {
+    clearTimeout(nameTimer);
+    nameTimer = null;
+  }
+  pruned = true;
+  await removeGroup(group.value.id);
+  await router.push({ name: "library-groups" });
 }
 
 async function goBack() {
@@ -283,6 +300,15 @@ onUnmounted(() => {
         @input="onNameInput"
         @blur="flushName"
       />
+      <button
+        type="button"
+        class="icon-btn head-trash"
+        aria-label="Delete group"
+        title="Delete group"
+        @click="confirmDelete = true"
+      >
+        <Icon name="trash" />
+      </button>
       <SegmentControl
         :model-value="createMethod"
         :options="CREATE_METHOD_OPTIONS"
@@ -371,11 +397,19 @@ onUnmounted(() => {
         />
       </template>
     </SplitPane>
+    <DialogShell v-if="confirmDelete" title="Delete this group?" @cancel="confirmDelete = false">
+      <p>Removes it from the Library. Timeline AOs stay.</p>
+      <template #actions>
+        <button type="button" class="btn" @click="confirmDelete = false">Cancel</button>
+        <button type="button" class="btn danger" @click="deleteGroup">Delete</button>
+      </template>
+    </DialogShell>
   </section>
   <p v-else-if="loadError" class="err error-line">{{ loadError }}</p>
 </template>
 
 <style scoped src="../styles/shared/buttons.css"></style>
+<style scoped src="../styles/shared/icon-button.css"></style>
 <style scoped>
 .sandbox {
   display: flex;
@@ -397,6 +431,11 @@ onUnmounted(() => {
 }
 .back {
   flex: 0 0 auto;
+}
+.head-trash {
+  flex: 0 0 auto;
+  width: var(--control-h);
+  height: var(--control-h);
 }
 .name {
   flex: 1 1 auto;

@@ -1,19 +1,37 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useRouter } from "vue-router";
-import DialogShell from "../../components/ui/DialogShell.vue";
+import LibraryRow from "../../components/Library/LibraryRow.vue";
 import EmptyState from "../../components/ui/EmptyState.vue";
 import Icon from "../../components/ui/Icon.vue";
 import { useGroupTemplates } from "../../composables/useGroupTemplates";
+import { useFlatListReorder } from "../../composables/useListReorder";
 import { vGridBlock } from "../../composables/gridPlacement";
 
 const router = useRouter();
-const { load, groups, create, remove, error } = useGroupTemplates();
-const pendingDelete = ref<number | null>(null);
+const { load, groups, create, reorder: saveOrder, sizes: readSizes, error } = useGroupTemplates();
+const treeCardRef = ref<HTMLElement | null>(null);
+const listScrollRef = ref<HTMLElement | null>(null);
+/** "4 members · 3h 20m" per group (V3.4 T55). */
+const sizes = ref<Record<number, string>>({});
 
-onMounted(() => {
-  void load();
+// Drag or ↑ / ↓ to reorder (V3.4 T55, the shared flat-list drag); delete is on the group's page.
+const rows = useFlatListReorder({
+  root: listScrollRef,
+  area: treeCardRef,
+  ids: () => groups.value.map((g) => g.id),
+  save: saveOrder,
 });
+const { movingId, ghost, rowStyle, insertLine, pressRow, nudge } = rows;
+const shown = computed(() => rows.order.value.flatMap((id) => groups.value.filter((g) => g.id === id)));
+const ghostGroup = computed(() => groups.value.find((g) => g.id === ghost.value?.id) ?? null);
+
+onMounted(async () => {
+  rows.listen(true);
+  await load();
+  sizes.value = await readSizes();
+});
+onUnmounted(() => rows.stop());
 
 async function addPomodoro() {
   const row = await create();
@@ -30,49 +48,42 @@ async function addGroup() {
 }
 
 function openGroup(id: number) {
+  if (movingId.value != null) return;
   void router.push({ name: "library-group-sandbox", params: { id: String(id) } });
-}
-
-function askDelete(id: number, e: Event) {
-  e.stopPropagation();
-  pendingDelete.value = id;
-}
-
-function confirmDelete() {
-  const id = pendingDelete.value;
-  pendingDelete.value = null;
-  if (id == null) return;
-  void remove(id);
 }
 </script>
 
 <template>
   <section class="page">
-    <div v-grid-block class="tree-card">
+    <div ref="treeCardRef" v-grid-block class="tree-card">
       <header class="tree-head">Groups</header>
       <p v-if="error" class="err error-line">{{ error }}</p>
       <div class="card-body">
-        <div class="tree-scroll">
+        <div ref="listScrollRef" class="tree-scroll">
           <EmptyState v-if="groups.length === 0">No groups yet.</EmptyState>
           <ul class="list">
-            <li
-              v-for="g in groups"
-              :key="g.id"
-              class="row"
-              @click="openGroup(g.id)"
-            >
-              <span class="topic" :title="g.name">{{ g.name }}</span>
-              <button
-                type="button"
-                class="trash"
-                title="Delete group"
-                aria-label="Delete group"
-                @click="askDelete(g.id, $event)"
+            <li v-for="g in shown" :key="g.id">
+              <LibraryRow
+                class="row-link"
+                :class="{ 'row-moving': movingId === g.id }"
+                :style="rowStyle(g.id)"
+                :data-row-id="g.id"
+                data-group-row
+                :grip-label="`Move ${g.name}`"
+                @click="openGroup(g.id)"
+                @grip-down="(e) => pressRow(g.id, e)"
+                @nudge="(dir) => nudge(g.id, dir)"
               >
-                <Icon name="trash" />
-              </button>
+                <span class="topic" :title="g.name">{{ g.name }}</span>
+                <template v-if="sizes[g.id]" #stat>{{ sizes[g.id] }}</template>
+              </LibraryRow>
             </li>
           </ul>
+          <div
+            v-if="insertLine"
+            class="insert-line"
+            :style="{ top: `${insertLine.top}px`, left: `${insertLine.left}px`, width: `${insertLine.width}px` }"
+          />
         </div>
       </div>
       <footer class="tree-foot">
@@ -85,17 +96,15 @@ function confirmDelete() {
       </footer>
     </div>
 
-    <DialogShell v-if="pendingDelete != null" title="Delete this group?" @cancel="pendingDelete = null">
-      <p>Removes it from the Library. Timeline AOs stay.</p>
-      <template #actions>
-        <button type="button" class="btn" @click="pendingDelete = null">
-          Cancel
-        </button>
-        <button type="button" class="btn danger" @click="confirmDelete">
-          Delete
-        </button>
-      </template>
-    </DialogShell>
+    <Teleport to="body">
+      <div
+        v-if="ghost && ghostGroup"
+        class="row-ghost"
+        :style="{ left: `${ghost.x}px`, top: `${ghost.y}px` }"
+      >
+        <span class="topic">{{ ghostGroup.name }}</span>
+      </div>
+    </Teleport>
   </section>
 </template>
 
@@ -107,25 +116,6 @@ function confirmDelete() {
 .tree-foot {
   display: flex;
   gap: 8px;
-}
-.trash {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  border: none;
-  background: transparent;
-  color: var(--color-text-muted);
-  cursor: pointer;
-  font-size: var(--size-body);
-  padding: 0;
-  border-radius: var(--radius-control);
-  corner-shape: var(--corner-shape);
-  width: 24px;
-  height: 24px;
-}
-.trash:hover {
-  color: var(--color-text);
 }
 
 </style>
