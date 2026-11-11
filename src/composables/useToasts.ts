@@ -16,7 +16,7 @@ export const TOAST_KINDS: Record<ToastKind, { closeAfterMs: number | null; annou
   success: { closeAfterMs: 5000, announce: "polite" },
 };
 
-/** Toasts on screen at once; a further one pushes the oldest out. */
+/** Toasts on screen at once; a further one pushes the oldest out, an error last (MF-70). */
 export const MAX_TOASTS = 3;
 
 export interface ToastInput {
@@ -79,13 +79,29 @@ function show(input: ToastInput): string {
   if (at >= 0) {
     toasts.value = toasts.value.map((t, i) => (i === at ? toast : t));
   } else {
-    const next = [toast, ...toasts.value];
-    for (const gone of next.slice(MAX_TOASTS)) clearTimer(gone.id);
-    toasts.value = next.slice(0, MAX_TOASTS);
+    const next = withinCap([toast, ...toasts.value]);
+    for (const gone of toasts.value) if (!next.includes(gone)) clearTimer(gone.id);
+    toasts.value = next;
+    if (!next.includes(toast)) return toast.id;
   }
   armTimer(toast);
   settlePause();
   return toast.id;
+}
+
+/**
+ * The stack cut to MAX_TOASTS, newest first: the oldest toast that is not an error goes first (the
+ * new one too, if every other is an error), so an error stays until it is closed or fixed (V3.2 T50
+ * Q8; MF-70, V3.4 T57). When all are errors, the oldest goes.
+ */
+function withinCap(stack: Toast[]): Toast[] {
+  const next = [...stack];
+  while (next.length > MAX_TOASTS) {
+    let at = next.length - 1;
+    while (at >= 0 && next[at].kind === "error") at--;
+    next.splice(at >= 0 ? at : next.length - 1, 1);
+  }
+  return next;
 }
 
 function dismiss(id: string) {

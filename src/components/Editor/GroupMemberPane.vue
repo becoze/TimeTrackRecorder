@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
-import DialogShell from "../ui/DialogShell.vue";
+import DeleteButton from "../ui/DeleteButton.vue";
 import TagPicker from "../ui/TagPicker.vue";
 import Icon from "../ui/Icon.vue";
 import AoNoteEditor from "./AoNoteEditor.vue";
@@ -8,6 +8,7 @@ import { useCategories } from "../../composables/useCategories";
 import { COLOUR_CYCLE } from "../../lib/timeline/colourCycle";
 import { formatRelStamp } from "../../lib/timeline/relAxis";
 import { useGroupMembers } from "../../composables/useGroupMembers";
+import { showDeleted } from "../../composables/deleteToast";
 import type { GroupTemplateMember } from "../../lib/models/types";
 
 const props = defineProps<{
@@ -33,7 +34,6 @@ const note = ref("");
 const colour = ref("");
 const categoryIds = ref<number[]>([]);
 const tagPicker = ref<InstanceType<typeof TagPicker> | null>(null);
-const confirmDelete = ref(false);
 let topicTimer: ReturnType<typeof setTimeout> | null = null;
 let noteTimer: ReturnType<typeof setTimeout> | null = null;
 let syncing = false;
@@ -59,7 +59,6 @@ function hydrate() {
   categoryIds.value = [...props.member.category_ids];
   tagPicker.value?.close();
   saveError.value = null;
-  confirmDelete.value = false;
   syncing = false;
 }
 
@@ -181,15 +180,17 @@ onUnmounted(() => {
   window.removeEventListener("keydown", onKeydown);
 });
 
+/** The trash's tick (T57): the member goes, a toast says so, the pane closes. */
 async function confirmDeleteAction() {
-  confirmDelete.value = false;
   const id = props.member.id;
+  const name = props.member.topic;
   try {
     await removeMember(id);
   } catch (e) {
     showSaveError(e, "Member delete failed");
     return;
   }
+  showDeleted(`Member “${name}”`);
   emit("deleted", id);
 }
 </script>
@@ -288,22 +289,10 @@ async function confirmDeleteAction() {
       </button>
 
       <div class="danger-zone">
-        <button type="button" class="btn-secondary" @click="confirmDelete = true">
-          Delete member
-        </button>
+        <DeleteButton label="Delete member" @confirm="confirmDeleteAction" />
       </div>
     </div>
 
-    <DialogShell v-if="confirmDelete" title="Delete this member?" @cancel="confirmDelete = false">
-      <template #actions>
-        <button type="button" class="btn-secondary" @click="confirmDelete = false">
-          Cancel
-        </button>
-        <button type="button" class="btn-danger" @click="confirmDeleteAction">
-          Delete
-        </button>
-      </template>
-    </DialogShell>
   </aside>
 </template>
 

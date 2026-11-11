@@ -12,7 +12,6 @@ import { useRouter } from "vue-router";
 import CategoryBranch from "../../components/Library/CategoryBranch.vue";
 import CategoryPanel from "../../components/Library/CategoryPanel.vue";
 import CategoryTag from "../../components/Library/CategoryTag.vue";
-import DialogShell from "../../components/ui/DialogShell.vue";
 import EmptyState from "../../components/ui/EmptyState.vue";
 import Icon from "../../components/ui/Icon.vue";
 import { useCategories } from "../../composables/useCategories";
@@ -27,8 +26,10 @@ import {
   slotEq,
   type DropSlot,
 } from "../../lib/categories/drag";
-import { buildCategoryTree } from "../../lib/categories/nest";
+import { buildCategoryTree, descendantIds } from "../../lib/categories/nest";
 import { tagUsage } from "../../lib/categories/usage";
+import { tagDeletedText, tagDeleteReach } from "../../lib/categories/deleteReach";
+import { showDeleted } from "../../composables/deleteToast";
 import { lineAtOrBefore } from "../../lib/layout/grid";
 import type { RowBand } from "../../lib/layout/listOrder";
 import {
@@ -70,7 +71,6 @@ const skipAsk = ref(false);
 const askSkip = ref(false);
 const jumpAsk = ref<{ id: number; x: number; y: number } | null>(null);
 const jumpAskEl = ref<HTMLElement | null>(null);
-const pendingDelete = ref<number | null>(null);
 const colourPickFor = ref<number | null>(null);
 const connector = ref<{
   d: string;
@@ -480,12 +480,20 @@ watch(openCat, async () => {
   syncChrome();
 });
 
-function confirmDelete() {
-  const id = pendingDelete.value;
-  pendingDelete.value = null;
-  if (id == null) return;
+/** What deleting the open tag reaches past itself (T57 Q4): nested tags, activities that lose it. */
+const openDeleteReach = computed(() => {
+  const cat = openCat.value;
+  if (!cat) return null;
+  return tagDeleteReach(descendantIds(categories.value, cat.id).length, usage.value.family[cat.id] ?? 0);
+});
+
+/** The tick on the panel's trash (T57): the panel closes, the tag and its nested tags go, a toast says so. */
+async function deleteTag(id: number) {
+  const cat = categories.value.find((c) => c.id === id);
+  const nested = descendantIds(categories.value, id).length;
   if (openId.value === id) openId.value = null;
-  void remove(id);
+  await remove(id);
+  showDeleted(tagDeletedText(cat?.name ?? "", nested));
 }
 </script>
 
@@ -579,7 +587,8 @@ function confirmDelete() {
             @filter-apply="applyFilter"
             @update-filter="(id, f) => (filters[id] = f)"
             @usage-row="onUsageRow"
-            @ask-delete="pendingDelete = $event"
+            :delete-reach="openDeleteReach"
+            @delete="deleteTag"
             @toggle-colour-pick="
               colourPickFor = colourPickFor === $event ? null : $event
             "
@@ -624,17 +633,6 @@ function confirmDelete() {
       </div>
     </Teleport>
 
-    <DialogShell v-if="pendingDelete != null" title="Delete this tag?" @cancel="pendingDelete = null">
-      <p>Deletes descendants. Those activities lose this tag.</p>
-      <template #actions>
-        <button type="button" class="btn" @click="pendingDelete = null">
-          Cancel
-        </button>
-        <button type="button" class="btn danger" @click="confirmDelete">
-          Delete
-        </button>
-      </template>
-    </DialogShell>
   </section>
 </template>
 

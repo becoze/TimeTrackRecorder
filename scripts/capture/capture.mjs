@@ -681,19 +681,38 @@ async function sharedUiScenes(page, manifest, dir) {
  * each dialog closes with Cancel, and the jump prompt is left unanswered.
  */
 async function surfaceScenes(page, manifest, dir) {
-  const cancelDialog = () => page.locator("[role='dialog'] button", { hasText: "Cancel" }).click();
-  await scene(page, dir, "library-delete-confirm", async () => {
-    await openTagPanel(page, "Health");
-    await page.locator(".panel-layer [aria-label='Delete tag']").click();
-    await page.locator("[role='dialog']").waitFor();
-    return cancelDialog;
+  // The delete button (V3.4 T57): each opened with its trash; Esc folds it back, so nothing goes.
+  const openDelete = async (where) => {
+    await page.locator(`${where} .del__trash`).click();
+    await page.locator(`${where} .del--open`).waitFor();
+    return () => page.keyboard.press("Escape");
+  };
+  // Work reaches past itself (Dev › Rust, tagged activities): the bubble with counts, opening left.
+  await scene(page, dir, "library-tag-delete", async () => {
+    await openTagPanel(page, "Work");
+    return openDelete(".panel-layer");
   });
-  await scene(page, dir, "editor-delete-confirm", async () => {
+  await scene(page, dir, "library-template-delete", async () => {
+    await openTemplate(page, "Walk");
+    return openDelete(".panel-layer");
+  });
+  // Opens left over the name; Draw / Precision stay uncovered.
+  await scene(page, dir, "sandbox-group-delete", async () => {
+    await page.goto(`${DEV_URL}/library/groups/${manifest.groupId}`);
+    await settle(page);
+    return openDelete(".sandbox-head");
+  });
+  // The editor's danger zone: opens right, the bubble above with its warning.
+  await scene(page, dir, "editor-delete-open", async () => {
     await openHomeAt(page, manifest.editorActivityId, manifest.date);
     await page.locator(".activity-row", { hasText: "Deep work" }).click();
-    await page.locator("button", { hasText: "Delete activity" }).click();
-    await page.locator("[role='dialog']").waitFor();
-    return cancelDialog;
+    return openDelete(".danger-zone");
+  });
+  // A plan member: the bubble's two choices, no tick.
+  await scene(page, dir, "editor-delete-plan", async () => {
+    await openHomeAt(page, manifest.editorActivityId, manifest.date);
+    await page.locator(".activity-row", { hasText: "Stretch" }).click();
+    return openDelete(".danger-zone");
   });
   // The editor's time picker (V3.4 T52): Start time in Type (a click on its digits) and in Scroll
   // (its pen). Esc cancels, so nothing is saved.
@@ -796,9 +815,11 @@ async function squircleScenes(page, manifest, dir) {
     await openTagPanel(page, "Health");
     return squircle();
   });
+  // A dialog in squircle corners: "Ungroup this plan?" (the tag's delete dialog went in V3.4 T57).
   await scene(page, dir, "squircle-dialog", async () => {
-    await openTagPanel(page, "Health");
-    await page.locator(".panel-layer [aria-label='Delete tag']").click();
+    await openHomeAt(page, manifest.editorActivityId, manifest.date);
+    await page.locator(".activity-row", { hasText: "Stretch" }).click();
+    await page.locator("button", { hasText: "Ungroup" }).click();
     await page.locator("[role='dialog']").waitFor();
     const reset = await squircle();
     return async () => {

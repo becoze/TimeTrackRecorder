@@ -3,6 +3,7 @@ import UsageFilterPanel from "../filter/UsageFilterPanel.vue";
 import { vGridAnchor, vGridBlock } from "../../composables/gridPlacement";
 import Chevron from "../ui/Chevron.vue";
 import Icon from "../ui/Icon.vue";
+import DeleteButton from "../ui/DeleteButton.vue";
 import AoMark from "../ui/AoMark.vue";
 import { COLOUR_CYCLE } from "../../lib/timeline/colourCycle";
 import { aoKind } from "../../lib/timeline/aoInterval";
@@ -24,6 +25,8 @@ const props = defineProps<{
     time: string;
     date: string;
   };
+  /** What deleting it reaches past itself, for the delete bubble; null: no bubble (T57 Q4). */
+  deleteReach: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -35,7 +38,7 @@ const emit = defineEmits<{
   filterApply: [id: number];
   updateFilter: [id: number, f: UsageFilterState];
   usageRow: [id: number, e: MouseEvent];
-  askDelete: [id: number];
+  delete: [id: number];
   toggleColourPick: [id: number];
 }>();
 
@@ -59,14 +62,11 @@ function filterApplied(): boolean {
       >
         <Icon name="close" />
       </button>
-      <button
-        type="button"
-        class="icon-btn trash"
-        aria-label="Delete tag"
-        @click="emit('askDelete', id())"
-      >
-        <Icon name="trash" />
-      </button>
+      <DeleteButton label="Delete tag" within=".panel" @confirm="emit('delete', id())">
+        <template v-if="deleteReach" #bubble>
+          <p class="reach">{{ deleteReach }}</p>
+        </template>
+      </DeleteButton>
     </div>
     <div class="field-row" data-name-row>
       <label class="inline name">
@@ -155,6 +155,10 @@ function filterApplied(): boolean {
 <style scoped src="../../styles/shared/panel.css"></style>
 
 <style scoped>
+/* The delete bubble's warning (T57 Q4). */
+.reach {
+  margin: 0;
+}
 .used-row {
   position: relative;
   display: flex;

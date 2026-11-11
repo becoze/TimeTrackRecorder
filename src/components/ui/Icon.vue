@@ -3,6 +3,7 @@
 // from screen readers: an icon-only button names itself with `aria-label` and `title` (CHK-1).
 // `morph` (V3.4 T52): a change of `name` between two glyphs with the same path commands blends the
 // shape (CSS `d`) over `--icon-morph-ms` / `--icon-morph-ease`, set by the parent; unset, it swaps.
+// A glyph with parts (the trash, V3.4 T57) draws one path per part, the same shape.
 import { computed } from "vue";
 import { ICONS, type IconName } from "./iconSet";
 
@@ -14,7 +15,18 @@ const morphStyle = computed(() => (props.morph ? { d: `path("${glyph.value.d}")`
 
 <template>
   <svg class="icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+    <template v-if="glyph.parts && !morph">
+      <path
+        v-for="part in glyph.parts"
+        :key="part.name"
+        :class="`icon__part icon__part--${part.name}`"
+        :d="part.d"
+        :fill-rule="part.rule ?? 'nonzero'"
+        fill="currentColor"
+      />
+    </template>
     <path
+      v-else
       :d="glyph.d"
       :fill-rule="glyph.rule ?? 'nonzero'"
       fill="currentColor"

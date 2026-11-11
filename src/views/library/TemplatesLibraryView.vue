@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import LibraryRow from "../../components/Library/LibraryRow.vue";
 import TemplatePanel from "../../components/Library/TemplatePanel.vue";
-import DialogShell from "../../components/ui/DialogShell.vue";
+import { showDeleted } from "../../composables/deleteToast";
 import EmptyState from "../../components/ui/EmptyState.vue";
 import Icon from "../../components/ui/Icon.vue";
 import { useCategories } from "../../composables/useCategories";
@@ -21,7 +21,6 @@ const cardBodyRef = ref<HTMLElement | null>(null);
 const listScrollRef = ref<HTMLElement | null>(null);
 const panelDockRef = ref<HTMLElement | null>(null);
 const openId = ref<number | null>(null);
-const pendingDelete = ref<number | null>(null);
 const colourPickOpen = ref(false);
 const panelTop = ref(2);
 let noteTimer: ReturnType<typeof setTimeout> | null = null;
@@ -129,11 +128,6 @@ function closePanel() {
   if (tpl) togglePanel(tpl);
 }
 
-function askDelete() {
-  const id = openId.value;
-  if (id != null) pendingDelete.value = id;
-}
-
 function onTopicUpdate(topic: string) {
   const id = openId.value;
   if (id != null) void update(id, { topic });
@@ -155,12 +149,13 @@ async function addTemplate() {
   await create();
 }
 
-function confirmDelete() {
-  const id = pendingDelete.value;
-  pendingDelete.value = null;
-  if (id == null) return;
-  if (openId.value === id) openId.value = null;
-  void remove(id);
+/** The tick on the panel's trash (T57): the panel closes, the template goes, a toast says so. */
+async function deleteOpen() {
+  const tpl = openTpl.value;
+  if (!tpl) return;
+  openId.value = null;
+  await remove(tpl.id);
+  showDeleted(`Template “${tpl.topic}”`);
 }
 </script>
 
@@ -213,7 +208,7 @@ function confirmDelete() {
               :template="openTpl"
               :colour-pick-open="colourPickOpen"
               @close="closePanel"
-              @ask-delete="askDelete"
+              @delete="deleteOpen"
               @update-topic="onTopicUpdate"
               @update-colour="onColourUpdate"
               @update-category-ids="onCategoryIdsUpdate"
@@ -242,17 +237,6 @@ function confirmDelete() {
       </div>
     </Teleport>
 
-    <DialogShell v-if="pendingDelete != null" title="Delete this template?" @cancel="pendingDelete = null">
-      <p>Removes it from the Library and Apply list. Timeline AOs stay.</p>
-      <template #actions>
-        <button type="button" class="btn" @click="pendingDelete = null">
-          Cancel
-        </button>
-        <button type="button" class="btn danger" @click="confirmDelete">
-          Delete
-        </button>
-      </template>
-    </DialogShell>
   </section>
 </template>
 

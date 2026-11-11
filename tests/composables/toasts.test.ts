@@ -5,6 +5,7 @@ import { effectScope } from "vue";
 import { freshDb } from "../support/db";
 import { getDb } from "../../src/lib/db/client";
 import { MAX_TOASTS, useToasts } from "../../src/composables/useToasts";
+import { DELETE_TOAST, showDeleted } from "../../src/composables/deleteToast";
 import { HOME_LOAD_TOAST, homeLoadDescription, useHomeLoadToast } from "../../src/composables/useHomeLoadToast";
 import { exportToast, importToast, transferFailedToast, TRANSFER_TOAST } from "../../src/composables/transferToasts";
 import { useActivities } from "../../src/composables/useActivities";
@@ -60,6 +61,31 @@ describe("the toast store", () => {
   test(`at most ${MAX_TOASTS}: a further one pushes the oldest out`, () => {
     for (const id of ["1", "2", "3", "4"]) store.show({ id, kind: "error", title: id });
     expect(ids()).toEqual(["4", "3", "2"]);
+  });
+
+  test("a full stack pushes out its oldest non-error first, so an error stays (MF-70)", () => {
+    store.show({ id: "err", kind: "error", title: "Err" });
+    store.show({ id: "a", kind: "success", title: "A" });
+    store.show({ id: "b", kind: "info", title: "B" });
+    store.show({ id: "c", kind: "success", title: "C" });
+    expect(ids()).toEqual(["c", "b", "err"]);
+  });
+
+  test("with every other toast an error, a new success is the one left out", () => {
+    for (const id of ["e1", "e2", "e3"]) store.show({ id, kind: "error", title: id });
+    store.show({ id: "s", kind: "success", title: "S" });
+    expect(ids()).toEqual(["e3", "e2", "e1"]);
+    vi.advanceTimersByTime(60_000);
+    expect(ids()).toEqual(["e3", "e2", "e1"]);
+  });
+
+  test("a delete's toast: success, one id, a second delete replaces the first (T57 Q11)", () => {
+    showDeleted("Template “Walk”");
+    showDeleted("Tag “Work” and 2 nested tags");
+    expect(ids()).toEqual([DELETE_TOAST]);
+    expect(store.toasts.value[0]).toMatchObject({ kind: "success", title: "Deleted", description: "Tag “Work” and 2 nested tags" });
+    vi.advanceTimersByTime(5000);
+    expect(ids()).toEqual([]);
   });
 
   test("info and success close after 5s; an error stays", () => {

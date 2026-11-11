@@ -2,6 +2,7 @@
 import { onMounted, onUnmounted, ref, watch } from "vue";
 import AoNoteEditor from "../Editor/AoNoteEditor.vue";
 import Icon from "../ui/Icon.vue";
+import DeleteButton from "../ui/DeleteButton.vue";
 import { vGridAnchor, vGridBlock } from "../../composables/gridPlacement";
 import TagPicker from "../ui/TagPicker.vue";
 import { COLOUR_CYCLE } from "../../lib/timeline/colourCycle";
@@ -14,7 +15,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: [];
-  askDelete: [];
+  delete: [];
   updateTopic: [topic: string];
   updateColour: [hex: string];
   updateCategoryIds: [ids: number[]];
@@ -53,14 +54,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
       >
         <Icon name="close" />
       </button>
-      <button
-        type="button"
-        class="icon-btn trash"
-        aria-label="Delete template"
-        @click="emit('askDelete')"
-      >
-        <Icon name="trash" />
-      </button>
+      <DeleteButton label="Delete template" within=".panel" @confirm="emit('delete')" />
     </div>
     <div class="field-row" data-name-row>
       <label class="inline name">

@@ -21,6 +21,7 @@ import AoNoteEditor from "./AoNoteEditor.vue";
 import TagPicker from "../ui/TagPicker.vue";
 import Icon from "../ui/Icon.vue";
 import DialogShell from "../ui/DialogShell.vue";
+import DeleteButton from "../ui/DeleteButton.vue";
 import DatePicker from "../ui/DatePicker.vue";
 import TimePicker from "../ui/TimePicker.vue";
 import ListPicker, { type ListOption } from "../ui/ListPicker.vue";
@@ -29,6 +30,7 @@ import { useTemplates } from "../../composables/useTemplates";
 import { usePlans } from "../../composables/usePlans";
 import { vGridBlock } from "../../composables/gridPlacement";
 import { blankPatch, newColour, templatePatch } from "../../lib/timeline/templateApply";
+import { showDeleted } from "../../composables/deleteToast";
 
 const {
   activities,
@@ -57,7 +59,7 @@ const endTime = ref("00:00");
 const colour = ref<string | null>(null);
 const categoryIds = ref<number[]>([]);
 const tagPicker = ref<InstanceType<typeof TagPicker> | null>(null);
-const confirmDelete = ref(false);
+const deleteBtn = ref<InstanceType<typeof DeleteButton> | null>(null);
 const confirmUngroup = ref(false);
 const {
   planOf,
@@ -171,7 +173,6 @@ watch(
   (id) => {
     if (id == null) return;
     clearTimers();
-    confirmDelete.value = false;
     confirmUngroup.value = false;
     void hydrateFromSelected();
   },
@@ -498,7 +499,6 @@ function confirmSwapAction() {
 
 async function onClose() {
   clearTimers();
-  confirmDelete.value = false;
   confirmSwap.value = false;
   pendingSwap.value = null;
   const ao = selected.value;
@@ -519,27 +519,32 @@ function onShowOnTimeline() {
   animateJumpToDate(date, minutes);
 }
 
+/** The trash opens its cross and tick (the Delete key too, T57 Q10). */
 function openDeleteConfirm() {
-  confirmDelete.value = true;
-}
-
-function cancelDelete() {
-  confirmDelete.value = false;
+  deleteBtn.value?.open();
 }
 
 async function confirmDeleteAction(mode: "one" | "all" | "plain" = "plain") {
   const ao = selected.value;
   if (!ao) return;
+  const p = plan.value;
+  const count = planMembers.value.length;
   clearTimers();
-  confirmDelete.value = false;
   try {
     // All three end the same way: rows leave the store, the selection clears.
-    if (plan.value && mode === "all") await deleteAll(plan.value.id);
-    else if (plan.value) await deleteOne(ao.id);
+    if (p && mode === "all") await deleteAll(p.id);
+    else if (p) await deleteOne(ao.id);
     else await remove(ao.id);
   } catch (e) {
     showSaveError(e, "Delete failed");
+    return;
   }
+  showDeleted(p && mode === "all" ? `Plan “${p.name}” · ${count} activities` : `Activity “${ao.topic}”`);
+}
+
+/** The tick, or a plan member's bubble choice (T57 Q3). */
+function onDeleteConfirm(choice?: string) {
+  void confirmDeleteAction(choice === "all" || choice === "one" ? choice : "plain");
 }
 
 /** Esc closes the innermost thing first: tag pop, then the editor (a confirm's Esc is DialogShell's). */
@@ -814,13 +819,27 @@ onUnmounted(() => {
       <p class="hint">Changes save automatically. Esc closes. Delete removes.</p>
 
       <div class="danger-zone">
-        <button
-          type="button"
-          class="btn-secondary"
-          @click="openDeleteConfirm"
+        <DeleteButton
+          ref="deleteBtn"
+          label="Delete activity"
+          :tick="plan == null"
+          bubble-side="above"
+          @confirm="onDeleteConfirm"
         >
-          Delete activity
-        </button>
+          <template #bubble="{ confirm }">
+            <template v-if="plan">
+              <p class="bubble-title">This activity is in a plan</p>
+              <div class="bubble-actions">
+                <button type="button" class="btn-secondary" @click="confirm('one')">Only this one</button>
+                <button type="button" class="btn-danger" @click="confirm('all')">Whole plan</button>
+              </div>
+            </template>
+            <template v-else>
+              <p class="bubble-title">Delete this activity?</p>
+              <p class="bubble-warn">Can't be undone</p>
+            </template>
+          </template>
+        </DeleteButton>
       </div>
     </div>
 
@@ -834,46 +853,6 @@ onUnmounted(() => {
         </button>
         <button type="button" class="btn-primary" @click="confirmSwapAction">
           OK — swap
-        </button>
-      </template>
-    </DialogShell>
-
-    <DialogShell
-      v-if="confirmDelete"
-      :title="plan ? 'This activity is in a plan' : 'Delete this activity?'"
-      @cancel="cancelDelete"
-    >
-      <p v-if="plan">
-        Ungroup and delete only this one, or delete the whole plan.
-      </p>
-      <p v-else>This removes it from the timeline. You can cancel if this was a mistake.</p>
-      <template #actions>
-        <button type="button" class="btn-secondary" @click="cancelDelete">
-          Cancel
-        </button>
-        <button
-          v-if="plan"
-          type="button"
-          class="btn-danger"
-          @click="confirmDeleteAction('one')"
-        >
-          Ungroup and delete this one
-        </button>
-        <button
-          v-if="plan"
-          type="button"
-          class="btn-danger"
-          @click="confirmDeleteAction('all')"
-        >
-          Delete the whole plan
-        </button>
-        <button
-          v-if="!plan"
-          type="button"
-          class="btn-danger"
-          @click="confirmDeleteAction('plain')"
-        >
-          Delete
         </button>
       </template>
     </DialogShell>
@@ -980,6 +959,20 @@ onUnmounted(() => {
   margin-bottom: var(--u-2);
 }
 
+/* The delete bubble (T57 Q3, Q9): the question, then a warning or a plan member's two choices. */
+.bubble-title {
+  margin: 0;
+  font-weight: 700;
+}
+.bubble-warn {
+  margin: 0;
+  color: var(--color-danger);
+}
+.bubble-actions {
+  display: flex;
+  gap: var(--u-1);
+  margin-top: var(--u-1);
+}
 .plan-name {
   margin: 0;
   font-size: var(--size-body);

@@ -6,8 +6,10 @@ import DayRail from "../components/Timeline/DayRail.vue";
 import CanvasRailRow from "../components/Timeline/CanvasRailRow.vue";
 import SegmentControl from "../components/ui/SegmentControl.vue";
 import Chevron from "../components/ui/Chevron.vue";
-import DialogShell from "../components/ui/DialogShell.vue";
-import Icon from "../components/ui/Icon.vue";
+import DeleteButton from "../components/ui/DeleteButton.vue";
+import { showDeleted } from "../composables/deleteToast";
+import { deleteMotionCssVars } from "../lib/motion/deleteMotion";
+import { prefersReducedMotion } from "../lib/timeline/spring";
 import SplitPane from "../components/ui/SplitPane.vue";
 import GroupMemberPane from "../components/Editor/GroupMemberPane.vue";
 import GroupSummary from "../components/Editor/GroupSummary.vue";
@@ -135,18 +137,29 @@ async function pruneIfEmpty(): Promise<boolean> {
   return true;
 }
 
-/** Delete lives on the group's page, not its Library row (V3.4 T55 Q2): confirmed, then back. */
-const confirmDelete = ref(false);
+/**
+ * While the trash's group is open, the name gives up the room it grows into, by a clip on the same
+ * motion (T57 Update Q16): the layout never changes.
+ */
+const nameYields = ref(false);
+const yieldMotion = ref<Record<string, string>>({});
 
+function onDeleteOpen(open: boolean) {
+  yieldMotion.value = deleteMotionCssVars(prefersReducedMotion());
+  nameYields.value = open;
+}
+
+/** Delete lives on the group's page, not its Library row (V3.4 T55 Q2): the trash's tick, then back (T57). */
 async function deleteGroup() {
-  confirmDelete.value = false;
   if (!group.value || pruned) return;
+  const name = nameDraft.value.trim() || group.value.name;
   if (nameTimer) {
     clearTimeout(nameTimer);
     nameTimer = null;
   }
   pruned = true;
   await removeGroup(group.value.id);
+  showDeleted(`Group “${name}”`);
   await router.push({ name: "library-groups" });
 }
 
@@ -295,20 +308,14 @@ onUnmounted(() => {
       <input
         v-model="nameDraft"
         class="name"
+        :class="{ 'name--yield': nameYields }"
+        :style="yieldMotion"
         type="text"
         aria-label="Group name"
         @input="onNameInput"
         @blur="flushName"
       />
-      <button
-        type="button"
-        class="icon-btn head-trash"
-        aria-label="Delete group"
-        title="Delete group"
-        @click="confirmDelete = true"
-      >
-        <Icon name="trash" />
-      </button>
+      <DeleteButton label="Delete group" align="end" @confirm="deleteGroup" @open="onDeleteOpen" />
       <SegmentControl
         :model-value="createMethod"
         :options="CREATE_METHOD_OPTIONS"
@@ -397,19 +404,11 @@ onUnmounted(() => {
         />
       </template>
     </SplitPane>
-    <DialogShell v-if="confirmDelete" title="Delete this group?" @cancel="confirmDelete = false">
-      <p>Removes it from the Library. Timeline AOs stay.</p>
-      <template #actions>
-        <button type="button" class="btn" @click="confirmDelete = false">Cancel</button>
-        <button type="button" class="btn danger" @click="deleteGroup">Delete</button>
-      </template>
-    </DialogShell>
   </section>
   <p v-else-if="loadError" class="err error-line">{{ loadError }}</p>
 </template>
 
 <style scoped src="../styles/shared/buttons.css"></style>
-<style scoped src="../styles/shared/icon-button.css"></style>
 <style scoped>
 .sandbox {
   display: flex;
@@ -432,11 +431,6 @@ onUnmounted(() => {
 .back {
   flex: 0 0 auto;
 }
-.head-trash {
-  flex: 0 0 auto;
-  width: var(--control-h);
-  height: var(--control-h);
-}
 .name {
   flex: 1 1 auto;
   min-width: 0;
@@ -449,6 +443,14 @@ onUnmounted(() => {
   padding: 0 var(--u-1);
   border-radius: var(--radius-control);
   corner-shape: var(--corner-shape);
+  clip-path: inset(0 0 0 0 round var(--radius-control));
+  transition: clip-path var(--del-out-ms, 0ms) var(--del-ease, linear);
+}
+/* The room the delete group grows into on the left (its cross and tick and their gap), so one
+   unit stays between the name and the group (T57 Update Q16). */
+.name--yield {
+  clip-path: inset(0 calc(var(--control-h) * 2 + var(--u-1)) 0 0 round var(--radius-control));
+  transition: clip-path var(--del-open-ms) var(--del-ease);
 }
 .segment {
   flex: 0 0 auto;

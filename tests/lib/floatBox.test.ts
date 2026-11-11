@@ -1,6 +1,6 @@
 // The open box's place (V3.4 T53 E1; moved from datePicker.test.ts for T56, unchanged).
 import { describe, expect, test } from "vitest";
-import { boxShift } from "../../src/lib/layout/floatBox";
+import { boxShift, bubbleAbove, groupStart, keepInside } from "../../src/lib/layout/floatBox";
 
 describe("where the open box goes", () => {
   const area = { top: 0, bottom: 800 };
@@ -15,5 +15,50 @@ describe("where the open box goes", () => {
 
   test("it never moves past the area's top", () => {
     expect(boxShift({ top: 20 }, { top: 0, bottom: 200 }, 288)).toBe(-20);
+  });
+});
+
+describe("which side a bubble goes (T57)", () => {
+  const area = { top: 0, bottom: 600 };
+
+  test("below when it fits", () => {
+    expect(bubbleAbove({ top: 100, bottom: 132 }, area, 80, 8)).toBe(false);
+  });
+
+  test("above when only that fits, as at an editor's foot", () => {
+    expect(bubbleAbove({ top: 540, bottom: 572 }, area, 80, 8)).toBe(true);
+  });
+
+  test("preferring above (an editor's foot): above when it fits, else below", () => {
+    expect(bubbleAbove({ top: 300, bottom: 332 }, area, 80, 8, "above")).toBe(true);
+    expect(bubbleAbove({ top: 40, bottom: 72 }, area, 80, 8, "above")).toBe(false);
+  });
+
+  test("neither fits: the side with more room", () => {
+    const small = { top: 0, bottom: 200 };
+    expect(bubbleAbove({ top: 120, bottom: 152 }, small, 160, 8)).toBe(true);
+    expect(bubbleAbove({ top: 20, bottom: 52 }, small, 160, 8)).toBe(false);
+  });
+});
+
+describe("a group around a button (T57 Update Q15)", () => {
+  test("centred on the button, or ending at its right edge", () => {
+    expect(groupStart(24, 80, "center")).toBe(-28);
+    expect(groupStart(24, 48, "center")).toBe(-12);
+    expect(groupStart(24, 80, "end")).toBe(-56);
+  });
+
+  test("pushed back inside its area, one unit from the edge", () => {
+    const panel = { left: 0, right: 400 };
+    // A trash 16px from the panel's right edge (left at 360): moved left to stay 8px inside.
+    expect(keepInside(-28, 80, 360, panel, 8)).toBe(-48);
+    // A trash 16px from the left edge: moved right.
+    expect(keepInside(-28, 80, 16, panel, 8)).toBe(-8);
+    // Room on both sides: untouched.
+    expect(keepInside(-28, 80, 200, panel, 8)).toBe(-28);
+  });
+
+  test("an area narrower than the span keeps its left edge", () => {
+    expect(keepInside(-28, 80, 20, { left: 0, right: 60 }, 8)).toBe(-12);
   });
 });
