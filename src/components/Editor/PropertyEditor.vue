@@ -23,6 +23,7 @@ import Icon from "../ui/Icon.vue";
 import DialogShell from "../ui/DialogShell.vue";
 import DatePicker from "../ui/DatePicker.vue";
 import TimePicker from "../ui/TimePicker.vue";
+import ListPicker, { type ListOption } from "../ui/ListPicker.vue";
 import { useCategories } from "../../composables/useCategories";
 import { useTemplates } from "../../composables/useTemplates";
 import { usePlans } from "../../composables/usePlans";
@@ -41,7 +42,6 @@ const {
 } = useActivities();
 const { load: loadCategories, flat: categoryFlat } = useCategories();
 const { load: loadTemplates, templates } = useTemplates();
-const templatePick = ref("");
 const { precisionBusy } = useCreateMethod();
 const { animateJumpToDate } = useTimelineViewport();
 
@@ -329,11 +329,13 @@ function onTagIds(next: number[]) {
   persistTagIds(next);
 }
 
-async function onTemplateApply() {
-  if (plan.value) return;
-  const uuid = templatePick.value;
-  templatePick.value = "";
-  if (!uuid || !selected.value) return;
+/** The template rows to pick from (T56): topic and colour. */
+const templateOptions = computed<ListOption[]>(() =>
+  templates.value.map((tpl) => ({ key: tpl.uuid, label: tpl.topic, swatch: tpl.colour })),
+);
+
+async function onTemplateApply(uuid: string) {
+  if (plan.value || !selected.value) return;
   const tpl = templates.value.find((t) => t.uuid === uuid);
   if (!tpl) return;
   const liveIds = new Set(categoryFlat.value.map((r) => r.category.id));
@@ -651,24 +653,16 @@ onUnmounted(() => {
         </ul>
       </section>
 
-      <label class="field">
+      <div class="field">
         <span class="label">Template</span>
-        <select
-          v-model="templatePick"
-          class="input"
+        <ListPicker
+          label="Template"
+          prompt="Apply a template"
+          :options="templateOptions"
           :disabled="templates.length === 0 || plan != null"
-          @change="onTemplateApply"
-        >
-          <option value="">None</option>
-          <option
-            v-for="tpl in templates"
-            :key="tpl.id"
-            :value="tpl.uuid"
-          >
-            {{ tpl.topic }}
-          </option>
-        </select>
-      </label>
+          @pick="onTemplateApply"
+        />
+      </div>
 
       <label class="field">
         <span class="label">Topic</span>

@@ -720,6 +720,18 @@ async function surfaceScenes(page, manifest, dir) {
     await page.locator(`${startTime} .tp__wheel`).first().waitFor();
     return () => page.keyboard.press("Escape");
   });
+  // The editor's list picker (V3.4 T56): Template opened from the keyboard, ↓ to the second row
+  // ("Walk"); Esc closes, so nothing is applied.
+  await scene(page, dir, "editor-template-open", async () => {
+    await openHomeAt(page, manifest.editorActivityId, manifest.date);
+    await page.locator(".activity-row", { hasText: "Deep work" }).click();
+    const field = page.locator("[role='combobox'][aria-label='Template']");
+    await field.focus();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await page.locator(".lp__row--active", { hasText: "Walk" }).waitFor();
+    return () => page.keyboard.press("Escape");
+  });
   await scene(page, dir, "library-colour-pack", async () => {
     await openTagPanel(page, "Health");
     await page.locator(".panel-layer .swatch-one").click();

@@ -10,8 +10,8 @@ import Icon from "./Icon.vue";
 import PickerFrame from "./PickerFrame.vue";
 import { clippingArea, usePickerShell } from "../../composables/usePickerShell";
 import { datePickerMotionCssVars } from "../../lib/motion/pickerMotion";
+import { boxShift } from "../../lib/layout/floatBox";
 import {
-  boxShift,
   closeDate,
   keyDate,
   monthGrid,

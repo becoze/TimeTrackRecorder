@@ -89,15 +89,6 @@ export function openDate(value: string | null, today: string, field: DateField =
   return { ...restDate(value, today), mode: "open", field };
 }
 
-/**
- * Where the open box goes (E1, Q18): it keeps the field's width and grows `height` down from it,
- * moving up by the returned px only as far as it must to stay inside `area` (its scrolling pane).
- */
-export function boxShift(field: { top: number }, area: { top: number; bottom: number }, height: number): number {
-  const under = area.bottom - (field.top + height);
-  return under < 0 ? Math.max(under, area.top - field.top) : 0;
-}
-
 /** Confirm or cancel, back to Rest; `emit` only for a confirm that changed the value (Q4a). */
 export function closeDate(
   state: DateState,

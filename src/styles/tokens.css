@@ -50,6 +50,7 @@
   --gap: var(--u-1);
   --pad: var(--u-2); /* block padding */
   --control-h: var(--u-3); /* buttons, fields, chips, segments, list rows */
+  --scrollbar-w: 4px; /* a thin scrollbar inside a floating list (list pop-ups, the list picker) */
   /* A fluid block's width: the widest 16n − 8 that fits (T25 Q5b); the % resolves where it is used. */
   --grid-fit: calc(round(down, 100% + var(--gap), var(--grid)) - var(--gap));
 

@@ -3,7 +3,6 @@
 import { describe, expect, test } from "vitest";
 import {
   addMonths,
-  boxShift,
   closeDate,
   daysIn,
   keyDate,
@@ -80,22 +79,6 @@ describe("open and close", () => {
     const s = openDate("2026-03-14", TODAY);
     expect(moveDraft(s, "2026-04-02")).toMatchObject({ draft: "2026-04-02", view: "2026-04-01" });
     expect(pageView(s, -1)).toMatchObject({ draft: "2026-03-14", view: "2026-02-01" });
-  });
-});
-
-describe("where the open box goes", () => {
-  const area = { top: 0, bottom: 800 };
-
-  test("with room it grows down from the field", () => {
-    expect(boxShift({ top: 100 }, area, 288)).toBe(0);
-  });
-
-  test("near the bottom it moves up, just enough", () => {
-    expect(boxShift({ top: 600 }, area, 288)).toBe(-88);
-  });
-
-  test("it never moves past the area's top", () => {
-    expect(boxShift({ top: 20 }, { top: 0, bottom: 200 }, 288)).toBe(-20);
   });
 });
 
