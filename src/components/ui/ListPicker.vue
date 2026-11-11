@@ -6,6 +6,7 @@
 // combobox (Q7). Rules: lib/input/listPicker.ts; the shell: composables/usePickerShell.ts.
 import { computed, nextTick, onBeforeUnmount, ref, useId } from "vue";
 import Icon from "./Icon.vue";
+import type { IconName } from "./iconSet";
 import PickerFrame from "./PickerFrame.vue";
 import { clippingArea, usePickerShell } from "../../composables/usePickerShell";
 import { boxShift } from "../../lib/layout/floatBox";
@@ -26,6 +27,12 @@ export interface ListOption {
   label: string;
   /** A colour shown as a dot before the label. */
   swatch?: string;
+  /** A glyph in place of the swatch, for a row that is not one of the items (Blank, T56 Q14). */
+  icon?: IconName;
+  /** Grey text at the right. */
+  hint?: string;
+  /** A 1px Line rule under the row, parting it from the rows below. */
+  rule?: boolean;
 }
 
 /** Progress settles within a thousandth (the shell's springs). */
@@ -219,15 +226,17 @@ onBeforeUnmount(() => shell.stop());
           :id="optionId(i)"
           :key="option.key"
           class="row lp__row"
-          :class="{ 'lp__row--active': i === active }"
+          :class="{ 'lp__row--active': i === active, 'lp__row--rule': option.rule }"
           role="option"
           :aria-selected="i === active"
           :title="option.label"
           @pointermove="onHover(i)"
           @click="apply(i)"
         >
-          <span v-if="option.swatch" class="swatch" :style="{ background: option.swatch }" />
+          <span v-if="option.icon" class="lp__mark" aria-hidden="true"><Icon :name="option.icon" /></span>
+          <span v-else-if="option.swatch" class="swatch" :style="{ background: option.swatch }" />
           <span class="topic">{{ option.label }}</span>
+          <span v-if="option.hint" class="lp__hint">{{ option.hint }}</span>
         </li>
       </ul>
     </template>
@@ -295,6 +304,7 @@ onBeforeUnmount(() => shell.stop());
   border-radius: 999px;
 }
 .lp__row {
+  position: relative;
   height: var(--u-4);
   align-items: center;
   padding: 0 var(--u-1);
@@ -305,6 +315,29 @@ onBeforeUnmount(() => shell.stop());
 .lp__row--active,
 .lp__row--active:hover {
   background: var(--color-bg);
+}
+/* A row that is not an item (Blank, Q14): a glyph where the swatch goes, a Grey hint at the right,
+   and an open 1px Line rule along its foot, inside its 32px so the rows stay on the grid. */
+.lp__mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--u-2);
+  height: var(--u-2);
+}
+.lp__hint {
+  flex: none;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+.lp__row--rule::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--color-border);
 }
 </style>
 

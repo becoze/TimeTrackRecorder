@@ -5,15 +5,15 @@
       "uncovered": 669
     },
     "statements": {
-      "pct": 85.26,
+      "pct": 85.28,
       "uncovered": 860
     },
     "branches": {
-      "pct": 78.76,
+      "pct": 78.8,
       "uncovered": 620
     },
     "functions": {
-      "pct": 88.64,
+      "pct": 88.66,
       "uncovered": 150
     }
   },

@@ -28,8 +28,10 @@ import { useCategories } from "../../composables/useCategories";
 import { useTemplates } from "../../composables/useTemplates";
 import { usePlans } from "../../composables/usePlans";
 import { vGridBlock } from "../../composables/gridPlacement";
+import { blankPatch, newColour, templatePatch } from "../../lib/timeline/templateApply";
 
 const {
+  activities,
   selected,
   dismiss,
   update,
@@ -329,29 +331,32 @@ function onTagIds(next: number[]) {
   persistTagIds(next);
 }
 
-/** The template rows to pick from (T56): topic and colour. */
-const templateOptions = computed<ListOption[]>(() =>
-  templates.value.map((tpl) => ({ key: tpl.uuid, label: tpl.topic, swatch: tpl.colour })),
-);
+/** Blank's key in the Template field; a template's key is its uuid, so the two never meet. */
+const BLANK_KEY = "blank";
 
-async function onTemplateApply(uuid: string) {
-  if (plan.value || !selected.value) return;
+/** The Template field's rows (T56): Blank first, marked as a reset, then each template and its colour. */
+const templateOptions = computed<ListOption[]>(() => [
+  { key: BLANK_KEY, label: "Blank", icon: "reset", hint: "new activity", rule: true },
+  ...templates.value.map((tpl) => ({ key: tpl.uuid, label: tpl.topic, swatch: tpl.colour })),
+]);
+
+function pickedTemplate(uuid: string) {
   const tpl = templates.value.find((t) => t.uuid === uuid);
-  if (!tpl) return;
-  const liveIds = new Set(categoryFlat.value.map((r) => r.category.id));
-  const nextIds = tpl.category_ids.filter((id) => liveIds.has(id));
+  if (!tpl) return null;
+  return templatePatch(tpl, new Set(categoryFlat.value.map((r) => r.category.id)));
+}
+
+/** Blank or a template sets topic, colour and tags; the note always stays (T56 Update). */
+async function onTemplateApply(key: string) {
+  if (plan.value || !selected.value) return;
+  const patch = key === BLANK_KEY ? blankPatch(newColour(activities.value)) : pickedTemplate(key);
+  if (!patch) return;
   syncing = true;
-  topic.value = tpl.topic;
-  colour.value = tpl.colour;
-  categoryIds.value = nextIds;
-  note.value = tpl.note ?? "";
+  topic.value = patch.topic;
+  colour.value = patch.colour;
+  categoryIds.value = patch.category_ids;
   syncing = false;
-  await persist({
-    topic: tpl.topic,
-    colour: tpl.colour,
-    category_ids: nextIds,
-    note: tpl.note,
-  });
+  await persist(patch);
 }
 
 function normalizeTime(raw: string): string | null {
@@ -659,7 +664,7 @@ onUnmounted(() => {
           label="Template"
           prompt="Apply a template"
           :options="templateOptions"
-          :disabled="templates.length === 0 || plan != null"
+          :disabled="plan != null"
           @pick="onTemplateApply"
         />
       </div>
