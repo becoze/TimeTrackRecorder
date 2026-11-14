@@ -2,7 +2,11 @@
 // The field pickers' frame (V3.4 T53 Q12; TimePicker, DatePicker): the named group, the box that
 // grows open and the field row with its backdrop. Each picker fills the row (default slot) and
 // what the box grows into (`below`); its geometry comes in as --box-top, --box-height and --row-top
-// on the root.
+// on the root. A look may change the row's height (--picker-row, default 32px), the rest fill
+// (--picker-fill, default Base) and let the open box outgrow the field (--box-width with
+// --box-right: auto) or reach past its left edge (--box-left); V3.4 T59 S1.1. A look sized by its rest content (a station's date text, a
+// chip's prompt) puts a copy of it in the `sizer` slot: hidden, in the flow, it gives the frame its
+// width, since everything else floats in the box.
 import { ref } from "vue";
 
 defineProps<{
@@ -25,6 +29,7 @@ defineExpose({ root });
     role="group"
     :aria-label="label"
   >
+    <span v-if="$slots.sizer" class="picker__sizer" aria-hidden="true"><slot name="sizer" /></span>
     <div class="picker__box">
       <div class="picker__row">
         <span class="picker__backdrop" aria-hidden="true" />
@@ -38,14 +43,15 @@ defineExpose({ root });
 <style scoped>
 .picker {
   position: relative;
-  height: var(--u-4);
+  height: var(--picker-row, var(--u-4));
   font-size: var(--size-body);
   color: var(--color-text);
 }
 .picker__box {
   position: absolute;
-  left: 0;
-  right: 0;
+  left: var(--box-left, 0);
+  right: var(--box-right, 0);
+  width: var(--box-width, auto);
   top: var(--box-top);
   height: var(--box-height);
   overflow: hidden;
@@ -55,6 +61,13 @@ defineExpose({ root });
   background: color-mix(in srgb, var(--color-surface) calc(var(--grow) * 100%), transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-border) calc(var(--grow) * 100%), transparent);
 }
+.picker__sizer {
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  white-space: nowrap;
+}
 .picker--raised .picker__box {
   z-index: 12;
 }
@@ -63,7 +76,7 @@ defineExpose({ root });
   left: 0;
   right: 0;
   top: var(--row-top, 0);
-  height: var(--u-4);
+  height: var(--picker-row, var(--u-4));
   padding-left: var(--row-pad, 0);
   display: flex;
   align-items: center;
@@ -72,7 +85,7 @@ defineExpose({ root });
 .picker__backdrop {
   position: absolute;
   inset: 0;
-  background: var(--color-bg);
+  background: var(--picker-fill, var(--color-bg));
   border-radius: var(--radius-control);
   corner-shape: var(--corner-shape);
   opacity: calc((1 - var(--split)) * (1 - var(--grow)));

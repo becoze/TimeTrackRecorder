@@ -31,3 +31,17 @@ export function nextColour(previous: string | null | undefined): string {
   if (idx === -1) return COLOUR_CYCLE[0];
   return COLOUR_CYCLE[(idx + 1) % COLOUR_CYCLE.length];
 }
+
+/** Each swatch's name, in the cycle's order (colour.md); the property editor's band shows it (V3.4 T59). */
+const COLOUR_NAMES = [
+  "Blue-grey", "Periwinkle", "Light blue", "Orange", "Purple-magenta", "Pink", "Yellow", "Light green",
+  "Coral-orange", "Lavender", "Cyan-blue", "Mint green", "Violet", "Royal blue", "Bright magenta",
+  "Soft red", "Grey", "Taupe", "Turquoise", "Dark grey",
+] as const;
+
+/** A swatch's name, or null for a colour outside the cycle (or none). */
+export function colourName(hex: string | null): string | null {
+  if (!hex) return null;
+  const i = COLOUR_CYCLE.findIndex((c) => c.toLowerCase() === hex.toLowerCase());
+  return i < 0 ? null : COLOUR_NAMES[i];
+}

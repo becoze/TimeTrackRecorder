@@ -30,8 +30,10 @@ const props = withDefaults(
     tick?: boolean;
     /** The bubble's side when it fits; else the other (Q6: above at an editor's foot). */
     bubbleSide?: "below" | "above";
+    /** `on-colour`: the trash on an activity's colour (the property editor's band, T59 Q8). */
+    look?: "plain" | "on-colour";
   }>(),
-  { align: "center", within: undefined, tick: true, bubbleSide: "below" },
+  { align: "center", within: undefined, tick: true, bubbleSide: "below", look: "plain" },
 );
 
 const emit = defineEmits<{
@@ -39,7 +41,8 @@ const emit = defineEmits<{
   confirm: [choice?: string];
   cancel: [];
   /** Opening (true) and closing (false): a neighbour may make room (the group header's name). */
-  open: [open: boolean];
+  /** Open or closed; `reach`, how far the open group runs left of the trash, px (CHK-3). */
+  open: [open: boolean, reach: number];
 }>();
 
 const slots = useSlots();
@@ -53,6 +56,8 @@ const tailEl = ref<HTMLElement | null>(null);
 const bubbleId = useId();
 
 const isOpen = ref(false);
+/** The trash's glyph; on a colour, a second one in the band's colour to crossfade with (T59 S6.4). */
+const glyphLayers = computed(() => (props.look === "on-colour" ? ["under", "on"] : ["under"]));
 /** Above its neighbours while open and while folding back. */
 const raised = ref(false);
 /** What the trash shows after closing: the deleted check, or the cancel squash. */
@@ -61,7 +66,7 @@ const still = ref(prefersReducedMotion());
 const above = ref(false);
 /** Laying down the closed clip for a new place without the fold-back transition running to it. */
 const placing = ref(false);
-/** Where the group and the bubble go, px from the trash's left; the strip's closed clip. */
+/** Where the group and the bubble go, px from the trash's left; the strip's closed clip (a line). */
 const geo = ref({ x: 0, clipL: 0, clipR: 0, bubbleX: 0, tailX: 0 });
 const timers: ReturnType<typeof setTimeout>[] = [];
 
@@ -107,6 +112,8 @@ function measure() {
   const area = (props.within ? el.closest(props.within)?.getBoundingClientRect() : null) ?? pane;
   const width = strip.offsetWidth;
   const x = keepInside(groupStart(r.width, width, props.align), width, r.left, area, MARGIN);
+  // Closed, the strip is the trash's own box: it grows out from the trash's edges and folds back to
+  // them, so no clip edge crosses the trash (developer, T59 S6.5; on a colour it also fades).
   const next = { x, clipL: -x, clipR: width + x - r.width, bubbleX: x, tailX: 0 };
   const bubble = bubbleEl.value;
   if (bubble) {
@@ -132,14 +139,14 @@ async function open() {
   isOpen.value = true;
   raised.value = true;
   dismissal.listen(true);
-  emit("open", true);
+  emit("open", true, Math.max(0, -geo.value.x));
   void nextTick(() => crossEl.value?.focus());
 }
 
 function close() {
   isOpen.value = false;
   dismissal.listen(false);
-  emit("open", false);
+  emit("open", false, 0);
   later(DELETE_MS.out, () => {
     if (!isOpen.value) raised.value = false;
   });
@@ -203,6 +210,7 @@ defineExpose({ open });
       'del--kept': status === 'kept',
       'del--above': above,
       'del--no-tick': !tick,
+      'del--on-colour': look === 'on-colour',
     }"
     :style="style"
     @focusout="onFocusOut"
@@ -234,7 +242,13 @@ defineExpose({ open });
       :aria-expanded="isOpen"
       @click="onTrash"
     >
-      <span class="del__glyph">
+      <span
+        v-for="layer in glyphLayers"
+        :key="layer"
+        class="del__glyph"
+        :class="`del__glyph--${layer}`"
+        :aria-hidden="layer === 'on' || undefined"
+      >
         <Transition name="del-swap" mode="out-in">
           <Icon v-if="status === 'deleted'" key="done" name="success" class="del__done" />
           <Icon v-else key="trash" name="trash" />
@@ -329,7 +343,8 @@ defineExpose({ open });
   opacity: 0;
   transform: scale(0.6);
 }
-/* The strip (Q7): Base, revealed outward from where the trash sat, by a clip, not a width (CP-17). */
+/* The strip (Q7): Base, revealed outward from the trash's edges and folded back to them, by a clip,
+   not a width (CP-17). */
 .del__strip {
   position: absolute;
   top: 0;
@@ -460,5 +475,79 @@ defineExpose({ open });
   top: auto;
   bottom: calc(var(--u-1) / -2);
   transform: rotate(225deg);
+}
+/* On an activity's colour (T59 Q8): closed, the trash fills with the band's text colour at 16%
+   (28% on hover) and takes that colour; the strip, its buttons and the bubble keep the app's own look. */
+/* Closed and open looks crossfade (T59 S6.4): the grey fill and the band's glyph fade out as the
+   app's Ink glyph, like the cross beside it on the strip's Base, fades in, and back on a fold; on
+   the trash's own timing, from the click. The two glyphs stack and move as one. */
+.del--on-colour .del__trash,
+.del--on-colour .del__trash:hover {
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: var(--color-text);
+}
+.del--on-colour .del__trash::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--on-fill);
+  border-radius: var(--radius-control);
+  corner-shape: var(--corner-shape);
+}
+.del--on-colour .del__trash:hover::before {
+  background: var(--on-fill-hover);
+}
+.del--on-colour .del__glyph {
+  position: relative;
+  grid-area: 1 / 1;
+}
+.del--on-colour .del__glyph--on {
+  color: var(--on);
+}
+.del--on-colour .del__trash::before,
+.del--on-colour .del__glyph--on,
+.del--on-colour .del__glyph--under {
+  transition:
+    transform var(--del-tap-ms) var(--del-ease),
+    opacity var(--del-out-ms) var(--del-ease);
+}
+.del--on-colour .del__glyph--under,
+.del--on-colour.del--open .del__trash::before,
+.del--on-colour.del--open .del__glyph--on {
+  opacity: 0;
+}
+.del--on-colour.del--open .del__glyph--under {
+  opacity: 1;
+}
+.del--on-colour.del--open .del__trash::before,
+.del--on-colour.del--open .del__glyph--on,
+.del--on-colour.del--open .del__glyph--under {
+  transition:
+    transform var(--del-tap-ms) var(--del-ease),
+    opacity var(--del-open-ms) var(--del-ease);
+}
+/* On a colour, the strip's Base also fades as it opens and folds (T59 S6.5): over the trash it
+   turns softly to the trash's grey, with the trash's crossfade, and is gone before it hides. */
+.del--on-colour .del__strip {
+  opacity: 0;
+  transition:
+    clip-path var(--del-out-ms) var(--del-ease),
+    opacity var(--del-out-ms) var(--del-ease),
+    visibility 0s linear var(--del-out-ms);
+}
+.del--on-colour.del--open .del__strip {
+  opacity: 1;
+  transition:
+    clip-path var(--del-open-ms) var(--del-ease),
+    opacity var(--del-open-ms) var(--del-ease),
+    visibility 0s;
+}
+.del--on-colour.del--placing .del__strip {
+  transition: none;
+}
+.del--on-colour .del__btn:focus-visible {
+  outline-color: var(--color-mark);
 }
 </style>

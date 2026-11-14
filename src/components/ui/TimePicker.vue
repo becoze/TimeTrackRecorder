@@ -5,6 +5,9 @@
 // a draft that reaches the caller once, on confirm: the tick, Enter, or a click or Tab outside; Esc
 // cancels. Rules: lib/time/timePicker.ts; the shell it shares with the date picker (motion,
 // outside clicks, keys): composables/usePickerShell.ts and styles/shared/picker.css.
+// `look="station"` (V3.4 T59 Q2): the property editor's metro stations. The digits stand at 32/40
+// Bold with no field and a Grey pen; Type opens on the number itself, Scroll grows in place with
+// 40px rows. Everything else is the same picker.
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import Icon from "./Icon.vue";
 import PickerFrame from "./PickerFrame.vue";
@@ -30,8 +33,9 @@ import {
   type PickerState,
 } from "../../lib/time/timePicker";
 
-/** Scroll grows two 32px rows up and two down around the value (Q6). */
-const REACH = 64;
+/** A row: the field's 32px, or a station's 40px (T59). */
+const FIELD_ROW = 32;
+const STATION_ROW = 40;
 /** Progress settles within a thousandth (the shell's springs). */
 const REST = 0.001;
 const SHELL: Record<PickerMode, ShellMode> = { rest: "rest", type: "type", scroll: "open" };
@@ -47,8 +51,10 @@ const props = withDefaults(
     /** Empty allowed: Rest shows "-- : --" (Q3c). */
     nullable?: boolean;
     disabled?: boolean;
+    /** `field` (a 32px field), or `station` (the bare digits on a metro station, T59). */
+    look?: "field" | "station";
   }>(),
-  { step: 1, nullable: false, disabled: false },
+  { step: 1, nullable: false, disabled: false, look: "field" },
 );
 
 const emit = defineEmits<{ "update:modelValue": [value: string] }>();
@@ -60,6 +66,11 @@ const hoursEl = ref<HTMLInputElement | null>(null);
 const minutesEl = ref<HTMLInputElement | null>(null);
 const hourWheelEl = ref<HTMLElement | null>(null);
 const minuteWheelEl = ref<HTMLElement | null>(null);
+
+const station = props.look === "station";
+const row = station ? STATION_ROW : FIELD_ROW;
+/** Scroll grows two rows up and two down around the value (Q6). */
+const reach = 2 * row;
 
 const state = ref<PickerState>(restState(props.modelValue));
 const isOpen = computed(() => state.value.mode !== "rest");
@@ -94,11 +105,13 @@ const hourWheel = useTimeWheel(
   24,
   () => hoursOf(state.value.draft),
   (h) => setDraft(withHours(state.value.draft, h)),
+  row,
 );
 const minuteWheel = useTimeWheel(
   minuteRows(props.step),
   () => minuteRow(minutesOf(state.value.draft), props.step),
-  (row) => setDraft(withMinutes(state.value.draft, row * props.step)),
+  (n) => setDraft(withMinutes(state.value.draft, n * props.step)),
+  row,
 );
 
 const shift = ref(0);
@@ -106,7 +119,7 @@ const style = computed(() => ({ ...shell.style.value, "--shift": `${shift.value}
 
 function measureShift(): number {
   if (!root.value) return 0;
-  return growShift(root.value.getBoundingClientRect(), clippingArea(root.value), REACH);
+  return growShift(root.value.getBoundingClientRect(), clippingArea(root.value), reach);
 }
 
 function focusField(field: PickerField) {
@@ -219,6 +232,7 @@ onBeforeUnmount(() => {
   <PickerFrame
     ref="frame"
     class="tp"
+    :class="{ 'tp--station': station }"
     :label="label"
     :raised="shell.motion.grow > REST"
     :muted="disabled || blank"
@@ -363,12 +377,15 @@ onBeforeUnmount(() => {
 
 <style scoped>
 /* Geometry (Q5, Q6): "09 : 35" at Rest; open, the two number segments share the row
-   ((100% - 96px) / 2 each); Scroll grows the box 64px up and down, around its row. */
+   ((100% - 96px) / 2 each); Scroll grows the box two rows up and down, around its row. A row is
+   --picker-row: the field's 32px, a station's 40px (T59). */
 .tp {
+  --row: var(--picker-row, var(--u-4));
+  --reach: calc(var(--row) * 2);
   min-width: 176px;
-  --box-top: calc(var(--grow) * (var(--shift) - 64px));
-  --box-height: calc(32px + 128px * var(--grow));
-  --row-top: calc(64px * var(--grow));
+  --box-top: calc(var(--grow) * (var(--shift) - var(--reach)));
+  --box-height: calc(var(--row) + var(--reach) * 2 * var(--grow));
+  --row-top: calc(var(--reach) * var(--grow));
 }
 .tp__seg--hours {
   width: calc(24px + ((100% - 96px) / 2 - 24px) * var(--wide));
@@ -395,8 +412,8 @@ onBeforeUnmount(() => {
   position: absolute;
   left: 0;
   right: 0;
-  top: calc(50% - 80px);
-  height: 160px;
+  top: calc(50% - var(--row) * 2.5);
+  height: calc(var(--row) * 5);
   overflow: hidden;
   touch-action: none;
   cursor: ns-resize;
@@ -411,12 +428,12 @@ onBeforeUnmount(() => {
   flex-direction: column;
 }
 .tp__wheel-num {
-  height: var(--u-4);
+  height: var(--row);
   border: none;
   background: transparent;
   padding: 0;
   font: inherit;
-  line-height: var(--u-4);
+  line-height: var(--row);
   text-align: center;
   cursor: inherit;
   font-variant-numeric: tabular-nums;
@@ -433,6 +450,70 @@ onBeforeUnmount(() => {
 .tp__wheel-num.far {
   color: color-mix(in srgb, var(--color-text-muted) 45%, transparent);
   font-size: var(--size-label);
+}
+/* A station (T59 Q2): the bare digits at 32/40 Bold, 40px rows, no fill; two 40px number segments
+   and an 8px colon, so nothing moves sideways as it opens; the pen Grey until open. */
+.tp.tp--station {
+  --picker-row: calc(var(--u-1) * 5);
+  /* Open, the box reaches 8px past the digits' left edge and the row is padded as much, so the
+     digits keep their place and don't touch the box's edge. */
+  --box-left: calc(var(--u-1) * -1 * var(--grow));
+  --row-pad: calc(var(--u-1) * var(--grow));
+  /* The numbers, the colon, the mode button, the tick and their gaps fit in 192px (24 units); no
+     wider, so the pen sits by the digits. */
+  min-width: calc(var(--u-1) * 24);
+  width: min-content;
+  --picker-fill: transparent;
+  font-size: var(--size-page);
+  line-height: var(--lh-page);
+  font-weight: 700;
+}
+.tp--station .picker__seg {
+  background: transparent;
+}
+/* Two digits at 32px Bold are about 38px: 40px boxes keep them flush under the station's label. */
+.tp--station .tp__seg--hours,
+.tp--station .tp__seg--minutes {
+  width: calc(var(--u-1) * 5);
+  padding-left: 0;
+}
+/* The digits close up on the colon (developer, T59): the hours at their box's right, the minutes
+   at its left, at rest, typing and on the wheels; the colon's box 8px. */
+.tp--station .tp__colon {
+  width: var(--u-1);
+}
+.tp--station .tp__seg--hours {
+  justify-items: end;
+}
+.tp--station .tp__seg--minutes {
+  justify-items: start;
+}
+.tp--station .tp__seg--hours .picker__input,
+.tp--station .tp__seg--hours .tp__wheel-num {
+  text-align: right;
+}
+.tp--station .tp__seg--minutes .picker__input,
+.tp--station .tp__seg--minutes .tp__wheel-num {
+  text-align: left;
+}
+.tp--station .picker__btn {
+  color: color-mix(in srgb, var(--color-text) calc(var(--wide) * 100%), var(--color-text-muted));
+}
+.tp--station .picker__btn:hover,
+.tp--station .picker__btn:focus-visible {
+  color: var(--color-text);
+}
+.tp--station .picker__btn::before {
+  opacity: var(--wide);
+}
+.tp--station .tp__wheel-num.on {
+  font-size: var(--size-page);
+}
+.tp--station .tp__wheel-num.near {
+  font-size: var(--size-title);
+}
+.tp--station .tp__wheel-num.far {
+  font-size: var(--size-section);
 }
 </style>
 

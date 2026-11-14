@@ -4,6 +4,9 @@
 // still typeable. Typing and picking edit one draft, live (Q14); it reaches the caller once, on
 // confirm: the tick, Enter, or a click or Tab outside; Esc cancels. Rules: lib/time/datePicker.ts;
 // the shell it shares with the time picker: composables/usePickerShell.ts, styles/shared/picker.css.
+// `look="station"` (V3.4 T59 Q3): on a metro station the date rests as `text` ("Tue 15 Sep",
+// "Same day"), with no field and no pen; opening turns it into the DD / MM / YYYY parts while the
+// calendar grows at its own width from the text's left edge.
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import Chevron from "./Chevron.vue";
 import Icon from "./Icon.vue";
@@ -56,9 +59,15 @@ const props = withDefaults(
     disabled?: boolean;
     /** The other end of a range (the filter, Q6): only drawn, as shading. */
     other?: string | null;
+    /** `field` (a 32px field), or `station` (the date as text on a metro station, T59). */
+    look?: "field" | "station";
+    /** A station's rest text. */
+    text?: string;
   }>(),
-  { nullable: false, disabled: false, other: null },
+  { nullable: false, disabled: false, other: null, look: "field", text: "" },
 );
+
+const station = props.look === "station";
 
 const emit = defineEmits<{ "update:modelValue": [value: string] }>();
 
@@ -252,13 +261,16 @@ onBeforeUnmount(() => shell.stop());
   <PickerFrame
     ref="frame"
     class="dp"
+    :class="{ 'dp--station': station }"
     :label="label"
     :raised="shell.motion.grow > REST"
     :muted="disabled || blank"
     :style="style"
     @keydown="onKeydown"
   >
-    <template v-for="(f, i) in FIELDS" :key="f">
+    <template v-if="station" #sizer><span class="dp__text">{{ text }}</span></template>
+    <span v-if="station && !isOpen" class="dp__text" aria-hidden="true">{{ text }}</span>
+    <template v-for="(f, i) in station && !isOpen ? [] : FIELDS" :key="f">
       <span v-if="i > 0" class="picker__sep dp__sep" aria-hidden="true">/</span>
       <div class="picker__seg picker__seg--num" :class="`dp__seg--${f}`">
         <input
@@ -284,7 +296,7 @@ onBeforeUnmount(() => shell.stop());
       </div>
     </template>
     <span class="picker__fill" />
-    <div v-if="!disabled" class="picker__seg picker__seg--end">
+    <div v-if="!disabled && (!station || isOpen)" class="picker__seg picker__seg--end">
       <button
         type="button"
         class="picker__btn icon-btn"
@@ -300,7 +312,7 @@ onBeforeUnmount(() => shell.stop());
       ref="hitEl"
       type="button"
       class="picker__hit"
-      :class="{ 'picker__hit--full': disabled }"
+      :class="{ 'picker__hit--full': disabled || station }"
       :disabled="disabled"
       :aria-label="`${label}, ${restLabel}`"
       @click="onHit"
@@ -398,7 +410,7 @@ onBeforeUnmount(() => shell.stop());
   position: absolute;
   left: var(--u-1);
   right: var(--u-1);
-  top: 40px;
+  top: calc(var(--picker-row, var(--u-4)) + var(--u-1));
   opacity: var(--grow);
 }
 .dp__head {
@@ -533,6 +545,35 @@ onBeforeUnmount(() => shell.stop());
   height: 2px;
   transform: translateX(-50%);
   background: var(--color-mark);
+}
+/* A station (T59 Q3): the date as a quiet label at rest (Label size, Bold, uppercase, Grey,
+   underlined), on a 24px row; opening turns it into 13 Bold parts and grows a box 256px wide
+   (the calendar's), left-aligned on the text, so the tick sits still at the box's right. */
+.dp.dp--station {
+  --picker-row: var(--u-3);
+  --picker-fill: transparent;
+  --row-pad: calc(var(--u-1) * var(--grow));
+  --box-height: calc(var(--picker-row) + 256px * var(--grow));
+  --box-right: auto;
+  --box-width: calc(100% + (var(--u-4) * 8 - 100%) * var(--grow));
+  min-width: 0;
+  width: max-content;
+}
+.dp__text {
+  font-size: var(--size-label);
+  line-height: var(--lh-label);
+  font-weight: 700;
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--color-text-muted);
+  border-bottom: 1px solid var(--color-border);
+}
+.dp--station.picker--muted .dp__text {
+  border-bottom-color: transparent;
+}
+.dp--station .picker__num {
+  font-weight: 700;
 }
 </style>
 

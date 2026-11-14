@@ -48,9 +48,14 @@ const props = withDefaults(
     prompt: string;
     options: readonly ListOption[];
     disabled?: boolean;
+    /** `field` (a 32px field), or `on-colour` (a 24px chip on an activity's colour, V3.4 T59 Q8). */
+    look?: "field" | "on-colour";
   }>(),
-  { disabled: false },
+  { disabled: false, look: "field" },
 );
+
+/** The field's row: 32px, or the chip's 24px on a colour. */
+const fieldRow = props.look === "on-colour" ? 24 : LIST_ROW_PX;
 
 const emit = defineEmits<{ pick: [key: string] }>();
 
@@ -81,7 +86,7 @@ const optionId = (i: number) => `${listId}-${i}`;
 
 function measureShift() {
   if (!root.value) return;
-  const box = LIST_ROW_PX + height.value;
+  const box = fieldRow + height.value;
   shift.value = boxShift(root.value.getBoundingClientRect(), clippingArea(root.value), box);
 }
 
@@ -188,6 +193,7 @@ onBeforeUnmount(() => shell.stop());
   <PickerFrame
     ref="frame"
     class="lp"
+    :class="{ 'lp--on-colour': look === 'on-colour' }"
     :label="label"
     :raised="shell.motion.grow > REST"
     :muted="disabled"
@@ -211,6 +217,7 @@ onBeforeUnmount(() => shell.stop());
       <span class="lp__prompt">{{ prompt }}</span>
       <span v-if="!disabled" class="lp__chev" aria-hidden="true"><Icon name="chevron" /></span>
     </div>
+    <template v-if="look === 'on-colour'" #sizer><span class="lp__sizer">{{ prompt }}</span></template>
     <template #below>
       <ul
         v-if="shown"
@@ -250,7 +257,7 @@ onBeforeUnmount(() => shell.stop());
    then they scroll) and a foot; it moves up by --shift-y only to stay inside its pane. */
 .lp {
   --box-top: calc(var(--grow) * var(--shift-y));
-  --box-height: calc(var(--u-4) + var(--list-h) * var(--grow));
+  --box-height: calc(var(--picker-row, var(--u-4)) + var(--list-h) * var(--grow));
 }
 .lp__field {
   position: relative;
@@ -291,7 +298,7 @@ onBeforeUnmount(() => shell.stop());
   position: absolute;
   left: var(--u-1);
   right: var(--u-1);
-  top: var(--u-4);
+  top: var(--picker-row, var(--u-4));
   height: calc(var(--list-rows) * var(--u-4));
   overflow-y: auto;
   opacity: var(--grow);
@@ -338,6 +345,38 @@ onBeforeUnmount(() => shell.stop());
   bottom: 0;
   height: 1px;
   background: var(--color-border);
+}
+/* On an activity's colour (T59 Q8): a 24px chip filled with the band's text colour at 16% (28% on
+   hover), its prompt and chevron in that colour; open, the box outgrows the chip to 256px from its
+   left edge and is the usual Paper surface, its text the app's own. */
+.lp.lp--on-colour {
+  --picker-row: var(--u-3);
+  --picker-fill: var(--on-fill);
+  --box-right: auto;
+  --box-width: calc(100% + (var(--u-4) * 8 - 100%) * var(--grow));
+  width: max-content;
+  font-weight: 700;
+}
+.lp__sizer {
+  display: inline-block;
+  padding-left: var(--u-1);
+  padding-right: calc(var(--u-3) + var(--u-1));
+}
+.lp.lp--on-colour:hover {
+  --picker-fill: var(--on-fill-hover);
+}
+.lp--on-colour .lp__prompt {
+  flex: none;
+  color: color-mix(in srgb, var(--on) calc((1 - var(--grow)) * 100%), var(--color-text-muted));
+}
+.lp--on-colour .lp__chev {
+  width: var(--u-3);
+  height: var(--u-3);
+  color: color-mix(in srgb, var(--on) calc((1 - var(--grow)) * 100%), var(--color-text));
+}
+.lp--on-colour .lp__list {
+  color: var(--color-text);
+  font-weight: 400;
 }
 </style>
 

@@ -12,6 +12,8 @@ type NoteTab = "wysiwyg" | "source";
 
 const props = defineProps<{
   modelValue: string;
+  /** Fill the height it is given (the property editor's full-page note, V3.4 T59 Q9). */
+  fill?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -132,7 +134,7 @@ const isWysiwyg = computed(() => tab.value === "wysiwyg");
 </script>
 
 <template>
-  <div class="ao-note-editor">
+  <div class="ao-note-editor" :class="{ 'ao-note-editor--fill': fill }">
     <div class="note-tabs" role="tablist" aria-label="Note editor mode">
       <button
         type="button"
@@ -213,6 +215,17 @@ const isWysiwyg = computed(() => tab.value === "wysiwyg");
 .note-tab.active {
   color: var(--color-text);
   box-shadow: inset 0 -2px 0 var(--color-mark);
+}
+
+/* The full-page note: the panels take the height left under the tabs. */
+.ao-note-editor--fill {
+  height: 100%;
+}
+.ao-note-editor--fill .note-panel {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  resize: none;
 }
 
 .note-tab:hover:not(.active) {

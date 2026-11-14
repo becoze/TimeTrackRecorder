@@ -69,6 +69,7 @@ watch(
 <template>
   <SplitPane
     class="home"
+    soft
     gutter-label="Resize timeline and review"
     @contextmenu="onHomeContextMenu"
   >

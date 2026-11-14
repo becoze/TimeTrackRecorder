@@ -269,3 +269,24 @@ export function monthLabel(view: string): string {
   const { y, m } = partsOf(view);
   return new Date(y, m - 1, 1).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
 }
+
+/**
+ * A station's date text (V3.4 T59 Q3): "Tue 15 Sep" (the label style sets it in capitals). The
+ * month is three letters, as the day rail's stamp has it (en-GB would write "Sept"; MF-68).
+ */
+export function dayLabel(iso: string): string {
+  const { y, m, d } = partsOf(iso);
+  const date = new Date(y, m - 1, d);
+  const weekday = date.toLocaleDateString("en-GB", { weekday: "short" });
+  const month = date.toLocaleDateString("en-US", { month: "short" });
+  return `${weekday} ${d} ${month}`;
+}
+
+/** Whole days from `a` to `b` (both ISO dates): End's "+1 day" on a station (V3.4 T59 Q4). */
+export function dayGap(a: string, b: string): number {
+  const at = (iso: string) => {
+    const { y, m, d } = partsOf(iso);
+    return Date.UTC(y, m - 1, d);
+  };
+  return Math.round((at(b) - at(a)) / 86_400_000);
+}

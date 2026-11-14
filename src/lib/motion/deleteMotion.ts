@@ -6,7 +6,7 @@
 import { springEasing } from "./springEasing";
 
 /** rare-ui's EASE and EASE_LID. */
-const EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
+export const EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
 const EASE_LID = "cubic-bezier(0.34, 1.1, 0.64, 1)";
 
 /** Durations, ms (rare-ui's WIDTH, LID, WALL, IN with its delay and stagger, OUT, TAP, SWAP, SETTLE). */

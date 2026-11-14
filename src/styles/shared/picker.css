@@ -7,7 +7,7 @@
 .picker__seg {
   position: relative;
   flex: none;
-  height: var(--u-4);
+  height: var(--picker-row, var(--u-4));
   display: grid;
   place-items: center;
   box-sizing: border-box;

@@ -16,7 +16,7 @@ function runUntilIdle() {
 }
 
 /** A wheel over `count` values starting at `start`; `reduceMotion` picks the instant or spring path. */
-async function wheel(reduceMotion: boolean, count = 24, start = 9) {
+async function wheel(reduceMotion: boolean, count = 24, start = 9, row?: number) {
   vi.resetModules();
   const spring = await import("../../src/lib/timeline/spring");
   spring.setSettingsReduceMotion(reduceMotion);
@@ -30,6 +30,7 @@ async function wheel(reduceMotion: boolean, count = 24, start = 9) {
       writes.push(n);
       value.value = n;
     },
+    row,
   );
   return { w, value, writes };
 }
@@ -68,6 +69,17 @@ describe("the rows", () => {
     value.value = 3;
     await nextTick();
     expect(w.slots[3].index).toBe(3);
+  });
+});
+
+describe("a station's taller rows (V3.4 T59)", () => {
+  test("40px rows: the track shifts by one row, and a drag of two rows moves two values", async () => {
+    const { w, writes } = await wheel(true, 24, 9, 40);
+    expect(w.shift).toBe(-40);
+    w.onDown(pointer(200));
+    w.onMove(pointer(120));
+    w.onUp();
+    expect(writes[writes.length - 1]).toBe(11);
   });
 });
 

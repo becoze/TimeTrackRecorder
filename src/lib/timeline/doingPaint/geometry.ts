@@ -69,8 +69,19 @@ export function arrowNotchInset(half: number): number {
   return half - half * ARROW_NOTCH_FRAC;
 }
 
-/** Trace the arrowhead: tip and tails rounded like the list mark (quadratic, cut along each edge), the notch sharp. */
-export function addArrowPath(ctx: CanvasRenderingContext2D, v: PathPoint[], half: number) {
+/** One step of the arrowhead's outline: move, line, quadratic curve (through `c`), close. */
+type ArrowStep =
+  | { op: "M" | "L"; x: number; y: number }
+  | { op: "Q"; cx: number; cy: number; x: number; y: number }
+  | { op: "Z" };
+
+/**
+ * The arrowhead's outline, the one source of its shape (V3.4 T59 Q13): tip and tails rounded like
+ * the list mark (quadratic, cut along each edge), the notch sharp. The canvas traces it
+ * (`addArrowPath`); the list mark and the property editor's station write it as SVG
+ * (`arrowSvgPath`). Each user picks its own direction, size and look.
+ */
+function arrowOutline(v: PathPoint[], half: number): ArrowStep[] {
   const cut = half * ARROW_CUT_FRAC;
   const n = v.length;
   const toward = (from: PathPoint, to: PathPoint) => {
@@ -78,19 +89,49 @@ export function addArrowPath(ctx: CanvasRenderingContext2D, v: PathPoint[], half
     return { x: from.x + u.x * cut, y: from.y + u.y * cut };
   };
   const start = toward(v[0], v[1]);
-  ctx.moveTo(start.x, start.y);
+  const steps: ArrowStep[] = [{ op: "M", x: start.x, y: start.y }];
   for (let i = 1; i <= n; i++) {
     const curr = v[i % n];
     if (i % n === 2) {
-      ctx.lineTo(curr.x, curr.y); // the notch stays sharp
+      steps.push({ op: "L", x: curr.x, y: curr.y }); // the notch stays sharp
       continue;
     }
     const inPt = toward(curr, v[i - 1]);
     const outPt = toward(curr, v[(i + 1) % n]);
-    ctx.lineTo(inPt.x, inPt.y);
-    ctx.quadraticCurveTo(curr.x, curr.y, outPt.x, outPt.y);
+    steps.push({ op: "L", x: inPt.x, y: inPt.y }, { op: "Q", cx: curr.x, cy: curr.y, x: outPt.x, y: outPt.y });
   }
-  ctx.closePath();
+  steps.push({ op: "Z" });
+  return steps;
+}
+
+/** Trace the arrowhead on the canvas (its outline, `arrowOutline`). */
+export function addArrowPath(ctx: CanvasRenderingContext2D, v: PathPoint[], half: number) {
+  for (const s of arrowOutline(v, half)) {
+    if (s.op === "M") ctx.moveTo(s.x, s.y);
+    else if (s.op === "L") ctx.lineTo(s.x, s.y);
+    else if (s.op === "Q") ctx.quadraticCurveTo(s.cx, s.cy, s.x, s.y);
+    else ctx.closePath();
+  }
+}
+
+/** The arrowhead pointing `dir` (down, as on the canvas, or right, as in the list marks). */
+export function arrowVertsPointing(cx: number, cy: number, half: number, dir: "down" | "right"): PathPoint[] {
+  const v = arrowVerts(cx, cy, half);
+  if (dir === "down") return v;
+  // A quarter turn: down's offset (dx, dy) becomes (dy, -dx), so the tip goes from below to the right.
+  return v.map((p) => ({ x: cx + (p.y - cy), y: cy - (p.x - cx) }));
+}
+
+/** The arrowhead as an SVG path `d`, numbers to 1/1000 without trailing zeros. */
+export function arrowSvgPath(v: PathPoint[], half: number): string {
+  const n = (x: number) => String(Math.round(x * 1000) / 1000);
+  return arrowOutline(v, half)
+    .map((s) => {
+      if (s.op === "Z") return "Z";
+      if (s.op === "Q") return `Q${n(s.cx)} ${n(s.cy)} ${n(s.x)} ${n(s.y)}`;
+      return `${s.op}${n(s.x)} ${n(s.y)}`;
+    })
+    .join(" ");
 }
 
 /** Both halves of the start circle, each from the bottom junction up to the top. */

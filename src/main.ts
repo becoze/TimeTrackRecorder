@@ -29,10 +29,12 @@ async function boot() {
   }
 
   createApp(App).use(router).mount("#app");
-  // Grid overlay, Ctrl+Shift+G (V3.2 T25), and toast preview, Ctrl+Shift+T (V3.2 T50); dropped from the production build.
+  // Grid overlay, Ctrl+Shift+G (V3.2 T25), toast preview, Ctrl+Shift+T (V3.2 T50), and the looks
+  // page, Ctrl+Shift+L (V3.4 T59); dropped from the production build.
   if (import.meta.env.DEV) {
     void import("./app/gridOverlay").then((m) => m.installGridOverlay());
     void import("./app/toastPreview").then((m) => m.installToastPreview());
+    void import("./app/looksShortcut").then((m) => m.installLooksShortcut());
   }
 }
 

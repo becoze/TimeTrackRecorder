@@ -1,6 +1,7 @@
 // One looping number wheel (moved unchanged from filter/TimeScroller.vue in V3.4 T52; ONE-1): drag
 // with inertia, wheel scroll, click a row, all settling on a spring; `nudge` adds the arrow keys.
-// Rows are `ROW` tall; `PAD` rows show on each side of the picked one.
+// Rows are `row` px tall (32, or 40 on a station, V3.4 T59 S1.1); `PAD` rows show on each side of
+// the picked one.
 import { computed, reactive, ref, watch } from "vue";
 import {
   clampSpeed,
@@ -15,7 +16,8 @@ import {
   SpringValue,
 } from "../lib/timeline/spring";
 
-const ITEM = 32;
+/** Today's row (the field pickers'). */
+const ROW = 32;
 const PAD = 2;
 
 function mod(n: number, m: number) {
@@ -26,7 +28,9 @@ export function useTimeWheel(
   count: number,
   read: () => number,
   write: (n: number) => void,
+  row = ROW,
 ) {
+  const ITEM = row;
   const offset = ref(read() * ITEM);
   let dragging = false;
   let moved = false;

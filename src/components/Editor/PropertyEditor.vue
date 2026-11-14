@@ -1,15 +1,19 @@
 <script setup lang="ts">
+// The property editor (the Home pane's activity page), V3.4 T59 design D · Metro: the activity's
+// colour as a band (ActivityBand), its line down the page through Start and End whose numbers are
+// the time and date pickers, then small stops for the group, tags, kind and note (MetroLine); the
+// note opens as a sheet over the line while the band folds to a strip. This file keeps every value
+// and write; the two parts only draw.
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useActivities } from "../../composables/useActivities";
 import { useCreateMethod } from "../../composables/useCreateMethod";
 import { useTimelineViewport } from "../../composables/useTimelineViewport";
-import { COLOUR_CYCLE } from "../../lib/timeline/colourCycle";
 import {
   aoLocalEndDate,
   aoLocalStartDate,
+  aoDurationMinutes,
   aoLocalTimeLabels,
   encodeLocalEndpoints,
-  isCrossLocalDay,
   isDotUtc,
   localDateMinutesToUtcIso,
   utcIsoToLocalParts,
@@ -24,13 +28,20 @@ import DialogShell from "../ui/DialogShell.vue";
 import DeleteButton from "../ui/DeleteButton.vue";
 import DatePicker from "../ui/DatePicker.vue";
 import TimePicker from "../ui/TimePicker.vue";
-import ListPicker, { type ListOption } from "../ui/ListPicker.vue";
+import type { ListOption } from "../ui/ListPicker.vue";
 import { useCategories } from "../../composables/useCategories";
 import { useTemplates } from "../../composables/useTemplates";
 import { usePlans } from "../../composables/usePlans";
-import { vGridBlock } from "../../composables/gridPlacement";
 import { blankPatch, newColour, templatePatch } from "../../lib/timeline/templateApply";
 import { showDeleted } from "../../composables/deleteToast";
+import { useMinuteClock } from "../../composables/useMinuteClock";
+import { formatDuration } from "../../lib/review/daySummary";
+import { dayGap, dayLabel } from "../../lib/time/datePicker";
+import { notePreview } from "../../lib/timeline/notePreview";
+import ActivityBand from "./ActivityBand.vue";
+import MetroLine from "./MetroLine.vue";
+import { useReduceMotion } from "../../composables/useReduceMotion";
+import { editorMotionCssVars } from "../../lib/motion/editorMotion";
 
 const {
   activities,
@@ -113,11 +124,47 @@ const isEvent = computed(() => {
   if (!ao || isDoingEnd(ao.end_at)) return false;
   return isDotUtc(ao.start_at, ao.end_at);
 });
-const isMultiDay = computed(() => {
-  const ao = selected.value;
-  if (ao) return isCrossLocalDay(ao.start_at, ao.end_at);
-  return startDate.value !== endDate.value;
+/** The note's sheet is up over the line (Q9). */
+const noting = ref(false);
+/** The editor's motion as variables for the band, the line and the sheet; 0ms when reduced (CHK-1, CHK-2). */
+const { effectiveReduce } = useReduceMotion();
+const motion = computed(() => editorMotionCssVars(effectiveReduce.value));
+/** The trash's group is open: the band's Show on timeline gives way (Q15). */
+const trashReach = ref(0);
+
+/**
+ * The band lies over the top of the page's scroller (S5.2): the content starts under it and scrolls
+ * beneath it, and an open picker may rise over it. Its height, measured as it folds, places them.
+ */
+const bandRef = ref<InstanceType<typeof ActivityBand> | null>(null);
+const bandHeight = ref(0);
+let bandObserver: ResizeObserver | null = null;
+const now = useMinuteClock();
+
+/** How the line ends: the End ring, the Doing arrowhead (Q5), or at Start for a Dot (Q6). */
+const lineEnd = computed<"ring" | "head" | "none">(() => {
+  if (isDoing.value) return "head";
+  return isEvent.value ? "none" : "ring";
 });
+const kindLabel = computed(() => {
+  if (isDoing.value) return "Doing";
+  return isEvent.value ? "Dot" : "Line";
+});
+/** On the line between the stations: the length, or so far while Doing (the clock ticks it). */
+const durationText = computed(() => {
+  const ao = selected.value;
+  if (!ao) return "";
+  return formatDuration(aoDurationMinutes(ao.start_at, ao.end_at, now.value));
+});
+const nowText = computed(() => formatMinutes(now.value.getHours() * 60 + now.value.getMinutes()));
+/** End's date (Q4): "Same day", or its day with "+1 day". */
+const endGap = computed(() => (startDate.value && endDate.value ? dayGap(startDate.value, endDate.value) : 0));
+const endDayText = computed(() => (endGap.value === 0 ? "Same day" : dayLabel(endDate.value)));
+const endPlus = computed(() => {
+  if (endGap.value <= 0) return "";
+  return `+${endGap.value} day${endGap.value > 1 ? "s" : ""}`;
+});
+const notePreviewText = computed(() => notePreview(note.value));
 
 function clearTimers() {
   if (topicTimer) {
@@ -174,6 +221,7 @@ watch(
     if (id == null) return;
     clearTimers();
     confirmUngroup.value = false;
+    noting.value = false;
     void hydrateFromSelected();
   },
   { immediate: true },
@@ -255,8 +303,16 @@ function onGroupStartDatePick(iso: string) {
   void onGroupStartCommit();
 }
 
+/** A Dot's one station moves both ends together (Q6). */
+function mirrorDot() {
+  if (!isEvent.value) return;
+  endDate.value = startDate.value;
+  endTime.value = startTime.value;
+}
+
 function onStartDatePick(iso: string) {
   startDate.value = iso;
+  mirrorDot();
   onScheduleCommit();
 }
 
@@ -272,6 +328,7 @@ function onGroupStartTimePick(hm: string) {
 
 function onStartTimePick(hm: string) {
   startTime.value = hm;
+  mirrorDot();
   onScheduleCommit();
 }
 
@@ -303,6 +360,12 @@ function onTopicInput() {
     const value = topic.value.trim() || "untitled";
     void persist({ topic: value });
   }, 200);
+}
+
+/** The band's topic: typed, then saved as before (a short pause). */
+function onTopic(value: string) {
+  topic.value = value;
+  onTopicInput();
 }
 
 function onNoteMarkdown(md: string) {
@@ -547,11 +610,19 @@ function onDeleteConfirm(choice?: string) {
   void confirmDeleteAction(choice === "all" || choice === "one" ? choice : "plain");
 }
 
-/** Esc closes the innermost thing first: tag pop, then the editor (a confirm's Esc is DialogShell's). */
+/**
+ * Esc closes the innermost thing first: the tag pop, then the note's sheet (Q9), then the editor
+ * (a picker's, the trash's and a dialog's Esc stop at them).
+ */
 function onEscape(e: KeyboardEvent) {
   if (tagPicker.value?.isOpen) {
     e.preventDefault();
     tagPicker.value.escape();
+    return;
+  }
+  if (noting.value) {
+    e.preventDefault();
+    noting.value = false;
     return;
   }
   if (!isOpen.value) return;
@@ -586,245 +657,51 @@ watch(
 );
 
 onMounted(() => {
+  const band = bandRef.value?.$el as HTMLElement | undefined;
+  if (band && typeof ResizeObserver !== "undefined") {
+    bandObserver = new ResizeObserver(() => (bandHeight.value = band.offsetHeight));
+    bandObserver.observe(band);
+  }
   window.addEventListener("keydown", onKeydown);
   void loadCategories();
   void loadTemplates();
 });
 
 onUnmounted(() => {
+  bandObserver?.disconnect();
   window.removeEventListener("keydown", onKeydown);
   clearTimers();
 });
 </script>
 
 <template>
-  <aside
-    class="property-editor"
-    aria-label="Activity properties"
-  >
-    <header class="editor-head">
-      <div class="editor-title">
-        <span class="eyebrow">Activity</span>
-        <span class="kind">{{ isDoing ? "Doing" : isEvent ? "Dot" : "Line" }}</span>
-      </div>
-      <div class="editor-head-actions">
-        <button
-          type="button"
-          class="btn-secondary btn-reveal"
-          title="Scroll timeline to this activity’s start"
-          @click="onShowOnTimeline"
-        >
-          Show on timeline
-        </button>
-        <button
-          type="button"
-          class="icon-btn"
-          title="Close (Esc)"
-          aria-label="Close editor"
-          @click="onClose"
-        >
-          <Icon name="close" />
-        </button>
-      </div>
-    </header>
-
-    <div class="editor-body">
-      <!-- 32: its margin and the body gap follow it. -->
-      <section v-if="plan" v-grid-block="32" class="plan-block">
-        <p class="label">Class</p>
-        <p class="plan-name">{{ plan.name }}</p>
-        <div class="field">
-          <span class="label">Group start</span>
-          <span class="schedule-grid">
-            <DatePicker
-              :model-value="groupStartDate"
-              label="Group start date"
-              @update:model-value="onGroupStartDatePick"
-            />
-            <TimePicker
-              :model-value="groupStartTime"
-              label="Group start time"
-              :step="5"
-              @update:model-value="onGroupStartTimePick"
-            />
-          </span>
-        </div>
-        <p class="label">Group end</p>
-        <p class="plan-name">{{ groupEndLabel }}</p>
-        <button type="button" class="btn-secondary" @click="confirmUngroup = true">
-          Ungroup
-        </button>
-        <ul class="plan-members">
-          <li v-for="member in planMembers" :key="member.id">
-            <button type="button" class="plan-member" @click="jumpMember(member)">
-              {{ member.topic }}
-            </button>
-          </li>
-        </ul>
-      </section>
-
-      <div class="field">
-        <span class="label">Template</span>
-        <ListPicker
-          label="Template"
-          prompt="Apply a template"
-          :options="templateOptions"
-          :disabled="plan != null"
-          @pick="onTemplateApply"
-        />
-      </div>
-
-      <label class="field">
-        <span class="label">Topic</span>
-        <input
-          v-model="topic"
-          type="text"
-          class="input"
-          :disabled="plan != null"
-          autocomplete="off"
-          spellcheck="true"
-          @input="onTopicInput"
-        />
-      </label>
-
-      <div class="field">
-        <span class="label">Colour</span>
-        <div class="swatches" role="listbox" aria-label="Colour">
-          <button
-            v-for="hex in COLOUR_CYCLE"
-            :key="hex"
-            type="button"
-            class="swatch"
-            :class="{ active: colour?.toLowerCase() === hex.toLowerCase() }"
-            :style="{ background: hex }"
-            :title="hex"
-            :aria-label="`Colour ${hex}`"
-            :aria-selected="colour?.toLowerCase() === hex.toLowerCase()"
-            role="option"
-            :disabled="plan != null"
-            @click="onColourPick(hex)"
-          />
-        </div>
-      </div>
-
-      <TagPicker
-        ref="tagPicker"
-        class="field"
-        :model-value="categoryIds"
-        :disabled="plan != null"
-        @update:model-value="onTagIds"
-      >
-        <template #label><span class="label">Tag</span></template>
-      </TagPicker>
-
-      <div class="field">
-        <span class="label">
-          Schedule
-          <span v-if="isMultiDay" class="overnight-tag">Multi-day</span>
-        </span>
-        <div class="schedule-grid">
-          <div class="field">
-            <span class="label-sub">Start date</span>
-            <DatePicker
-              :model-value="startDate"
-              label="Start date"
-              :disabled="plan != null"
-              @update:model-value="onStartDatePick"
-            />
-          </div>
-          <div class="field">
-            <span class="label-sub">Start time</span>
-            <TimePicker
-              :model-value="startTime"
-              label="Start time"
-              :step="5"
-              :disabled="plan != null"
-              @update:model-value="onStartTimePick"
-            />
-          </div>
-          <div class="field">
-            <span class="label-sub">End date</span>
-            <DatePicker
-              v-if="!isDoing"
-              :model-value="endDate"
-              label="End date"
-              :disabled="plan != null"
-              @update:model-value="onEndDatePick"
-            />
-            <input
-              v-else
-              class="input doing-end"
-              type="text"
-              readonly
-              aria-label="End date"
-              value="End now"
-              @click="stopDoingNow"
-            />
-          </div>
-          <div class="field">
-            <span class="label-sub">End time</span>
-            <TimePicker
-              v-if="!isDoing"
-              :model-value="endTime"
-              label="End time"
-              :step="5"
-              :disabled="plan != null"
-              @update:model-value="onEndTimePick"
-            />
-            <input
-              v-else
-              class="input doing-end"
-              type="text"
-              readonly
-              aria-label="End time"
-              value="End now"
-              @click="stopDoingNow"
-            />
-          </div>
-          <div class="kind-switches">
-            <button
-              type="button"
-              class="kind-switch"
-              :disabled="plan != null || doingLocked"
-              :class="{ on: isDoing }"
-              @click="onDoingSwitch"
-            >
-              Doing
-            </button>
-            <button
-              type="button"
-              class="kind-switch"
-              :disabled="plan != null"
-              :class="{ on: isEvent }"
-              @click="onEventSwitch"
-            >
-              Event
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div class="field field--note">
-        <span class="label">Note</span>
-        <AoNoteEditor
-          v-if="selected"
-          :key="selected.id"
-          ref="noteEditorRef"
-          :model-value="note"
-          @update:model-value="onNoteMarkdown"
-        />
-      </div>
-
-      <p v-if="saveError" class="error error-line">{{ saveError }}</p>
-      <p class="hint">Changes save automatically. Esc closes. Delete removes.</p>
-
-      <div class="danger-zone">
+  <aside class="property-editor" aria-label="Activity properties" :style="{ '--band-h': `${bandHeight}px`, ...motion }">
+    <ActivityBand
+      ref="bandRef"
+      class="band-over"
+      :trash-reach="trashReach"
+      :colour="colour"
+      :topic="topic"
+      :kind="kindLabel"
+      :locked="plan != null"
+      :folded="noting"
+      :template-options="templateOptions"
+      @update:topic="onTopic"
+      @pick-template="onTemplateApply"
+      @pick-colour="onColourPick"
+      @show="onShowOnTimeline"
+      @close="onClose"
+    >
+      <template #delete>
         <DeleteButton
           ref="deleteBtn"
+          look="on-colour"
           label="Delete activity"
+          align="end"
+          within=".property-editor"
           :tick="plan == null"
-          bubble-side="above"
           @confirm="onDeleteConfirm"
+          @open="(_open: boolean, reach: number) => (trashReach = reach)"
         >
           <template #bubble="{ confirm }">
             <template v-if="plan">
@@ -840,8 +717,159 @@ onUnmounted(() => {
             </template>
           </template>
         </DeleteButton>
+      </template>
+    </ActivityBand>
+
+    <div class="editor-body" :inert="noting || undefined">
+        <p v-if="saveError" class="error error-line band-error">{{ saveError }}</p>
+        <MetroLine :colour="colour" :end="lineEnd">
+          <template #start>
+            <div class="sl">
+              <span class="label">{{ isEvent ? "At" : "Start" }}</span>
+              <DatePicker
+                look="station"
+                :text="startDate ? dayLabel(startDate) : ''"
+                :model-value="startDate"
+                label="Start date"
+                :disabled="plan != null"
+                @update:model-value="onStartDatePick"
+              />
+            </div>
+            <TimePicker
+              look="station"
+              :model-value="startTime"
+              label="Start time"
+              :step="5"
+              :disabled="plan != null"
+              @update:model-value="onStartTimePick"
+            />
+          </template>
+          <template #duration>
+            <strong class="num">{{ durationText }}</strong>
+            {{ isDoing ? "so far" : "on the line" }}<span v-if="plan"> · Set by the group</span>
+          </template>
+          <template #end>
+            <template v-if="isDoing">
+              <div class="sl"><span class="label">Now</span></div>
+              <div class="now-row">
+                <span class="now num">{{ nowText }}</span>
+                <button type="button" class="btn-primary" @click="stopDoingNow">End now</button>
+              </div>
+            </template>
+            <template v-else>
+              <div class="sl">
+                <span class="label">End</span>
+                <DatePicker
+                  look="station"
+                  :text="endDayText"
+                  :model-value="endDate"
+                  label="End date"
+                  :disabled="plan != null"
+                  @update:model-value="onEndDatePick"
+                />
+                <span v-if="endPlus" class="plus">{{ endPlus }}</span>
+              </div>
+              <TimePicker
+                look="station"
+                :model-value="endTime"
+                label="End time"
+                :step="5"
+                :disabled="plan != null"
+                @update:model-value="onEndTimePick"
+              />
+            </template>
+          </template>
+          <template v-if="plan" #group>
+            <span class="label">Group · {{ plan.name }}</span>
+            <div class="group-start">
+              <span class="label-sub">Starts</span>
+              <DatePicker
+                :model-value="groupStartDate"
+                label="Group start date"
+                @update:model-value="onGroupStartDatePick"
+              />
+              <TimePicker
+                :model-value="groupStartTime"
+                label="Group start time"
+                :step="5"
+                @update:model-value="onGroupStartTimePick"
+              />
+            </div>
+            <p class="plan-name"><span class="label-sub">Ends</span> {{ groupEndLabel }}</p>
+            <ul class="plan-members">
+              <li v-for="member in planMembers" :key="member.id">
+                <button type="button" class="plan-member" @click="jumpMember(member)">
+                  {{ member.topic }}
+                </button>
+              </li>
+            </ul>
+            <button type="button" class="btn-secondary" @click="confirmUngroup = true">Ungroup</button>
+          </template>
+          <template #tags>
+            <TagPicker
+              ref="tagPicker"
+              class="tags"
+              :model-value="categoryIds"
+              :disabled="plan != null"
+              @update:model-value="onTagIds"
+            >
+              <template #label><span class="label">Tags</span></template>
+            </TagPicker>
+          </template>
+          <template #kind>
+            <span class="label">Kind</span>
+            <div class="kind-switches">
+              <button
+                type="button"
+                class="kind-switch"
+                :disabled="plan != null || doingLocked"
+                :class="{ on: isDoing }"
+                @click="onDoingSwitch"
+              >
+                Doing
+              </button>
+              <button
+                type="button"
+                class="kind-switch"
+                :disabled="plan != null"
+                :class="{ on: isEvent }"
+                @click="onEventSwitch"
+              >
+                Event
+              </button>
+            </div>
+          </template>
+          <template #note>
+            <span class="label">Note</span>
+            <p class="note-preview">{{ notePreviewText || "Write a note…" }}</p>
+            <button type="button" class="btn-secondary note-open" @click="noting = true">
+              Open note <Icon name="chevron" class="up" />
+            </button>
+          </template>
+          <template #hint>
+            <p class="hint">Changes save automatically. Esc closes. Delete removes.</p>
+          </template>
+        </MetroLine>
       </div>
-    </div>
+
+      <section class="note-sheet" :class="{ on: noting }" aria-label="Note" :inert="!noting || undefined">
+        <div class="sheet-head">
+          <span class="label">Note</span>
+          <button type="button" class="btn-secondary" @click="noting = false">
+            Fold <Icon name="chevron" />
+          </button>
+        </div>
+        <div class="sheet-body">
+          <AoNoteEditor
+            v-if="selected"
+            :key="selected.id"
+            ref="noteEditorRef"
+            fill
+            :model-value="note"
+            @update:model-value="onNoteMarkdown"
+          />
+        </div>
+      </section>
 
     <DialogShell v-if="confirmSwap" title="End is before start" @cancel="cancelSwap">
       <p>
@@ -875,7 +903,6 @@ onUnmounted(() => {
 
 <style scoped>
 .property-editor {
-  /* existing anchor for plan block */
   position: relative;
   width: 100%;
   height: 100%;
@@ -887,76 +914,143 @@ onUnmounted(() => {
   font-family: var(--font-sans);
   box-sizing: border-box;
 }
-.editor-head-actions {
+/* The band over the page's top (S5.2): above the line, below an open picker (z 12). */
+.band-over {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 3;
+}
+.band-error {
+  margin: var(--u-1) var(--pad) 0;
+}
+/* The page scrolls the whole editor's height, its content starting under the band, so a picker's
+   clipping area takes in the band (S5.2); the line starts at the band's edge (S5.1). The thin 4px
+   Grey scrollbar, shown while pointing at or working in the page, runs below the band (Q10). */
+.editor-body {
+  position: absolute;
+  inset: 0;
+  display: block;
+  padding: var(--band-h) 0 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.editor-body:hover,
+.editor-body:focus-within {
+  scrollbar-color: var(--color-text-muted) transparent;
+}
+.editor-body::-webkit-scrollbar {
+  width: var(--scrollbar-w);
+}
+.editor-body::-webkit-scrollbar-track {
+  margin-top: var(--band-h);
+}
+.editor-body::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+.editor-body:hover::-webkit-scrollbar-thumb {
+  background: var(--color-text-muted);
+}
+/* A station: its label row (the date beside it), then its time. */
+.sl {
   display: flex;
   align-items: center;
   gap: var(--u-1);
-  flex-shrink: 0;
+  height: var(--control-h);
 }
-
-.btn-reveal {
-  white-space: nowrap;
+.plus {
+  font-size: var(--size-label);
+  line-height: var(--lh-label);
+  font-weight: 700;
+  padding: 0 calc(var(--u-1) / 2);
+  border-radius: var(--radius-control);
+  corner-shape: var(--corner-shape);
+  background: var(--color-text);
+  color: var(--color-on-accent);
 }
-
-.icon-btn:hover {
-  background: var(--color-border);
-}
-
-.field--row {
-  flex-direction: row;
+.now-row {
+  display: flex;
+  align-items: center;
   gap: var(--u-2);
+  height: calc(var(--u-1) * 5);
 }
-
-.grow {
-  flex: 1;
+.now {
+  font-size: var(--size-page);
+  line-height: var(--lh-page);
+  font-weight: 700;
 }
-
-.schedule-grid {
+.num {
+  font-variant-numeric: tabular-nums;
+}
+.group-start {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--u-2);
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--u-1);
+  width: 100%;
 }
-
+.tags {
+  width: 100%;
+}
 .kind-switches {
-  grid-column: 1 / -1;
   display: flex;
   gap: var(--u-1);
 }
-
-.doing-end {
-  cursor: pointer;
+.note-preview {
+  margin: 0;
+  color: var(--color-text-muted);
+  line-height: var(--lh-prose);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
-
-.label {
+.up {
+  transform: rotate(180deg);
+}
+.note-open,
+.sheet-head .btn-secondary {
   display: inline-flex;
   align-items: center;
-  gap: var(--u-1);
+  gap: calc(var(--u-1) / 2);
 }
-
-.overnight-tag {
-  font-size: var(--size-label);
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  text-transform: none;
-  color: var(--color-accent);
-  background: var(--color-bg);
-  padding: 0 var(--u-1);
-  border-radius: 2px;
-  line-height: var(--lh-label);
-}
-.swatch:hover {
-  filter: brightness(0.95);
-}
-
-.btn-secondary:hover {
-  background: var(--color-border);
-}
-
-.plan-block {
+/* The note's sheet (Q9): rises over the line while the band folds; Fold or Esc drops it. */
+.note-sheet {
+  position: absolute;
+  z-index: 2;
+  inset: var(--band-h) 0 0;
   display: flex;
   flex-direction: column;
-  gap: var(--u-1);
-  margin-bottom: var(--u-2);
+  background: var(--color-surface);
+  border-top: 1px solid var(--color-border);
+  transform: translateY(100%);
+  visibility: hidden;
+  transition:
+    transform var(--ed-fold-ms) var(--ed-ease),
+    visibility 0s linear var(--ed-fold-ms);
+}
+.note-sheet.on {
+  transform: none;
+  visibility: visible;
+  transition: transform var(--ed-fold-ms) var(--ed-ease);
+}
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--u-1) var(--pad);
+}
+.sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 var(--pad) var(--pad);
+}
+.btn-secondary:hover {
+  background: var(--color-border);
 }
 
 /* The delete bubble (T57 Q3, Q9): the question, then a warning or a plan member's two choices. */
@@ -977,7 +1071,6 @@ onUnmounted(() => {
   margin: 0;
   font-size: var(--size-body);
 }
-
 .plan-members {
   list-style: none;
   margin: 0;
@@ -985,8 +1078,8 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: var(--u-1);
+  width: 100%;
 }
-
 .plan-member {
   width: 100%;
   text-align: left;

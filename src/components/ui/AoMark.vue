@@ -3,26 +3,44 @@
 // Line ring–bar–ring, Dot one ring, Doing ring–bar–arrowhead (a solid notched arrowhead, our own
 // drawing after rare-ui's railtoc plane; approved on the judge sheet 2026-11-02; corners 2.5px, T51 U2). Holes take the
 // surface colour, so a zebra row that sets `--color-surface` gets matching holes. Kind from
-// `aoKind` / `memberKind`.
+// `aoKind` / `memberKind`. The arrowhead's shape comes from the canvas's one source
+// (`arrowOutline`, V3.4 T59 Q13), so a change there reaches every mark. `head`: the arrowhead alone,
+// `size` square, pointing `dir` (the property editor's running Doing: 24, down).
+import { computed } from "vue";
 import type { AoKind } from "../../lib/timeline/aoInterval";
+import { arrowSvgPath, arrowVertsPointing } from "../../lib/timeline/doingPaint/geometry";
 
-defineProps<{
-  kind: AoKind;
-  colour: string | null;
-}>();
+const props = withDefaults(
+  defineProps<{
+    kind: AoKind;
+    colour: string | null;
+    head?: boolean;
+    dir?: "right" | "down";
+    size?: number;
+  }>(),
+  { head: false, dir: "right", size: 16 },
+);
+
+/** The list mark's arrowhead: half 5 on (19, 8), pointing right. */
+const LIST_HEAD = arrowSvgPath(arrowVertsPointing(19, 8, 5, "right"), 5);
+const headPath = computed(() => {
+  const h = props.size / 2;
+  return arrowSvgPath(arrowVertsPointing(h, h, h, props.dir), h);
+});
 </script>
 
 <template>
   <svg
     class="ao-mark"
-    viewBox="0 0 24 16"
-    width="24"
-    height="16"
+    :viewBox="head ? `0 0 ${size} ${size}` : '0 0 24 16'"
+    :width="head ? size : 24"
+    :height="head ? size : 16"
     aria-hidden="true"
     focusable="false"
     :style="{ color: colour || 'var(--color-text-muted)' }"
   >
-    <template v-if="kind === 'dot'">
+    <path v-if="head" :d="headPath" fill="currentColor" />
+    <template v-else-if="kind === 'dot'">
       <circle cx="12" cy="8" r="4" fill="currentColor" />
       <circle cx="12" cy="8" r="2" class="hole" />
     </template>
@@ -34,11 +52,7 @@ defineProps<{
         <circle cx="19" cy="8" r="4" fill="currentColor" />
         <circle cx="19" cy="8" r="2" class="hole" />
       </template>
-      <path
-        v-else
-        d="M21.764 6.882L16.236 4.118Q14 3 14.936 5.318L16.02 8L14.936 10.682Q14 13 16.236 11.882L21.764 9.118Q24 8 21.764 6.882Z"
-        fill="currentColor"
-      />
+      <path v-else :d="LIST_HEAD" fill="currentColor" />
     </template>
   </svg>
 </template>

@@ -7,6 +7,11 @@ import GroupsLibraryView from "../views/library/GroupsLibraryView.vue";
 import GroupSandboxView from "../views/GroupSandboxView.vue";
 import SettingsView from "../views/SettingsView.vue";
 
+/** Dev only (V3.4 T59 S1.6): new looks on their own page; not in the production build. */
+const devRoutes = import.meta.env.DEV
+  ? [{ path: "/dev/looks", name: "dev-looks", component: () => import("../views/dev/LooksView.vue") }]
+  : [];
+
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
@@ -39,5 +44,6 @@ export const router = createRouter({
       ],
     },
     { path: "/settings", name: "settings", component: SettingsView },
+    ...devRoutes,
   ],
 });

@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest";
 import {
   addMonths,
   closeDate,
+  dayLabel,
   daysIn,
   keyDate,
   monthGrid,
@@ -174,5 +175,12 @@ describe("the calendar", () => {
   test("days and months are named for screen readers", () => {
     expect(spokenDate("2026-11-07")).toBe("Saturday, 7 November 2026");
     expect(monthLabel("2026-11-01")).toBe("November 2026");
+  });
+});
+
+describe("a station's date text (T59)", () => {
+  test("weekday, day and month, short", () => {
+    expect(dayLabel("2026-09-15")).toBe("Tue 15 Sep");
+    expect(dayLabel("2026-09-16")).toBe("Wed 16 Sep");
   });
 });

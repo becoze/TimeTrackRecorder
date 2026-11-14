@@ -133,3 +133,26 @@
   line-height: var(--lh-body);
   color: var(--color-text);
 }
+
+/* On an activity's colour (V3.4 T59 Q8, CP-21; the property editor's band). The surface sets
+   data-on="ink" or "paper" (lib/timeline/onColour.ts: the one with more contrast); its text and
+   icons take that colour, its controls fill it at 16% (28% on hover), and the focus ring is drawn
+   in it. Floating surfaces on it (a picker's box, a delete bubble) keep the app's own colours. */
+.on-colour {
+  --on: var(--color-text);
+  --on-fill: color-mix(in srgb, var(--on) 16%, transparent);
+  --on-fill-hover: color-mix(in srgb, var(--on) 28%, transparent);
+  color: var(--on);
+}
+.on-colour[data-on="paper"] {
+  --on: var(--color-surface);
+}
+.on-colour :focus-visible {
+  outline-color: var(--on);
+}
+.on-colour .surface-float {
+  color: var(--color-text);
+}
+.on-colour .surface-float :focus-visible {
+  outline-color: var(--color-mark);
+}

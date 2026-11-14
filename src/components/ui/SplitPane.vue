@@ -18,6 +18,8 @@ const MIN_PANE_PX = 304;
 defineProps<{
   /** Accessible name of the gutter, e.g. "Resize timeline and review". */
   gutterLabel: string;
+  /** The info pane's content as a soft block (Home, V3.4 T59 Q16). */
+  soft?: boolean;
 }>();
 
 const { effectiveReduce } = useReduceMotion();
@@ -102,7 +104,7 @@ onUnmounted(() => {
       @pointerdown="onGutterPointerDown"
     />
 
-    <div class="pane pane-info" data-grid="slot">
+    <div class="pane pane-info" :class="{ 'pane-info--soft': soft }" data-grid="slot">
       <Transition :name="infoTransitionName" :mode="infoPaneTransition.vueMode">
         <slot name="info" />
       </Transition>
@@ -146,6 +148,13 @@ onUnmounted(() => {
   background: var(--color-bg);
 }
 
+/* Home's info pane is a soft block (V3.4 T59 Q16): the editor or Review takes the block corners
+   and is clipped to them; the sandbox's stays square. */
+.pane-info--soft > :deep(*) {
+  border-radius: var(--radius-block);
+  corner-shape: var(--corner-shape);
+  overflow: hidden;
+}
 /* The editor or summary fills the info pane. */
 .pane-info > :deep(*) {
   width: 100%;

@@ -702,17 +702,35 @@ async function surfaceScenes(page, manifest, dir) {
     await settle(page);
     return openDelete(".sandbox-head");
   });
-  // The editor's danger zone: opens right, the bubble above with its warning.
+  // The property editor's trash, on the band (V3.4 T59): the bubble below with its warning.
   await scene(page, dir, "editor-delete-open", async () => {
     await openHomeAt(page, manifest.editorActivityId, manifest.date);
     await page.locator(".activity-row", { hasText: "Deep work" }).click();
-    return openDelete(".danger-zone");
+    return openDelete(".property-editor .band");
+  });
+  // The property editor (V3.4 T59): the band's Colour open (the 20 swatches); a Dot's one "At"
+  // station; a plan member's Group stop with its times locked.
+  await scene(page, dir, "editor-colour-open", async () => {
+    await openHomeAt(page, manifest.editorActivityId, manifest.date);
+    await page.locator(".activity-row", { hasText: "Deep work" }).click();
+    await page.locator(".band button", { hasText: "Colour" }).click();
+    await page.locator(".band .grow.on").waitFor();
+  });
+  await scene(page, dir, "editor-event", async () => {
+    await openHomeAt(page, manifest.editorActivityId, manifest.date);
+    await page.locator(".activity-row", { hasText: "Lunch" }).click();
+    await page.locator(".property-editor .metro").waitFor();
+  });
+  await scene(page, dir, "editor-plan", async () => {
+    await openHomeAt(page, manifest.editorActivityId, manifest.date);
+    await page.locator(".activity-row", { hasText: "Stretch" }).click();
+    await page.locator(".property-editor .plan-members").waitFor();
   });
   // A plan member: the bubble's two choices, no tick.
   await scene(page, dir, "editor-delete-plan", async () => {
     await openHomeAt(page, manifest.editorActivityId, manifest.date);
     await page.locator(".activity-row", { hasText: "Stretch" }).click();
-    return openDelete(".danger-zone");
+    return openDelete(".property-editor .band");
   });
   // The editor's time picker (V3.4 T52): Start time in Type (a click on its digits) and in Scroll
   // (its pen). Esc cancels, so nothing is saved.
@@ -840,6 +858,49 @@ async function dragGutter(page, dx) {
   await page.mouse.up();
 }
 
+/**
+ * The property editor's new looks on the dev page (V3.4 T59 S1.6): at rest; the station time in
+ * Type and in Scroll; the station date open; the Doing heads; the on-colour template chip open.
+ * Esc closes each.
+ */
+async function looksScenes(page, dir) {
+  const openLooks = async () => {
+    await page.goto(`${DEV_URL}/dev/looks`);
+    await settle(page);
+  };
+  const start = "[role='group'][aria-label='Start time']";
+  await scene(page, dir, "dev-looks", openLooks);
+  await scene(page, dir, "dev-looks-time-type", async () => {
+    await openLooks();
+    await page.locator(`${start} .picker__hit`).click();
+    await page.locator(`${start} input[aria-label='Hours']`).waitFor();
+    return () => page.keyboard.press("Escape");
+  });
+  await scene(page, dir, "dev-looks-time-scroll", async () => {
+    await openLooks();
+    await page.locator(`${start} [aria-label='Edit time']`).click();
+    await page.locator(`${start} .tp__wheel`).first().waitFor();
+    return () => page.keyboard.press("Escape");
+  });
+  await scene(page, dir, "dev-looks-date", async () => {
+    await openLooks();
+    await page.locator("[role='group'][aria-label='Start date'] .picker__hit").click();
+    await page.locator("[role='group'][aria-label='Start date'] .dp__weeks").waitFor();
+    return () => page.keyboard.press("Escape");
+  });
+  // The Doing heads: the list mark's, pointing right, and the station's, 24px pointing down (Q13).
+  await scene(page, dir, "dev-looks-doing", async () => {
+    await openLooks();
+    await page.locator(".doing").scrollIntoViewIfNeeded();
+  });
+  await scene(page, dir, "dev-looks-template", async () => {
+    await openLooks();
+    await page.locator(".band [role='combobox'][aria-label='Template']").first().click();
+    await page.locator(".band .lp__row").first().waitFor();
+    return () => page.keyboard.press("Escape");
+  });
+}
+
 /** Popover and screen shells (T49): the three pop-ups and a resized split on both pages. */
 async function shellScenes(page, manifest, dir) {
   const openSandbox = async () => {
@@ -922,6 +983,7 @@ async function captureScenes(page, manifest, dir) {
   await shellScenes(page, manifest, dir);
   await surfaceScenes(page, manifest, dir);
   await squircleScenes(page, manifest, dir);
+  await looksScenes(page, dir);
 
   // Last, because it edits the fixture: write a note in Markdown and render it (markdown-it +
   // Tiptap), where a CSP style or script rule would bite first. Filling the Source tab is
@@ -929,6 +991,9 @@ async function captureScenes(page, manifest, dir) {
   if (["editor-note", "editor-note-source"].some(wanted)) {
     await openHomeAt(page, manifest.editorActivityId, manifest.date);
     await page.locator(".activity-row", { hasText: "Deep work" }).click();
+    // The note opens as a sheet over the line (V3.4 T59 Q9).
+    await page.locator(".property-editor button", { hasText: "Open note" }).click();
+    await page.locator(".note-sheet.on").waitFor();
     await page.locator(".note-tab", { hasText: "Source" }).click();
     const source = page.locator(".note-panel--source");
     await source.scrollIntoViewIfNeeded();
