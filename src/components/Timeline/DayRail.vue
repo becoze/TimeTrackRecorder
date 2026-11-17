@@ -373,6 +373,8 @@ defineExpose({ railEl, cancelPickCoast });
   gap: 0;
   pointer-events: none;
   will-change: transform;
+  /* The rail unit's slot cap (tokens.css "Day rail type", V3.4 T61) reads this box's height. */
+  container-type: size;
 }
 
 .day-rail__slot {

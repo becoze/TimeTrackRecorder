@@ -83,9 +83,12 @@
 
   /*
    * Day rail type (V3.2 T29, blueprint §3): one rail unit scales every number, the stamp's bar and
-   * its gaps; labels stay --size-label. 16px at an 800px-tall window and up.
+   * its gaps; labels stay --size-label. The unit is capped by the slot (V3.4 T61): 16px while a
+   * slot (the rail's track over 7) holds the whole stamp, month label + 3.43125u (gaps 3 × 0.25u,
+   * day box 3.3u × 0.8125), then it shrinks with the slot, down to 10px. `cqh` resolves against
+   * the track (`DayRail.vue`, a size container); outside it these tokens would follow the window.
    */
-  --rail-u: clamp(10px, 2vh, 16px);
+  --rail-u: clamp(10px, (100cqh / 7 - var(--size-label)) / 3.43125, 16px);
   --size-rail-near: calc(var(--rail-u) * 1.47);
   --size-rail-mid: calc(var(--rail-u) * 1.33);
   --size-rail-far: calc(var(--rail-u) * 1.19);
