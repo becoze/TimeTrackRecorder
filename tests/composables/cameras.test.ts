@@ -45,18 +45,18 @@ afterEach(() => {
 });
 
 describe("sandbox camera (relative days, spacer)", () => {
-  test("jump to a day centres its noon; zoom keeps the minute under the anchor; zoom caps at 300%", async () => {
+  test("jump to a day centres its noon; zoom keeps the minute under the anchor; zoom caps at 200%", async () => {
     const { group: cam } = await fresh(true);
     cam.resetSession();
     cam.setViewportHeight(1000);
     expect(cam.takePendingScroll()).toBe(0);
-    cam.jumpToDay(2); // 300%: a day is 9,000 px below a 500 px spacer
+    cam.jumpToDay(2); // 150% (a day is 6 viewports at 100%, V3.4 T60): a day is 9,000 px below a 500 px spacer
     expect([cam.takePendingScroll(), cam.focusedDay.value, cam.dayBrowseProgress.value]).toEqual([13500, 2, 1]);
     cam.setScrollTop(13500);
-    cam.setZoom(100);
+    cam.setZoom(50);
     expect(cam.takePendingScroll()).toBe(4500);
     cam.nudgeZoom(50);
-    expect(cam.zoomPercent.value).toBe(300);
+    expect(cam.zoomPercent.value).toBe(200);
   });
 
   test("day-pick: axis hidden, spacer padded, browse clamped to Day 1–7, exit lands on the centre hour", async () => {
@@ -65,11 +65,11 @@ describe("sandbox camera (relative days, spacer)", () => {
     cam.setViewportHeight(1000);
     cam.jumpToDay(1);
     cam.setScrollTop(cam.takePendingScroll() ?? 0);
-    cam.enterDayPick(40);
+    cam.enterDayPick(20);
     expect([cam.dayPickActive.value, cam.axisChromeVisible.value, cam.zoomPercent.value, cam.spacerPx.value]).toEqual([
       true,
       false,
-      40,
+      20,
       3600,
     ]);
     cam.nudgeDayBrowse(1.4);
@@ -80,19 +80,19 @@ describe("sandbox camera (relative days, spacer)", () => {
     expect([cam.dayPickActive.value, cam.axisChromeVisible.value, cam.zoomPercent.value, cam.focusedDay.value]).toEqual([
       false,
       true,
-      300,
+      150,
       7,
     ]);
     expect(cam.takePendingScroll()).toBe(58500); // Day 7 noon centred
   });
 
-  test("motion on: day-pick zoom springs down, settle springs to the nearest day, exit restores 300%", async () => {
+  test("motion on: day-pick zoom springs down, settle springs to the nearest day, exit restores 150%", async () => {
     const { group: cam } = await fresh(false);
     cam.resetSession();
     cam.setViewportHeight(1000);
-    cam.enterDayPick(40);
+    cam.enterDayPick(20);
     runUntilIdle();
-    expect(cam.zoomPercent.value).toBe(40);
+    expect(cam.zoomPercent.value).toBe(20);
     cam.nudgeDayBrowse(1.4);
     let rested = false;
     cam.settleDayBrowse(() => (rested = true));
@@ -100,14 +100,14 @@ describe("sandbox camera (relative days, spacer)", () => {
     expect([rested, cam.dayBrowseProgress.value, cam.focusedDay.value]).toEqual([true, 1, 2]);
     cam.exitDayPick();
     runUntilIdle();
-    expect([cam.dayPickActive.value, cam.axisChromeVisible.value, cam.zoomPercent.value]).toEqual([false, true, 300]);
+    expect([cam.dayPickActive.value, cam.axisChromeVisible.value, cam.zoomPercent.value]).toEqual([false, true, 150]);
   });
 
   test("jumping to an absolute minute leaves day-pick and focuses its day", async () => {
     const { group: cam } = await fresh(true);
     cam.resetSession();
     cam.setViewportHeight(1000);
-    cam.enterDayPick(40);
+    cam.enterDayPick(20);
     cam.jumpToAbs(3 * 1440 + 60);
     // Day-pick is left first, then the scroll is measured: Day 4 01:00 centred (T42, D9; was 6750).
     expect([cam.dayPickActive.value, cam.focusedDay.value, cam.takePendingScroll()]).toEqual([false, 4, 27375]);
@@ -119,20 +119,20 @@ describe("Home viewport (date axis, 801-day strip)", () => {
     const { home: vp, timeMath } = await fresh(true);
     vp.setViewportHeight(1000);
     vp.takePendingScroll();
-    vp.jumpToDate("2026-09-15", 720); // today is day 400 of the strip; 100%: 3,000 px a day
-    expect([vp.takePendingScroll(), vp.focusedDate.value]).toEqual([1201000, "2026-09-15"]);
+    vp.jumpToDate("2026-09-15", 720); // today is day 400 of the strip; 100%: 6,000 px a day (T60)
+    expect([vp.takePendingScroll(), vp.focusedDate.value]).toEqual([2402500, "2026-09-15"]);
     vp.jumpToDate("2026-09-15", 0);
-    expect(vp.takePendingScroll()).toBe(1199920);
+    expect(vp.takePendingScroll()).toBe(2399920);
     vp.jumpToDate("2029-06-11", 720);
-    expect([vp.originDate.value, vp.takePendingScroll()]).toEqual([timeMath.addDays("2029-06-11", -400), 1201000]);
+    expect([vp.originDate.value, vp.takePendingScroll()]).toEqual([timeMath.addDays("2029-06-11", -400), 2402500]);
   });
 
   test("zoom keeps the date and minute under the anchor; zoom caps at 200%", async () => {
     const { home: vp } = await fresh(true);
     vp.setViewportHeight(1000);
-    vp.setScrollTop(1201000);
+    vp.setScrollTop(2402500);
     vp.setZoom(50);
-    expect(vp.takePendingScroll()).toBe(600250);
+    expect(vp.takePendingScroll()).toBe(1201000);
     vp.nudgeZoom(100);
     expect(vp.zoomPercent.value).toBe(200);
   });
@@ -142,13 +142,13 @@ describe("Home viewport (date axis, 801-day strip)", () => {
     vp.setViewportHeight(1000);
     vp.jumpToDate("2026-09-15", 720);
     vp.setScrollTop(vp.takePendingScroll() ?? 0);
-    vp.enterDayPick(40);
-    expect([vp.dayPickActive.value, vp.axisChromeVisible.value, vp.zoomPercent.value]).toEqual([true, false, 40]);
+    vp.enterDayPick(20);
+    expect([vp.dayPickActive.value, vp.axisChromeVisible.value, vp.zoomPercent.value]).toEqual([true, false, 20]);
     vp.nudgeDayBrowse(2.2);
     expect(vp.focusedDate.value).toBe("2026-09-17");
     vp.exitDayPickAtCentreHour();
     expect([vp.dayPickActive.value, vp.zoomPercent.value, vp.focusedDate.value]).toEqual([false, 100, "2026-09-17"]);
-    expect(vp.takePendingScroll()).toBe(1207625); // 17 Sep 17:00 centred
+    expect(vp.takePendingScroll()).toBe(2415750); // 17 Sep 17:00 centred
   });
 
   test("canvas follow: the canvas at now springs to the armed date next frame; one that leaves first does not", async () => {
@@ -158,7 +158,7 @@ describe("Home viewport (date axis, 801-day strip)", () => {
     vp.armCanvasFollow("2026-09-10", 600);
     vp.noteCanvasAtNow();
     runFrames(1);
-    expect([vp.focusedDate.value, vp.takePendingScroll()]).toEqual(["2026-09-10", 1185750]);
+    expect([vp.focusedDate.value, vp.takePendingScroll()]).toEqual(["2026-09-10", 2372000]);
     vp.armCanvasFollow("2026-09-12", 600);
     vp.noteCanvasAtNow();
     vp.clearCanvasAtNow();
@@ -169,11 +169,11 @@ describe("Home viewport (date axis, 801-day strip)", () => {
   test("motion on: Now leaves day-pick and springs to now", async () => {
     const { home: vp } = await fresh(false);
     vp.setViewportHeight(1000);
-    vp.enterDayPick(40);
+    vp.enterDayPick(20);
     runUntilIdle();
     vp.jumpToNow();
     expect([vp.dayPickActive.value, vp.zoomPercent.value]).toEqual([false, 100]);
     runUntilIdle();
-    expect(vp.takePendingScroll()).toBeCloseTo(1200812.5, 0); // 10:30 centred
+    expect(vp.takePendingScroll()).toBeCloseTo(2402125, 0); // 10:30 centred
   });
 });

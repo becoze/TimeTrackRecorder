@@ -1,27 +1,28 @@
 import { GROUP_MAX_ABS_MIN, latestMinutes } from "./group";
 import { assignLanes } from "./laneLayout";
 import { isDoingEnd } from "./doing";
-import { SNAP_MINUTES } from "./timeMath";
+import { FINE_SNAP_MINUTES } from "./timeMath";
 import type { ActivityObject } from "../models/types";
 import type { ManipState } from "./canvasKit/types";
 
 /**
- * A plan member dragged on Home moves the whole plan: the start delta snapped to 5 minutes, no
- * soft join. Its ends don't resize ("skip": nothing to settle).
+ * A plan member dragged on Home moves the whole plan: the start delta snapped to `step` minutes
+ * (the zoom's unit, T60), no soft join. Its ends don't resize ("skip": nothing to settle).
  */
 export function planDragCommit(
   m: Pick<ManipState, "mode" | "previewStartAbs" | "originStartAbs" | "originEndAbs">,
+  step: number,
 ): { startAbs: number; endAbs: number } | "skip" {
   if (m.mode !== "move" && m.mode !== "dot") return "skip";
-  const deltaMin = Math.round((m.previewStartAbs - m.originStartAbs) / SNAP_MINUTES) * SNAP_MINUTES;
+  const deltaMin = Math.round((m.previewStartAbs - m.originStartAbs) / step) * step;
   return { startAbs: m.originStartAbs + deltaMin, endAbs: m.originEndAbs + deltaMin };
 }
 
-/** Nearest 5-minute local instant, as UTC ISO. */
+/** Nearest whole-minute local instant, as UTC ISO (T60; was 5 minutes). */
 export function snapNowIso(now: Date = new Date()): string {
   const local = new Date(now.getTime());
-  const mins = local.getHours() * 60 + local.getMinutes();
-  const snapped = Math.round(mins / SNAP_MINUTES) * SNAP_MINUTES;
+  const mins = local.getHours() * 60 + local.getMinutes() + local.getSeconds() / 60;
+  const snapped = Math.round(mins / FINE_SNAP_MINUTES) * FINE_SNAP_MINUTES;
   local.setSeconds(0, 0);
   local.setHours(0, 0, 0, 0);
   local.setMinutes(snapped);

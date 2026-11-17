@@ -369,8 +369,13 @@ function paintTimePill(frame: PaintFrame, label: string, anchorX: number, y: num
   ctx.fillText(label, x + (w + 10) / 2, y);
 }
 
-/** The ghost of a Line / Dot being drawn, with its snapped time. */
-export function paintDrawGhost(frame: PaintFrame, preview: DrawPreview, stamp: (abs: number) => string) {
+/** The ghost of a Line / Dot being drawn, with its time snapped to `step` minutes (the zoom's unit). */
+export function paintDrawGhost(
+  frame: PaintFrame,
+  preview: DrawPreview,
+  stamp: (abs: number) => string,
+  step: number,
+) {
   const { c } = frame;
   const spineX = clampGhostSpineX(preview.spineX, frame.cssW);
   const a = Math.min(preview.startAbs, preview.endAbs);
@@ -392,20 +397,21 @@ export function paintDrawGhost(frame: PaintFrame, preview: DrawPreview, stamp: (
     labelMaxW: 120,
     c: { select: c.select, text: c.text, muted: c.muted },
   });
-  const snapA = stamp(snapAbsMinutes(a));
-  const label = isDot ? snapA : `${snapA} – ${stamp(snapAbsMinutes(b))}`;
+  const snapA = stamp(snapAbsMinutes(a, step));
+  const label = isDot ? snapA : `${snapA} – ${stamp(snapAbsMinutes(b, step))}`;
   paintTimePill(frame, label, spineX + DOT_RADIUS + 10, isDot ? y0 : (y0 + y1) / 2, c.preview);
 }
 
-/** Snapped time beside an activity being moved or resized (`spineX`: its animated spine). */
+/** Snapped time beside an activity being moved or resized (`spineX`: its animated spine; `step`: the zoom's unit). */
 export function paintManipIndicator(
   frame: PaintFrame,
   m: ManipState,
   spineX: number,
   stamp: (abs: number) => string,
+  step: number,
 ) {
-  const start = stamp(snapAbsMinutes(m.previewStartAbs));
-  const end = stamp(snapAbsMinutes(m.previewEndAbs));
+  const start = stamp(snapAbsMinutes(m.previewStartAbs, step));
+  const end = stamp(snapAbsMinutes(m.previewEndAbs, step));
   let abs = (m.previewStartAbs + m.previewEndAbs) / 2;
   let label = `${start} – ${end}`;
   if (m.mode === "resize-start" || m.mode === "dot") {

@@ -41,14 +41,16 @@ function pullOntoPartner(
 }
 
 /**
- * Soft-join pull + 5-min snap. `spans` are minutes relative to `joinDayStartAbs`
- * (Home: that midnight; sandbox: 0).
+ * Soft-join pull + a snap to `step` minutes (the zoom's unit, T60). `spans` are minutes relative
+ * to `joinDayStartAbs` (Home: that midnight; sandbox: 0).
  */
 export function applySoftJoinSnap(
   m: ManipState,
   joinDayStartAbs: number,
   spans: JunctionSpanInput[],
+  step: number,
 ): { startAbs: number; endAbs: number } {
+  const snapAbs = (abs: number) => snapAbsMinutes(abs, step);
   let raw = { startAbs: m.previewStartAbs, endAbs: m.previewEndAbs };
   const soft = softJoinContextFromManip(m);
   const snap = soft ? findJoinSnapTarget(spans, soft) : null;
@@ -57,11 +59,11 @@ export function applySoftJoinSnap(
   }
   if (m.mode === "move") {
     const duration = Math.abs(raw.endAbs - raw.startAbs);
-    const startAbs = snapAbsMinutes(Math.min(raw.startAbs, raw.endAbs));
+    const startAbs = snapAbs(Math.min(raw.startAbs, raw.endAbs));
     return { startAbs, endAbs: startAbs + duration };
   }
   return {
-    startAbs: Math.min(snapAbsMinutes(raw.startAbs), snapAbsMinutes(raw.endAbs)),
-    endAbs: Math.max(snapAbsMinutes(raw.startAbs), snapAbsMinutes(raw.endAbs)),
+    startAbs: Math.min(snapAbs(raw.startAbs), snapAbs(raw.endAbs)),
+    endAbs: Math.max(snapAbs(raw.startAbs), snapAbs(raw.endAbs)),
   };
 }

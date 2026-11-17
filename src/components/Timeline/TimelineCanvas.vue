@@ -18,7 +18,6 @@ import {
   RING_STROKE_W,
   ROUND_CORNER_FRAC,
 } from "../../lib/timeline/canvasKit/metrics";
-import { snapAbsMinutes } from "../../lib/timeline/canvasKit/clock";
 import { canvasFont } from "../../lib/timeline/canvasKit/font";
 import { HOME_LANES_KEY } from "../../lib/timeline/canvasKit/lanePrefs";
 import type { GridDay } from "../../lib/timeline/canvasKit/axisLoadIn";
@@ -47,7 +46,6 @@ import {
   MINUTES_PER_DAY,
   minutesOfDay,
   parseLocalDate,
-  SNAP_MINUTES,
   todayLocal,
   yWithinDay,
 } from "../../lib/timeline/timeMath";
@@ -192,9 +190,9 @@ async function persistSpan(id: number, startAbs: number, endAbs: number) {
   });
 }
 
-/** A plan member moved: the whole plan shifts by the snapped delta. */
+/** A plan member moved: the whole plan shifts by the delta, already snapped by `planDragCommit`. */
 async function shiftPlanBy(instanceId: number, settled: YSettleState) {
-  const deltaMin = Math.round((settled.commitStartAbs - settled.originStartAbs) / SNAP_MINUTES) * SNAP_MINUTES;
+  const deltaMin = Math.round(settled.commitStartAbs - settled.originStartAbs);
   if (deltaMin === 0) return;
   try {
     await shiftPlan(instanceId, deltaMin * 60_000);
@@ -459,7 +457,6 @@ const shell = useCanvasShell<ActivityObject>({
   camera: { ...viewport, syncFocusedFromScroll: viewport.syncFocusedDateFromScroll },
   clock: {
     absAtY: absMinutesAtContentY,
-    snap: snapAbsMinutes,
     clamp: clampAbs,
     maxAbs: maxAbsMinutes,
   },
@@ -503,7 +500,7 @@ const shell = useCanvasShell<ActivityObject>({
     }
   },
   // A plan member moves the whole plan: snapped delta, no soft join; its ends don't resize.
-  commitSnap: (m) => (linkOf(m.id) == null ? null : planDragCommit(m)),
+  commitSnap: (m, step) => (linkOf(m.id) == null ? null : planDragCommit(m, step)),
   onSelect: (id) => {
     void select(id);
   },

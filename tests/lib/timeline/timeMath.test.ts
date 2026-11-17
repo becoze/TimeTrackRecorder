@@ -18,23 +18,28 @@ import {
   showHalfHourTicks,
   snapMinutes,
   snapProgressToHour,
+  snapStepFor,
   yWithinDay,
 } from "../../../src/lib/timeline/timeMath";
 
 describe("zoom and heights", () => {
-  test("clampZoom steps to 10 and clamps to 10..200 (or a custom max)", () => {
-    expect(clampZoom(104)).toBe(100);
-    expect(clampZoom(105)).toBe(110);
-    expect(clampZoom(3)).toBe(10);
+  test("clampZoom steps to 5 and clamps to 5..200 (or a custom max) (T60)", () => {
+    expect(clampZoom(102)).toBe(100);
+    expect(clampZoom(103)).toBe(105);
+    expect(clampZoom(2)).toBe(5);
     expect(clampZoom(999)).toBe(200);
     expect(clampZoom(999, 300)).toBe(300);
   });
 
-  test("a day is 3 viewports tall at 100%; hours are a 24th", () => {
-    expect(dayHeightPx(100, 800)).toBe(2400);
-    expect(dayHeightPx(50, 800)).toBe(1200);
-    expect(dayHeightPx(100, 0)).toBe(3); // viewport floor of 1px
-    expect(hourHeightPx(100, 800)).toBe(100);
+  test("a day is 6 viewports tall at 100% (T60; was 3); hours are a 24th", () => {
+    expect(dayHeightPx(100, 800)).toBe(4800);
+    expect(dayHeightPx(50, 800)).toBe(2400);
+    expect(dayHeightPx(100, 0)).toBe(6); // viewport floor of 1px
+    expect(hourHeightPx(100, 800)).toBe(200);
+  });
+
+  test("the canvas snap unit is 1 minute from 1.5 px a minute (90 px an hour), else 5 (T60)", () => {
+    expect([200, 90, 89.9, 10].map(snapStepFor)).toEqual([1, 1, 5, 5]);
   });
 
   test("axis label density follows pixels per hour", () => {
@@ -85,11 +90,12 @@ describe("time strings and snapping", () => {
     expect(formatHourLabel(7)).toBe("07:00");
   });
 
-  test("snapMinutes uses a 5-minute grid clamped to 0..1440", () => {
-    expect(snapMinutes(487)).toBe(485);
-    expect(snapMinutes(487.5)).toBe(490);
+  test("snapMinutes uses a 1-minute grid by default (T60), clamped to 0..1440", () => {
+    expect(snapMinutes(487.4)).toBe(487);
+    expect(snapMinutes(487.5)).toBe(488);
     expect(snapMinutes(-3)).toBe(0);
     expect(snapMinutes(1443)).toBe(1440);
+    expect(snapMinutes(487, 5)).toBe(485);
     expect(snapMinutes(50, 15)).toBe(45);
   });
 
@@ -104,15 +110,15 @@ describe("time strings and snapping", () => {
 
 describe("y geometry", () => {
   test("yWithinDay clamps minutes to the day", () => {
-    expect(yWithinDay(720, 100, 800)).toBe(1200);
+    expect(yWithinDay(720, 100, 800)).toBe(2400);
     expect(yWithinDay(-10, 100, 800)).toBe(0);
-    expect(yWithinDay(2000, 100, 800)).toBe(2400);
+    expect(yWithinDay(2000, 100, 800)).toBe(4800);
   });
 
   test("absoluteY and dateAndMinutesAtY are inverses", () => {
     const y = absoluteY("2026-10-01", "2026-10-03", 600, 100, 800);
-    expect(y).toBe(2 * 2400 + 1000);
+    expect(y).toBe(2 * 4800 + 2000);
     expect(dateAndMinutesAtY("2026-10-01", y, 100, 800)).toEqual({ date: "2026-10-03", minutes: 600 });
-    expect(dateAndMinutesAtY("2026-10-01", -1200, 100, 800)).toEqual({ date: "2026-09-30", minutes: 720 });
+    expect(dateAndMinutesAtY("2026-10-01", -2400, 100, 800)).toEqual({ date: "2026-09-30", minutes: 720 });
   });
 });

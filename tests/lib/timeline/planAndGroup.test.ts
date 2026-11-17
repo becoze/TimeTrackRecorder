@@ -59,17 +59,18 @@ const ao = (id: number, start_at: string, end_at: string, topic = `t${id}`): Act
 });
 
 describe("planMath", () => {
-  test("planDragCommit: a plan member's move snaps the delta to 5 minutes; its ends don't resize (T41)", () => {
-    const m = { originStartAbs: 600, originEndAbs: 660, previewStartAbs: 607 };
-    expect(planDragCommit({ ...m, mode: "move" })).toEqual({ startAbs: 605, endAbs: 665 });
-    expect(planDragCommit({ ...m, mode: "dot" })).toEqual({ startAbs: 605, endAbs: 665 });
-    expect(planDragCommit({ ...m, mode: "resize-end" })).toBe("skip");
+  test("planDragCommit: a plan member's move snaps the delta to the zoom's unit; its ends don't resize (T41, T60)", () => {
+    const m = { originStartAbs: 600, originEndAbs: 660, previewStartAbs: 607.3 };
+    expect(planDragCommit({ ...m, mode: "move" }, 1)).toEqual({ startAbs: 607, endAbs: 667 });
+    expect(planDragCommit({ ...m, mode: "move" }, 5)).toEqual({ startAbs: 605, endAbs: 665 });
+    expect(planDragCommit({ ...m, mode: "dot" }, 5)).toEqual({ startAbs: 605, endAbs: 665 });
+    expect(planDragCommit({ ...m, mode: "resize-end" }, 1)).toBe("skip");
   });
 
-  test("snapNowIso rounds local now to 5 minutes", () => {
-    const now = new Date(2026, 0, 1, 9, 7, 40);
-    expect(snapNowIso(now)).toBe(localDateMinutesToUtcIso("2026-01-01", 9 * 60 + 5));
-    expect(snapNowIso(new Date(2026, 0, 1, 9, 8))).toBe(localDateMinutesToUtcIso("2026-01-01", 9 * 60 + 10));
+  test("snapNowIso rounds local now to the nearest minute (T60)", () => {
+    expect(snapNowIso(new Date(2026, 0, 1, 9, 7, 40))).toBe(localDateMinutesToUtcIso("2026-01-01", 9 * 60 + 8));
+    expect(snapNowIso(new Date(2026, 0, 1, 9, 7, 20))).toBe(localDateMinutesToUtcIso("2026-01-01", 9 * 60 + 7));
+    expect(snapNowIso(new Date(2026, 0, 1, 9, 8))).toBe(localDateMinutesToUtcIso("2026-01-01", 9 * 60 + 8));
   });
 
   test("addMinutesIso adds real minutes and rejects bad input", () => {
@@ -163,7 +164,7 @@ describe("group summary", () => {
   });
 
   test("import stamp goes after the latest end, or parks at the floor's end", () => {
-    expect(importStampOffset([{ offset_min: 0, duration_min: 62 }])).toBe(60); // snapped
+    expect(importStampOffset([{ offset_min: 0, duration_min: 62 }])).toBe(62); // whole minutes (T60; was 60)
     expect(importStampOffset([{ offset_min: GROUP_MAX_ABS_MIN - 10, duration_min: 0 }])).toBe(
       GROUP_MAX_ABS_MIN - GROUP_IMPORT_DURATION_MIN,
     );

@@ -25,12 +25,13 @@ import {
   type GridStyle,
   type PaintFrame,
 } from "../lib/timeline/canvasKit/paintPasses";
+import { snapAbsMinutes } from "../lib/timeline/canvasKit/clock";
 import { applySoftJoinSnap, softJoinContextFromManip } from "../lib/timeline/canvasKit/resolveManipCommit";
 import type { Clock, HitResult, HitSpan, ManipState } from "../lib/timeline/canvasKit/types";
 import { createScrollCoast, wheelDeltaPixels } from "../lib/timeline/inertialCoast";
 import { assignLanes, type TimedSpan } from "../lib/timeline/laneLayout";
 import { prefersReducedMotion } from "../lib/timeline/spring";
-import { dayHeightPx, hourHeightPx, hourLabelStep, showHalfHourTicks } from "../lib/timeline/timeMath";
+import { dayHeightPx, hourHeightPx, hourLabelStep, showHalfHourTicks, snapStepFor } from "../lib/timeline/timeMath";
 import { registerCreateAbort } from "../lib/desktop/homeBack";
 
 /** The camera a canvas scrolls and zooms with (Home: date axis; Group: relative days). */
@@ -70,7 +71,8 @@ export interface CanvasShellOptions<R> {
   scrollEl: Readonly<Ref<HTMLElement | null>>;
   canvasEl: Readonly<Ref<HTMLCanvasElement | null>>;
   camera: CanvasCamera;
-  clock: Clock;
+  /** The canvas's clock; the shell adds `snap` at the zoom's unit (V3.4 T60). */
+  clock: Omit<Clock, "snap">;
   /** Content Y for absolute minutes at the frame's day height. */
   contentYAtAbs: (abs: number, dayH: number) => number;
   bands: BandSource<R>;
@@ -88,9 +90,9 @@ export interface CanvasShellOptions<R> {
   persistSettle: (settled: YSettleState) => Promise<void>;
   /**
    * Commit rule ahead of the soft-join snap (Home plans): a span to settle to, "skip" for no
-   * settle, or null for the default soft join.
+   * settle, or null for the default soft join. `step`: the zoom's snap unit in minutes.
    */
-  commitSnap?: (m: ManipState) => { startAbs: number; endAbs: number } | "skip" | null;
+  commitSnap?: (m: ManipState, step: number) => { startAbs: number; endAbs: number } | "skip" | null;
   onSelect: (id: number) => void;
   onEmptyDown: () => void;
   onCreated: (id: number, fromSpineX: number) => void;
@@ -119,6 +121,13 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   function invalidate() {
     needsDraw = true;
   }
+
+  /** The snap unit at the live zoom (T60): 1 minute where a minute can be aimed at, else 5. */
+  function snapStep(): number {
+    return snapStepFor(hourHeightPx(camera.zoomPercent.value, Math.max(1, camera.viewportHeight.value)));
+  }
+
+  const clock: Clock = { ...opts.clock, snap: (abs) => snapAbsMinutes(abs, snapStep()) };
 
   // ── Lanes ──────────────────────────────────────────────────────────────────
 
@@ -275,8 +284,8 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     motion.beginSettleToLane(m.id, previewSpineX, snapLane);
   }
 
-  /** Default commit: soft-join pull + 5-min snap against the band of the moved end. */
-  function softJoinCommit(m: ManipState) {
+  /** Default commit: soft-join pull + the zoom's snap against the band of the moved end. */
+  function softJoinCommit(m: ManipState, step: number) {
     const band = opts.bands.bandAtAbs(m.mode === "resize-end" ? m.previewEndAbs : m.previewStartAbs);
     const lanes = lanesOf(band.entries);
     const spans = band.entries.map((en) => ({
@@ -286,7 +295,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
       colour: en.colour || "#888",
       lane: lanes.get(en.id) ?? 0,
     }));
-    return applySoftJoinSnap(m, band.dayStartAbs, spans);
+    return applySoftJoinSnap(m, band.dayStartAbs, spans, step);
   }
 
   async function commitManip(m: ManipState) {
@@ -296,7 +305,8 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
       if (m.laneMoved && m.previewSpineX != null && (m.mode === "move" || m.mode === "dot")) {
         snapToLane(m, m.previewSpineX);
       }
-      const commit = opts.commitSnap?.(m) ?? softJoinCommit(m);
+      const step = snapStep();
+      const commit = opts.commitSnap?.(m, step) ?? softJoinCommit(m, step);
       if (commit !== "skip" && !isParked(m, commit)) beginReleaseSettle(m, commit.startAbs, commit.endAbs);
     }
     manip.value = null;
@@ -343,7 +353,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     onKeydown,
     stopEdgeScroll,
   } = useCanvasGestures({
-    clock: opts.clock,
+    clock,
     createMethod: opts.createMethod,
     precisionBusy: opts.precisionBusy,
     getScrollEl: () => scrollEl.value,
@@ -442,12 +452,13 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
 
   /** Draw ghost, manip indicator and precision chrome, over every band. */
   function paintLiveChrome(frame: PaintFrame) {
-    if (preview.value) paintDrawGhost(frame, preview.value, opts.stamp);
+    const step = snapStep();
+    if (preview.value) paintDrawGhost(frame, preview.value, opts.stamp, step);
     const m = manip.value;
     if (m?.moved) {
       // Column follows the chronological start day.
       const lane = lanesOf(opts.bands.bandAtAbs(Math.min(m.previewStartAbs, m.previewEndAbs)).entries).get(m.id);
-      paintManipIndicator(frame, m, motion.spineXForId(m.id, lane ?? 0), opts.stamp);
+      paintManipIndicator(frame, m, motion.spineXForId(m.id, lane ?? 0), opts.stamp, step);
     }
     const p = precision.value;
     if (p.phase !== "idle") paintPrecision(frame, p, ghostPointerContentX.value, opts.stamp);

@@ -201,7 +201,7 @@ describe("live chrome", () => {
   test("manip indicator: the moving end, or the whole range for a move", () => {
     const labelFor = (mode: ManipState["mode"]) => {
       const { ctx, log } = recordingCtx();
-      paintManipIndicator(frameOf(ctx), manip({ mode }), 110, stamp);
+      paintManipIndicator(frameOf(ctx), manip({ mode }), 110, stamp, 5);
       return texts(log);
     };
     expect(labelFor("resize-start")).toEqual(["t600"]);
@@ -210,13 +210,16 @@ describe("live chrome", () => {
     expect(labelFor("move")).toEqual(["t600 – t660"]);
   });
 
-  test("draw ghost: a Dot shows one time, a Line its snapped range", () => {
-    const { ctx: dotCtx, log: dotLog } = recordingCtx();
-    paintDrawGhost(frameOf(dotCtx), { startAbs: 602, endAbs: 602, spineX: 110 }, stamp);
-    expect(texts(dotLog).slice(-1)).toEqual(["t600"]);
-    const { ctx, log } = recordingCtx();
-    paintDrawGhost(frameOf(ctx), { startAbs: 662, endAbs: 601, spineX: 110 }, stamp);
-    expect(texts(log).slice(-1)).toEqual(["t600 – t660"]);
+  test("draw ghost: a Dot shows one time, a Line its range, snapped to the zoom's unit (T60)", () => {
+    const label = (startAbs: number, endAbs: number, step: number) => {
+      const { ctx, log } = recordingCtx();
+      paintDrawGhost(frameOf(ctx), { startAbs, endAbs, spineX: 110 }, stamp, step);
+      return texts(log).slice(-1);
+    };
+    expect(label(602, 602, 5)).toEqual(["t600"]);
+    expect(label(662, 601, 5)).toEqual(["t600 – t660"]);
+    expect(label(602.4, 602.4, 1)).toEqual(["t602"]);
+    expect(label(662, 601, 1)).toEqual(["t601 – t662"]);
   });
 
   test("precision: start disc once committed, dashed line only while holding the end", () => {

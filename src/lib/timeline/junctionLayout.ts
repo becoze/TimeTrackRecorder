@@ -1,11 +1,9 @@
 /** Junction geometry for metro-style Line+Dot joins (visual only — no uuid merge). */
 
-import { SNAP_MINUTES } from "./timeMath";
-
 export const JUNCTION_EPS = 0.01;
 
-/** Soft-join window each side of a partner endpoint (one 5-min unit). */
-export const JOIN_TOLERANCE_MINUTES = SNAP_MINUTES;
+/** Soft-join window each side of a partner endpoint: a magnet, kept at 5 minutes when the snap unit went to 1 (V3.4 T60). */
+export const JOIN_TOLERANCE_MINUTES = 5;
 
 /** Scale of joining indicator while actively connecting (stage 2). */
 export const JOIN_SCALE_ACTIVE = 2;

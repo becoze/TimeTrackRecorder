@@ -739,7 +739,6 @@ onUnmounted(() => {
               look="station"
               :model-value="startTime"
               label="Start time"
-              :step="5"
               :disabled="plan != null"
               @update:model-value="onStartTimePick"
             />
@@ -773,7 +772,6 @@ onUnmounted(() => {
                 look="station"
                 :model-value="endTime"
                 label="End time"
-                :step="5"
                 :disabled="plan != null"
                 @update:model-value="onEndTimePick"
               />
@@ -791,7 +789,6 @@ onUnmounted(() => {
               <TimePicker
                 :model-value="groupStartTime"
                 label="Group start time"
-                :step="5"
                 @update:model-value="onGroupStartTimePick"
               />
             </div>

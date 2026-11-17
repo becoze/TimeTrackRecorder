@@ -21,7 +21,7 @@ export function trackedMinutes(members: GroupTemplateMember[]): number {
 }
 
 /**
- * Implicit span end: last live member `offset + duration` (5-min exact as stored).
+ * Implicit span end: last live member `offset + duration` (whole minutes as stored).
  * The one home of "group end" (summary, append point, import stamp, Review span).
  */
 export function latestMinutes(

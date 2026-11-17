@@ -7,8 +7,9 @@ import {
 } from "../lib/timeline/group";
 import { dayHeightPx, MINUTES_PER_DAY } from "../lib/timeline/timeMath";
 
-const SANDBOX_DEFAULT_ZOOM = 300;
-const SANDBOX_MAX_ZOOM = 300;
+/** Same physical size as before V3.4 T60 (300% when a day was 3 viewports); max matches Home. */
+const SANDBOX_DEFAULT_ZOOM = 150;
+const SANDBOX_MAX_ZOOM = 200;
 
 export interface GroupSandboxCamera {
   zoomPercent: Ref<number>;

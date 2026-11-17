@@ -5,7 +5,6 @@ import { effectScope, ref, type EffectScope } from "vue";
 import { useCanvasShell, type CanvasShellOptions } from "../../src/composables/useCanvasShell";
 import type { CreateMethod } from "../../src/composables/useCreateMethod";
 import type { CanvasEntry, LaneBand } from "../../src/lib/timeline/canvasKit/bands";
-import { snapAbsMinutes } from "../../src/lib/timeline/canvasKit/clock";
 import { laneSpineX } from "../../src/lib/timeline/canvasKit/laneGeometry";
 import { planDragCommit } from "../../src/lib/timeline/planMath";
 import { setSettingsReduceMotion } from "../../src/lib/timeline/spring";
@@ -95,6 +94,8 @@ function mountShell(rows: Row[], patch: Partial<CanvasShellOptions<Row>> = {}) {
   const calls: string[] = [];
   const persisted: { start: number; end: number }[] = [];
   const created: [number, number][] = [];
+  /** 100%: a minute is 4+ px, so the shell snaps to 1 minute; 10%: under 1.5 px, so 5 (T60). */
+  const zoom = ref(100);
 
   const entry = (row: Row): CanvasEntry<Row> => {
     const m = shell.manip.value;
@@ -130,7 +131,7 @@ function mountShell(rows: Row[], patch: Partial<CanvasShellOptions<Row>> = {}) {
     scrollEl: ref(scroll.el),
     canvasEl: ref(canvas),
     camera: {
-      zoomPercent: ref(100),
+      zoomPercent: zoom,
       viewportHeight: ref(VH),
       contentHeight: ref(20 * VH),
       scrollRequestId: ref(0),
@@ -144,7 +145,6 @@ function mountShell(rows: Row[], patch: Partial<CanvasShellOptions<Row>> = {}) {
     },
     clock: {
       absAtY: (contentY) => contentY / PX_PER_MIN,
-      snap: snapAbsMinutes,
       clamp: (abs) => Math.max(0, Math.min(10_000, abs)),
       maxAbs: () => 10_000,
     },
@@ -192,7 +192,7 @@ function mountShell(rows: Row[], patch: Partial<CanvasShellOptions<Row>> = {}) {
   const shell = scope.run(() => useCanvasShell(options))!;
   shell.reloadLanePrefs();
   shell.attach();
-  return { shell, scroll, log, calls, persisted, created };
+  return { shell, scroll, log, calls, persisted, created, zoom };
 }
 
 /** Drag a row's body by `minutes` (a vertical move, no lane change). */
@@ -250,16 +250,20 @@ describe("useCanvasShell", () => {
     expect(s.persisted).toEqual([{ start: 310, end: 370 }]);
   });
 
-  test("a plan member moved 7 minutes commits a 5-minute plan shift, with no soft join", async () => {
-    const s = mountShell(
-      [
-        { id: 1, start: 300, end: 360, topic: "A" },
-        { id: 2, start: 370, end: 420, topic: "B" },
-      ],
-      { commitSnap: (m) => (m.id === 1 ? planDragCommit(m) : null) },
-    );
-    await dragBody(s, 330, 7);
-    expect(s.persisted).toEqual([{ start: 305, end: 365 }]);
+  test("a plan member moved 7 minutes commits a plan shift at the zoom's unit (7, or 5 zoomed out), with no soft join", async () => {
+    const rows = [
+      { id: 1, start: 300, end: 360, topic: "A" },
+      { id: 2, start: 370, end: 420, topic: "B" },
+    ];
+    const commitSnap: CanvasShellOptions<Row>["commitSnap"] = (m, step) => (m.id === 1 ? planDragCommit(m, step) : null);
+    const fine = mountShell(rows, { commitSnap });
+    await dragBody(fine, 330, 7);
+    expect(fine.persisted).toEqual([{ start: 307, end: 367 }]);
+    scope?.stop();
+    const coarse = mountShell(rows, { commitSnap });
+    coarse.zoom.value = 10;
+    await dragBody(coarse, 330, 7);
+    expect(coarse.persisted).toEqual([{ start: 305, end: 365 }]);
   });
 
   test("a plan member's end does not resize: commitSnap 'skip' settles and saves nothing", async () => {
@@ -273,14 +277,19 @@ describe("useCanvasShell", () => {
     expect(s.persisted).toEqual([]);
   });
 
-  test("drawing on empty space creates the snapped span and settles it to its lane", async () => {
-    const s = mountShell([{ id: 1, start: 300, end: 360, topic: "A" }]);
-    const x = laneSpineX(0);
-    s.scroll.down(x, y(501));
-    s.scroll.move(x, y(560));
-    await s.scroll.up(x, y(560));
-    expect(s.calls).toEqual(["empty", "created:99"]);
-    expect(s.created).toEqual([[500, 560]]);
+  test("drawing on empty space creates the span snapped to the zoom's unit and settles it to its lane", async () => {
+    const draw = async (zoom: number) => {
+      scope?.stop();
+      const s = mountShell([{ id: 1, start: 300, end: 360, topic: "A" }]);
+      s.zoom.value = zoom;
+      const x = laneSpineX(0);
+      s.scroll.down(x, y(501.4));
+      s.scroll.move(x, y(558.6));
+      await s.scroll.up(x, y(558.6));
+      return [s.calls, s.created];
+    };
+    expect(await draw(100)).toEqual([["empty", "created:99"], [[501, 559]]]);
+    expect(await draw(10)).toEqual([["empty", "created:99"], [[500, 560]]]);
   });
 
   test("hitFirst wins over the rows (Home's mini menu)", async () => {

@@ -1,15 +1,16 @@
 /** Timeline time / geometry helpers (local calendar dates). */
 
-const MIN_ZOOM = 10;
+const MIN_ZOOM = 5;
 export const MAX_ZOOM = 200;
 export const DEFAULT_ZOOM = 100;
-export const ZOOM_STEP = 10;
+export const ZOOM_STEP = 5;
 
 /**
  * At 100% zoom, one calendar day spans this many viewport heights.
  * Viewport-relative so desktop and phone share the same density rule.
+ * 6 since V3.4 T60 (was 3): the old 200% is the new 100%, so the default view snaps to 1 minute.
  */
-export const DAY_VIEWPORTS_AT_100 = 3;
+export const DAY_VIEWPORTS_AT_100 = 6;
 
 export const MINUTES_PER_DAY = 24 * 60;
 const HOURS_PER_DAY = 24;
@@ -175,13 +176,22 @@ export function snapProgressToHour(p: number): {
   };
 }
 
-/** Default create snap (timeline.md). */
-export const SNAP_MINUTES = 5;
+/** The canvas snap unit where a minute is tall enough to aim at, and off the canvas (V3.4 T60). */
+export const FINE_SNAP_MINUTES = 1;
+/** The canvas snap unit when zoomed out past the cut-off. */
+const COARSE_SNAP_MINUTES = 5;
+/** A minute at least this many pixels tall snaps to `FINE_SNAP_MINUTES`. */
+const FINE_SNAP_MIN_PX = 1.5;
+
+/** The canvas snap unit at this hour height: 1 minute where a minute can be aimed at, else 5. */
+export function snapStepFor(hourHeight: number): number {
+  return hourHeight / 60 >= FINE_SNAP_MIN_PX ? FINE_SNAP_MINUTES : COARSE_SNAP_MINUTES;
+}
 
 /** Snap minutes-of-day to a grid; result in [0, 1440]. */
 export function snapMinutes(
   minutes: number,
-  step: number = SNAP_MINUTES,
+  step: number = FINE_SNAP_MINUTES,
 ): number {
   const snapped = Math.round(minutes / step) * step;
   return Math.min(MINUTES_PER_DAY, Math.max(0, snapped));

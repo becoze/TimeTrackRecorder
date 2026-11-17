@@ -240,7 +240,7 @@ async function shot(page, dir, name) {
   log(`  ${name}.png (WARNING: never stable after ${(STABLE_TRIES * STABLE_POLL_MS) / 1000}s)`);
 }
 
-/** Header zoom buttons, one 10% step per click (Ctrl+wheel needs the pointer on the canvas). */
+/** Header zoom buttons, one 5% step per click (Ctrl+wheel needs the pointer on the canvas). */
 async function zoom(page, steps) {
   const button = page.locator(`button[title='${steps > 0 ? "Zoom in" : "Zoom out"}']`);
   for (let i = 0; i < Math.abs(steps); i++) {
@@ -301,7 +301,7 @@ async function openHomeAt(page, activityId, date) {
  */
 
 /** Canvas geometry (lib/timeline/canvasKit/metrics.ts, timeMath.ts, useTimelineViewport.ts). */
-const DAY_VIEWPORTS_AT_100 = 3;
+const DAY_VIEWPORTS_AT_100 = 6;
 const DAYS_BEFORE = 400;
 const laneSpineX = (lane) => 68 + 10 + 18 + lane * (56 + 8) + 14;
 const hm = (hhmm) => {
@@ -511,47 +511,47 @@ async function homeScenes(page, manifest, dir) {
   });
 }
 
-/** Group sandbox at 100%, Day 1 05:00 at the top: Wake (Dot 06:00), Run 07:00–08:00. */
+/** Group sandbox at 50% (the old 100%, V3.4 T60), Day 1 05:00 at the top: Wake (Dot 06:00), Run 07:00–08:00. */
 async function groupScenes(page, manifest, dir) {
   const open = async () => {
     await page.goto(`${DEV_URL}/library/groups/${manifest.groupId}`);
     await settle(page);
-    await expectZoom(page, 300);
+    await expectZoom(page, 150);
   };
-  const at100 = async () => {
+  const at50 = async () => {
     await open();
     await zoom(page, -20);
-    await expectZoom(page, 100);
+    await expectZoom(page, 50);
     return placeCanvas(page, "group", hm("05:00"));
   };
 
-  await scene(page, dir, "sandbox-z300", () => open());
-  await scene(page, dir, "sandbox-z100", async () => {
+  await scene(page, dir, "sandbox-z150", () => open());
+  await scene(page, dir, "sandbox-z50", async () => {
     await open();
     await zoom(page, -20);
-    await expectZoom(page, 100);
+    await expectZoom(page, 50);
   });
   await scene(page, dir, "sandbox-hover", async () => {
-    const c = await at100();
+    const c = await at50();
     await page.mouse.move(c.x(0), c.y(hm("06:00"))); // Wake, a Dot (handles paint only on Dots)
   });
   await scene(page, dir, "sandbox-select", async () => {
-    const c = await at100();
+    const c = await at50();
     await page.mouse.click(c.x(0), c.y(hm("07:30")));
     await page.mouse.move(c.x(3), c.y(hm("10:00")));
   });
   await scene(page, dir, "sandbox-drag-move", async () => {
-    const c = await at100();
+    const c = await at50();
     await holdAndDrag(page, { x: c.x(0), y: c.y(hm("07:30")) }, { x: c.x(0), y: c.y(hm("08:40")) });
     return () => cancelGesture(page);
   });
   await scene(page, dir, "sandbox-drag-resize-end", async () => {
-    const c = await at100();
+    const c = await at50();
     await holdAndDrag(page, { x: c.x(0), y: c.y(hm("08:00")) }, { x: c.x(0), y: c.y(hm("09:10")) });
     return () => cancelGesture(page);
   });
   await scene(page, dir, "sandbox-draw", async () => {
-    const c = await at100();
+    const c = await at50();
     await holdAndDrag(page, { x: c.x(0), y: c.y(hm("10:10")) }, { x: c.x(0), y: c.y(hm("11:40")) });
     return () => cancelGesture(page);
   });
@@ -559,7 +559,7 @@ async function groupScenes(page, manifest, dir) {
     await open();
     await pickCreateMethod(page, "Precision");
     await scene(page, dir, "sandbox-precision", async () => {
-      const c = await at100();
+      const c = await at50();
       await page.mouse.click(c.x(0), c.y(hm("10:10")));
       await holdAndDrag(page, { x: c.x(0), y: c.y(hm("11:40")) }, { x: c.x(0), y: c.y(hm("11:55")) });
       return () => cancelGesture(page);
@@ -944,10 +944,10 @@ async function captureScenes(page, manifest, dir) {
     await page.click(CLOSE_EDITOR);
     await expectZoom(page, 100);
     await shot(page, dir, "home-z100");
-    await zoom(page, -5);
+    await zoom(page, -10);
     await expectZoom(page, 50);
     await shot(page, dir, "home-z50");
-    await zoom(page, 15);
+    await zoom(page, 30);
     await expectZoom(page, 200);
     await shot(page, dir, "home-z200");
   }
@@ -955,12 +955,12 @@ async function captureScenes(page, manifest, dir) {
   // Evening of the same day: the plan (washed colour) and the overnight activity.
   await scene(page, dir, "home-evening", () => openHomeAt(page, manifest.eveningActivityId, manifest.date));
 
-  // Sandbox opens at 300% around noon; zoom out so every member (6h, 7–8h, 20h → Day 2) is on screen.
+  // Sandbox opens at 150% around noon; zoom out so every member (6h, 7–8h, 20h → Day 2) is on screen.
   await scene(page, dir, "sandbox", async () => {
     await page.goto(`${DEV_URL}/library/groups/${manifest.groupId}`);
     await settle(page);
     await zoom(page, -25);
-    await expectZoom(page, 50);
+    await expectZoom(page, 25);
   });
 
   for (const [name, path] of [

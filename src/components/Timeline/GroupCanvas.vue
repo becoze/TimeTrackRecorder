@@ -6,7 +6,6 @@ import { useGroupCreateMethod } from "../../composables/useGroupCreateMethod";
 import { useGroupMembers } from "../../composables/useGroupMembers";
 import { useGroupSandboxCamera } from "../../composables/useGroupSandboxCamera";
 import { AXIS_WIDTH, DOT_RADIUS } from "../../lib/timeline/canvasKit/metrics";
-import { snapAbsMinutes } from "../../lib/timeline/canvasKit/clock";
 import { GROUP_LANES_KEY } from "../../lib/timeline/canvasKit/lanePrefs";
 import type { GridDay } from "../../lib/timeline/canvasKit/axisLoadIn";
 import { visibleGridDays, type CanvasEntry, type LaneBand } from "../../lib/timeline/canvasKit/bands";
@@ -139,7 +138,6 @@ const shell = useCanvasShell<GroupTemplateMember>({
   camera: { ...camera, syncFocusedFromScroll: camera.syncFocusedDayFromScroll },
   clock: {
     absAtY,
-    snap: snapAbsMinutes,
     clamp: clampAbs,
     maxAbs: () => GROUP_MAX_ABS_MIN,
   },

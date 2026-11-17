@@ -29,7 +29,7 @@ function setup(opts: { method?: CreateMethod; hit?: (x: number, y: number) => Hi
   const host: GestureHost = {
     clock: {
       absAtY: (y) => y,
-      snap: (abs) => snapAbsMinutes(abs),
+      snap: (abs) => snapAbsMinutes(abs, 5), // the host's clock, zoomed out (the shell picks the unit, T60)
       clamp: (abs) => Math.max(0, Math.min(10_000, abs)),
       maxAbs: () => 10_000,
     },
