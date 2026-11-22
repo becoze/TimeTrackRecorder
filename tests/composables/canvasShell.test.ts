@@ -175,7 +175,9 @@ function mountShell(rows: Row[], patch: Partial<CanvasShellOptions<Row>> = {}) {
     selectedId: () => null,
     storedSpan: (id) => {
       const row = rows.find((r) => r.id === id);
-      return row ? { startAbs: row.start, endAbs: row.end, uuid: `u${id}`, keepDoing: false } : null;
+      return row
+        ? { startAbs: row.start, endAbs: row.end, uuid: `u${id}`, keepDoing: false, startCol: row.col?.[0] ?? null, endCol: row.col?.[1] ?? null }
+        : null;
     },
     persistCreate: async (start, end, column) => {
       created.push([start, end]);
@@ -231,14 +233,10 @@ describe("useCanvasShell", () => {
     expect(s.shell.movingSpan(1)).toEqual({ startAbs: m.previewStartAbs, endAbs: m.previewEndAbs });
     expect(s.shell.movingSpan(2)).toBeNull();
     await s.scroll.up(x, y(352));
-    const settle = s.shell.getYSettle();
-    expect(settle?.id).toBe(1);
-    const a = settle!.startSpring.value;
-    const b = settle!.endSpring.value;
-    expect(s.shell.movingSpan(1)).toEqual({ startAbs: Math.min(a, b), endAbs: Math.max(a, b) });
-    runFrames(400);
+    expect(s.persisted).toEqual([{ start: 322, end: 382 }]); // saved at release (T62 A13.4)
     await flush();
-    expect(s.shell.movingSpan(1)).toBeNull();
+    runFrames(2);
+    expect(s.shell.movingSpan(1)).toBeNull(); // at rest (reduced motion here: no glide)
   });
 
   test("a frame: hooks around the bands, grid labels and every row painted", () => {
@@ -409,7 +407,8 @@ describe("useCanvasShell", () => {
   test("an aim after the ring vanished grows from normal size again (B8, video 2)", () => {
     const { startAt } = joinRig();
     expect(Math.max(...startAt(362, 25))).toBeGreaterThan(18); // aimed: enlarged
-    expect(Math.max(...startAt(390, 10))).toBeLessThan(9); // dragged clear: no ring
+    const away = startAt(390, 15); // dragged clear (the Line follows on its spring)
+    expect(away[away.length - 1]).toBeLessThan(9); // no ring once it is out of reach
     const again = startAt(362, 25);
     expect(again[0]).toBeLessThan(12); // starts at normal size…
     expect(Math.max(...again)).toBeGreaterThan(18); // …and grows
@@ -506,54 +505,137 @@ describe("useCanvasShell", () => {
     expect(both.settledColumns).toEqual([{ startCol: 2, endCol: 2 }]);
   });
 
-  describe("line motion (V3.4 T62 Q25, B1)", () => {
+  describe("the motion core in the shell (V3.4 T62 A13)", () => {
     let clock = 1000;
     beforeEach(() => {
       clock = 1000;
       vi.spyOn(performance, "now").mockImplementation(() => clock);
       setSettingsReduceMotion(false);
     });
+    /** One 16 ms frame: the motion loop steps, then the canvas paints. */
+    const frame = (s: ReturnType<typeof mountShell>) => {
+      clock += 16;
+      s.log.length = 0;
+      s.shell.invalidate();
+      runFrames(1);
+    };
+    /** X of the rails painted this frame (the grid's ticks sit at 68 and 76). */
+    const railXs = (s: ReturnType<typeof mountShell>) =>
+      s.log
+        .filter((l) => l.startsWith("moveTo("))
+        .map((l) => Number(l.slice(7).split(",")[0]))
+        .filter((v) => v >= 100);
 
-    test("a stored change not made by dragging grows there on the ease-in-out curve, arriving at 400 ms", () => {
-      const s = mountShell([{ id: 1, start: 300, end: 360, topic: "A" }]);
-      s.shell.syncSpans([{ id: 1, startAbs: 300, endAbs: 360 }]);
-      s.shell.syncSpans([{ id: 1, startAbs: 300, endAbs: 420 }]); // the editor moved the end
-      expect(s.shell.movingSpan(1)).toEqual({ startAbs: 300, endAbs: 360 });
-      expect(s.shell.tweeningIds()).toEqual([1]);
-      clock += 100;
-      const early = s.shell.movingSpan(1)?.endAbs ?? 0;
-      expect(early).toBeGreaterThan(360);
-      expect(early).toBeLessThan(375); // slow start: under a quarter of the way at a quarter of the time
-      clock += 100;
-      expect(s.shell.movingSpan(1)?.endAbs).toBeCloseTo(390, 6); // half way at half time
-      clock += 200;
-      expect(s.shell.movingSpan(1)).toEqual({ startAbs: 300, endAbs: 420 });
-      expect(s.shell.movingSpan(1)).toBeNull(); // arrived: the stored span again
+    test("a time edit grows on the change spring, slow–fast–slow, and comes to rest", () => {
+      const row: Row = { id: 1, start: 300, end: 360, topic: "A", col: [0, 0] };
+      const s = mountShell([row]);
+      s.shell.startLoop();
+      frame(s);
+      row.end = 420; // the editor moved the end
+      s.shell.syncRows();
+      const ends: number[] = [];
+      for (let i = 0; i < 80; i++) {
+        // visually there by ~0.5 s; the spring's invisible tail rests by ~1.2 s
+        frame(s);
+        ends.push(s.shell.movingSpan(1)?.endAbs ?? row.end);
+      }
+      const steps = ends.slice(1).map((e, i) => e - ends[i]);
+      expect(ends[0]).toBeLessThan(365); // starts slowly from where it was
+      expect(steps.indexOf(Math.max(...steps))).toBeGreaterThan(1); // speeds up…
+      expect(ends[ends.length - 1]).toBeCloseTo(420, 0); // …and arrives
+      expect(s.shell.movingSpan(1)).toBeNull(); // at rest on its stored span
     });
 
-    test("reduced motion jumps; a row seen for the first time doesn't move; a removed row is forgotten", () => {
-      const s = mountShell([{ id: 1, start: 300, end: 360, topic: "A" }]);
-      s.shell.syncSpans([{ id: 2, startAbs: 0, endAbs: 10 }]);
-      expect(s.shell.movingSpan(2)).toBeNull();
+    test("pressed beside the rail, the Line glides under the pointer instead of snapping (G1, G2)", () => {
+      const s = mountShell([{ id: 1, start: 300, end: 360, topic: "A", col: [0, 0] }]);
+      s.shell.startLoop();
+      frame(s);
+      s.scroll.down(laneSpineX(0) + 15, y(330));
+      s.scroll.move(laneSpineX(0) + 16, y(330)); // the drag begins: its target is the pointer
+      const xs: number[] = [];
+      for (let i = 0; i < 12; i++) {
+        frame(s);
+        xs.push(s.shell.displayedX(1)?.startX ?? 0);
+      }
+      expect(xs[0]).toBeLessThan(laneSpineX(0) + 8); // not a snap…
+      expect(xs[xs.length - 1]).toBeCloseTo(laneSpineX(0) + 16, 0); // …a glide onto the pointer
+      for (let i = 1; i < xs.length; i++) expect(xs[i]).toBeGreaterThanOrEqual(xs[i - 1] - 0.01);
+    });
+
+    test("a drop hands over from follow to settle without a jump, and the saved row doesn't replay", async () => {
+      const row: Row = { id: 1, start: 300, end: 360, topic: "A", col: [0, 0] };
+      const s = mountShell([row], {
+        persistColumns: async (_id, a, b) => {
+          row.col = [a, b]; // the store mirrors the save
+        },
+      });
+      s.shell.startLoop();
+      frame(s);
+      s.scroll.down(laneSpineX(0), y(330));
+      s.scroll.move(laneSpineX(2) + 10, y(330));
+      for (let i = 0; i < 15; i++) frame(s);
+      const before = s.shell.displayedX(1)?.startX ?? 0;
+      await s.scroll.up(laneSpineX(2) + 10, y(330));
+      frame(s);
+      const after = s.shell.displayedX(1)?.startX ?? 0;
+      expect(Math.abs(after - before)).toBeLessThan(6); // no seam at the hand-over
+      await flush();
+      s.shell.syncRows(); // the store caught up
+      for (let i = 0; i < 40; i++) frame(s);
+      expect(s.shell.displayedX(1)?.startX).toBeCloseTo(laneSpineX(2), 0);
+      expect(s.shell.movingIds()).toEqual([]);
+      expect(row.col).toEqual([2, 2]);
+    });
+
+    test("every reader sees the core's value mid-glide: the rail is painted, and hit, where it is shown (A13.3)", async () => {
+      const row: Row = { id: 1, start: 300, end: 360, topic: "A", col: [0, 0] };
+      const s = mountShell([row], { persistColumns: () => new Promise<void>(() => {}) }); // the save still on its way
+      s.shell.startLoop();
+      frame(s);
+      s.scroll.down(laneSpineX(0), y(330));
+      s.scroll.move(laneSpineX(3), y(330));
+      for (let i = 0; i < 15; i++) frame(s);
+      await s.scroll.up(laneSpineX(3), y(330));
+      for (let i = 0; i < 3; i++) {
+        const shown = s.shell.displayedX(1)?.startX ?? 0; // a frame paints, then the motion steps
+        frame(s);
+        expect(railXs(s)).toContain(Math.round(shown * 100) / 100);
+      }
+    });
+
+    test("a Line just drawn eases from where it was drawn into its column; a moved origin starts every row afresh", () => {
+      const row: Row = { id: 1, start: 300, end: 360, topic: "A", col: [0, 0] };
+      const s = mountShell([row]);
+      s.shell.startLoop();
+      frame(s);
+      s.shell.settleAfterCreate(1, 300, laneSpineX(2));
+      expect(s.shell.displayedX(1)?.startX).toBe(laneSpineX(2)); // where it was drawn
+      for (let i = 0; i < 4; i++) frame(s);
+      const mid = s.shell.displayedX(1)?.startX ?? 0;
+      expect(mid).toBeLessThan(laneSpineX(2));
+      expect(mid).toBeGreaterThan(laneSpineX(0));
+      s.shell.forgetRows(); // Home's origin moved
+      expect(s.shell.displayedX(1)?.startX).toBe(laneSpineX(0)); // at its target, no motion
+      expect(s.shell.movingIds()).toEqual([]);
+    });
+
+    test("reduced motion: the dragged Line is exactly under the pointer, and a drop lands at once", async () => {
       setSettingsReduceMotion(true);
-      s.shell.syncSpans([{ id: 2, startAbs: 0, endAbs: 50 }]);
-      expect(s.shell.movingSpan(2)).toBeNull();
-      setSettingsReduceMotion(false);
-      s.shell.syncSpans([{ id: 2, startAbs: 0, endAbs: 90 }]);
-      expect(s.shell.tweeningIds()).toEqual([2]);
-      s.shell.syncSpans([]);
-      expect(s.shell.tweeningIds()).toEqual([]);
-    });
-
-    test("a drag's own settle doesn't replay when the store catches up (B1)", async () => {
-      const s = mountShell([{ id: 1, start: 300, end: 360, topic: "A" }]);
-      s.shell.syncSpans([{ id: 1, startAbs: 300, endAbs: 360 }]);
-      const x = laneSpineX(0);
-      s.scroll.down(x, y(330));
-      s.scroll.move(x, y(360));
-      await s.scroll.up(x, y(360));
-      s.shell.syncSpans([{ id: 1, startAbs: 330, endAbs: 390 }]); // the saved drop
-      expect(s.shell.tweeningIds()).toEqual([]);
+      const row: Row = { id: 1, start: 300, end: 360, topic: "A", col: [0, 0] };
+      const s = mountShell([row], {
+        persistColumns: async (_id, a, b) => {
+          row.col = [a, b];
+        },
+      });
+      s.shell.startLoop();
+      frame(s);
+      s.scroll.down(laneSpineX(0) + 15, y(330));
+      s.scroll.move(laneSpineX(1) + 15, y(330));
+      frame(s);
+      expect(s.shell.displayedX(1)?.startX).toBe(laneSpineX(1) + 15);
+      await s.scroll.up(laneSpineX(1) + 15, y(330));
+      frame(s);
+      expect(s.shell.displayedX(1)?.startX).toBe(laneSpineX(1));
     });
   });
 });

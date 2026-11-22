@@ -4,8 +4,7 @@ import { useRoute } from "vue-router";
 import CanvasViewport from "./CanvasViewport.vue";
 import NowCluster from "./NowCluster.vue";
 import { useActivities } from "../../composables/useActivities";
-import { useCanvasShell, type ShellHooks } from "../../composables/useCanvasShell";
-import type { YSettleState } from "../../composables/useCanvasMotion";
+import { useCanvasShell, type DropCommit, type ShellHooks } from "../../composables/useCanvasShell";
 import { useCreateMethod } from "../../composables/useCreateMethod";
 import { useNowCluster } from "../../composables/useNowCluster";
 import { usePlans } from "../../composables/usePlans";
@@ -23,6 +22,7 @@ import type { GridDay } from "../../lib/timeline/canvasKit/axisLoadIn";
 import { visibleGridDays, type CanvasEntry, type LaneBand } from "../../lib/timeline/canvasKit/bands";
 import { MAJOR_LINE, MINOR_LINE, type EntryGeom, type GridLine, type GridStyle, type PaintFrame } from "../../lib/timeline/canvasKit/paintPasses";
 import { xAtY, type Pt } from "../../lib/timeline/linePath";
+import { laneSpineX } from "../../lib/timeline/canvasKit/laneGeometry";
 import { paintNowLine } from "../../lib/timeline/nowCluster";
 import { JUNCTION_EPS } from "../../lib/timeline/junctionLayout";
 import {
@@ -193,7 +193,7 @@ async function persistSpan(id: number, startAbs: number, endAbs: number, columns
 }
 
 /** A plan member moved: the whole plan shifts by the delta, already snapped by `planDragCommit`. */
-async function shiftPlanBy(instanceId: number, settled: YSettleState) {
+async function shiftPlanBy(instanceId: number, settled: DropCommit) {
   const deltaMin = Math.round(settled.commitStartAbs - settled.originStartAbs);
   if (deltaMin === 0) return;
   try {
@@ -227,9 +227,7 @@ function liveSpans(): { ao: ActivityObject; span: AbsSpan }[] {
   };
   const m = shell.manip.value;
   if (m) add(index.byId.get(m.id));
-  const settle = shell.getYSettle();
-  if (settle) add(index.byId.get(settle.id));
-  for (const id of shell.tweeningIds()) add(index.byId.get(id)); // growing or shrinking (T62 line motion)
+  for (const id of shell.movingIds()) add(index.byId.get(id)); // settling, sliding or growing (T62 A13)
   for (const ao of index.doing) add(ao);
   return live;
 }
@@ -435,7 +433,7 @@ function paintHomeCharges(frame: PaintFrame) {
     ctx: frame.ctx,
     candidates: chargeCandidates(),
     liveSpan: liveSpanAbs,
-    spineX: (ao, startAbs) => chargeSpine.get(ao.id) ?? shell.spineXForId(ao.id, shell.packedLane(ao.id, startAbs), true),
+    spineX: (ao, startAbs) => chargeSpine.get(ao.id) ?? shell.displayedX(ao.id)?.startX ?? laneSpineX(shell.packedLane(ao.id, startAbs)),
     railOf: (id) => chargeRail.get(id),
     wrapOf: (id) => doingWraps.get(id),
     yView: frame.yView,
@@ -492,10 +490,10 @@ const shell = useCanvasShell<ActivityObject>({
   precisionBusy,
   selectedId: () => selectedId.value,
   storedSpan: (id) => {
-    const ao = activities.value.find((a) => a.id === id);
+    const ao = activityIndex.value.byId.get(id); // read every frame by the motion core: a lookup, not a scan
     if (!ao) return null;
     const { startAbs, endAbs } = storedSpanAbs(ao);
-    return { startAbs, endAbs, uuid: ao.uuid, keepDoing: isDoingEnd(ao.end_at) };
+    return { startAbs, endAbs, uuid: ao.uuid, keepDoing: isDoingEnd(ao.end_at), startCol: ao.start_col, endCol: ao.end_col };
   },
   persistCreate: async (startAbs, endAbs, column) => {
     const created = await create({ ...encodeAbsSpan(startAbs, endAbs), start_col: column });
@@ -561,28 +559,15 @@ const shell = useCanvasShell<ActivityObject>({
   hooks: homeHooks,
 });
 
-/** Stored spans for the shell's line motion; a Doing ends at now, so it doesn't take part. */
-function storedSpans() {
-  return activities.value
-    .filter((ao) => !isDoingEnd(ao.end_at))
-    .map((ao) => {
-      const s = storedSpanAbs(ao);
-      return { id: ao.id, startAbs: Math.min(s.startAbs, s.endAbs), endAbs: Math.max(s.startAbs, s.endAbs) };
-    });
-}
-
-watch(originDate, () => {
-  shell.forgetSpans(); // the minutes count from a new midnight
-  shell.syncSpans(storedSpans());
-});
-// Shallow: the store replaces the array on every change.
-watch(activities, () => shell.syncSpans(storedSpans()));
+// The minutes count from a new midnight: the motion core starts again (T62 A13).
+watch(originDate, () => shell.forgetRows());
+// Shallow: the store replaces the array on every change; rows on screen ease to what changed.
+watch(activities, () => shell.syncRows());
 
 onMounted(async () => {
   shell.attach();
 
   await load(); // Home's read, already in flight
-  shell.syncSpans(storedSpans()); // the first edit already grows or shrinks
   if (!shell.isAlive()) return;
 
   jumpToDate(todayLocal(), minutesOfDay());

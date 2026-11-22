@@ -2,7 +2,6 @@
 import { beforeAll, describe, expect, test } from "vitest";
 import type { CanvasEntry, LaneBand } from "../../../src/lib/timeline/canvasKit/bands";
 import type { CanvasColours } from "../../../src/lib/timeline/canvasKit/colours";
-import { laneSpineX } from "../../../src/lib/timeline/canvasKit/laneGeometry";
 import {
   paintAxisBorder,
   paintBandBodies,
@@ -128,7 +127,7 @@ function bandOf(entries: CanvasEntry<null>[], ownsJunction: (m: number) => boole
 function bodyContext(lanes: Map<number, number>, calls: string[], patch: Partial<BodyContext<null>> = {}): BodyContext<null> {
   return {
     lanes,
-    spineX: (_id, lane) => laneSpineX(lane),
+    displayedX: () => null, // at their columns (no motion in these tests)
     joinScale: () => 1,
     softJoin: null,
     selectedId: null,

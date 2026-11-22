@@ -91,7 +91,7 @@ function bodies(entries: CanvasEntry<null>[], lanes: Map<number, number>, opts: 
   const geoms = new Map<number, EntryGeom>();
   const bc: BodyContext<null> = {
     lanes,
-    spineX: (_id, lane) => laneSpineX(lane),
+    displayedX: () => null, // at their columns (no motion in these tests)
     joinScale: () => 1,
     softJoin: null,
     selectedId: opts.selected ?? null,

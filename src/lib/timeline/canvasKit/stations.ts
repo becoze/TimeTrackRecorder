@@ -9,30 +9,37 @@ export interface Stations {
   lane: number;
   startCol: number;
   endCol: number;
-  /** A column's X with the row's spring offset. */
+  /** A column's X as the row is shown now. */
   xOf: (col: number) => number;
 }
 
 /** A row's station columns as the canvas shows them now (stored, or a sideways drop's not yet saved). */
 export type ColumnsOf<R> = (en: CanvasEntry<R>) => { startCol: number | null; endCol: number | null };
 
+/** Where a row's two stations are shown now (the motion core's values), or null: at their columns. */
+export type ShownX = { startX: number; endX: number } | null;
+
 /**
- * An entry's station columns: as shown (`columns`: stored, or a drop's pending ones), or the band's
- * column for a row not placed yet. The row's one column spring always aims at its start column; a
- * station elsewhere keeps the spring's offset, so an overnight turned Line never pulls its spring
- * two ways in one frame. Every caller must pass the same columns, or the spring would be aimed two
- * ways (the swing after a drop, fixed 2026-11-22).
+ * An entry's station columns (as shown: stored, or a drop's pending ones; a row not placed yet takes
+ * the band's column) and their X as the motion core shows them (V3.4 T62 A13). A column that is
+ * neither station's (a join ring in a partner's column) keeps the row's offset from its start.
  */
 export function stationsOf<R>(
   en: CanvasEntry<R>,
   lane: number,
-  spineX: (id: number, lane: number) => number,
+  shown: ShownX,
   columns: { startCol: number | null; endCol: number | null } = en,
 ): Stations {
   const startCol = columns.startCol ?? lane;
   const endCol = columns.endCol ?? startCol;
-  const offset = spineX(en.id, startCol) - laneSpineX(startCol);
-  return { lane, startCol, endCol, xOf: (col) => laneSpineX(col) + offset };
+  const startX = shown?.startX ?? laneSpineX(startCol);
+  const endX = shown?.endX ?? laneSpineX(endCol);
+  const xOf = (col: number) => {
+    if (col === startCol) return startX;
+    if (col === endCol) return endX;
+    return startX + laneSpineX(col) - laneSpineX(startCol);
+  };
+  return { lane, startCol, endCol, xOf };
 }
 
 /** A turned Line's whole path (start station to end station) in the band's coordinates; undefined when straight or a Dot. */

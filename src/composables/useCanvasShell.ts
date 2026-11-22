@@ -4,7 +4,7 @@
 // bands, grid style, clock, stores and the paint hooks for its own chrome.
 import { onUnmounted, watch, type Ref } from "vue";
 import { useCanvasGestures, type GestureHost } from "./useCanvasGestures";
-import { useCanvasMotion, type YSettleState } from "./useCanvasMotion";
+import { useCanvasMotion } from "./useCanvasMotion";
 import type { CreateMethod } from "./useCreateMethod";
 import { buildLoadInRoster, createAxisLoadIn } from "../lib/timeline/canvasKit/axisLoadIn";
 import type { BandSource, CanvasEntry, LaneBand } from "../lib/timeline/canvasKit/bands";
@@ -31,7 +31,8 @@ import type { Clock, HitResult, HitSpan, ManipState } from "../lib/timeline/canv
 import { createScrollCoast, wheelDeltaPixels } from "../lib/timeline/inertialCoast";
 import { nearestFreeColumn, packBand } from "../lib/timeline/lineColumns";
 import type { SoftJoinContext } from "../lib/timeline/junctionLayout";
-import { tweenSpan, type Span, type SpanTween } from "../lib/motion/lineMotion";
+import type { AoCoords, MotionKind } from "../lib/motion/aoMotion";
+import { laneSpineX } from "../lib/timeline/canvasKit/laneGeometry";
 import { prefersReducedMotion } from "../lib/timeline/spring";
 import { dayHeightPx, hourHeightPx, hourLabelStep, showHalfHourTicks, snapStepFor } from "../lib/timeline/timeMath";
 import { registerCreateAbort } from "../lib/desktop/homeBack";
@@ -58,6 +59,19 @@ export interface StoredSpan {
   uuid: string;
   /** Home Doing: the open end survives a move. */
   keepDoing: boolean;
+  /** Stored station columns (V3.4 T62); null = not placed yet. */
+  startCol: number | null;
+  endCol: number | null;
+}
+
+/** A drop, saved the moment it is released (V3.4 T62 A13.4), with a sideways drop's columns. */
+export interface DropCommit {
+  id: number;
+  commitStartAbs: number;
+  commitEndAbs: number;
+  originStartAbs: number;
+  originEndAbs: number;
+  columns?: { startCol: number; endCol: number };
 }
 
 /** Paint points a canvas may add to, on top of the body hooks. */
@@ -89,8 +103,8 @@ export interface CanvasShellOptions<R> {
   persistCreate: (startAbs: number, endAbs: number, column: number) => Promise<{ id: number }>;
   /** Save a row's station columns (a sideways drop, V3.4 T62). */
   persistColumns: (id: number, startCol: number, endCol: number) => Promise<void>;
-  /** Save a settled move / resize (the shell skips spans that did not change). */
-  persistSettle: (settled: YSettleState) => Promise<void>;
+  /** Save a drop's move / resize at release (the shell skips spans that did not change). */
+  persistSettle: (settled: DropCommit) => Promise<void>;
   /**
    * Commit rule ahead of the soft-join snap (Home plans): a span to settle to, "skip" for no
    * settle, or null for the default soft join. `step`: the zoom's snap unit in minutes.
@@ -139,12 +153,12 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
    */
   const pendingColumns = new Map<number, { startCol: number; endCol: number }>();
 
-  // ── Line motion (V3.4 T62 Q25, B1) ─────────────────────────────────────────
+  // ── Motion: one core, every activity's station coordinates (V3.4 T62 A13) ────────
 
-  /** Each row's last stored span, to see what a store change moved. */
-  const lastStored = new Map<number, Span>();
-  /** Rows growing or shrinking to a stored span that changed without a drag. */
-  const tweens = new Map<number, SpanTween>();
+  /** A drop's committed span, shown as its target until the store mirrors the save. */
+  const pendingSpans = new Map<number, { startAbs: number; endAbs: number }>();
+  /** Rows just dropped: they ease onto their commit on the settle spring until they rest. */
+  const settling = new Set<number>();
   /**
    * A released drag's join, kept while it settles onto its partner (V3.4 T62): the touches still
    * meet, so the join ring stays (no blink to small, no pop back) and shrinks from its aim.
@@ -155,57 +169,76 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   function liveSoftJoin(): SoftJoinContext | null {
     const held = softJoinContextFromManip(manip.value);
     if (held) return held;
-    const settle = motion.getYSettle();
-    if (settleJoin && settle?.id === settleJoin.aoId) return settleJoin;
+    if (settleJoin && (pendingSpans.has(settleJoin.aoId) || motion.coords.isMoving(settleJoin.aoId))) return settleJoin;
     settleJoin = null;
     return null;
   }
 
-  /** Where a released drag settles: when the store reaches it, there is nothing to replay. */
-  const dragCommits = new Map<number, Span>();
-  const sameSpan = (a: Span, b: Span) => Math.abs(a.startAbs - b.startAbs) < 0.05 && Math.abs(a.endAbs - b.endAbs) < 0.05;
+  /** How a row moves now: follow while held; settle after a drop until it rests; else change. */
+  function kindOf(id: number): MotionKind {
+    if (manip.value?.id === id) return "follow";
+    if (settling.has(id)) {
+      if (pendingSpans.has(id) || pendingColumns.has(id) || motion.coords.isMoving(id)) return "settle";
+      settling.delete(id);
+    }
+    return "change";
+  }
 
   /**
-   * The rows' stored spans after a store change (the canvas calls this). A span that changed
-   * without a drag grows or shrinks there from where it was shown; a drag's own settle does not
-   * replay; reduced motion jumps.
+   * Where a row should be (A13.2): the drag preview while held (its rail on the pointer, G1); a
+   * drop's pending span and columns until the store mirrors them; else its stored row. A running
+   * Doing's end is now itself, never on a spring. A row not placed yet has no column to aim at
+   * (`placed` false): it is drawn in its band's column, as before the upgrade places it.
    */
-  function syncSpans(rows: ({ id: number } & Span)[]) {
-    const now = performance.now();
-    const seen = new Set<number>();
-    for (const r of rows) {
-      seen.add(r.id);
-      const prev = lastStored.get(r.id);
-      const next = { startAbs: r.startAbs, endAbs: r.endAbs };
-      lastStored.set(r.id, next);
-      if (!prev || sameSpan(prev, next)) continue;
-      const committed = dragCommits.get(r.id);
-      dragCommits.delete(r.id);
-      const shown = movingSpan(r.id) ?? prev;
-      if (prefersReducedMotion() || (committed && sameSpan(committed, next)) || sameSpan(shown, next)) {
-        tweens.delete(r.id);
-        continue;
-      }
-      tweens.set(r.id, { from: shown, to: next, t0: now });
+  function targetOf(id: number): { target: AoCoords; exactEnd: boolean; placed: boolean } | null {
+    const stored = opts.storedSpan(id);
+    if (!stored) return null;
+    const m = manip.value?.id === id ? manip.value : null;
+    const span = m ? { startAbs: m.previewStartAbs, endAbs: m.previewEndAbs } : (pendingSpans.get(id) ?? stored);
+    const cols = pendingColumns.get(id) ?? { startCol: stored.startCol, endCol: stored.endCol };
+    const startCol = cols.startCol ?? 0;
+    let startX = laneSpineX(startCol);
+    let endX = laneSpineX(cols.endCol ?? startCol);
+    if (m?.previewSpineX != null) {
+      endX = m.previewSpineX + endX - startX;
+      startX = m.previewSpineX;
     }
-    for (const id of [...lastStored.keys()]) {
-      if (seen.has(id)) continue;
-      lastStored.delete(id);
-      tweens.delete(id);
-    }
+    return {
+      target: { startX, endX, startAbs: Math.min(span.startAbs, span.endAbs), endAbs: Math.max(span.startAbs, span.endAbs) },
+      exactEnd: stored.keepDoing && !m,
+      placed: cols.startCol != null,
+    };
+  }
+
+  /** A row's coordinates as shown now: the one accessor every reader goes through (A13.3). */
+  function shownOf(id: number): AoCoords | null {
+    const t = targetOf(id);
+    if (!t) return null;
+    const shown = motion.coords.aim(id, t.target, kindOf(id), {
+      exact: t.exactEnd ? ["endAbs"] : undefined,
+      instant: prefersReducedMotion(),
+    });
+    if (motion.coords.isMoving(id)) motion.ensureMotionLoop();
+    return shown;
+  }
+
+  /** Where a row's two stations are shown now; null for a row not placed yet (drawn in its band's column). */
+  function displayedX(id: number): { startX: number; endX: number } | null {
+    const shown = shownOf(id);
+    if (!shown || targetOf(id)?.placed === false) return null;
+    return { startX: shown.startX, endX: shown.endX };
+  }
+
+  /** After a store change: re-aim the rows on screen, so a change grows or slides from where it was. */
+  function syncRows() {
+    for (const id of motion.coords.ids()) shownOf(id);
     invalidate();
   }
 
-  /** Forget every stored span (Home's origin moved: the minutes no longer compare). */
-  function forgetSpans() {
-    lastStored.clear();
-    tweens.clear();
-    dragCommits.clear();
-  }
-
-  /** Rows mid-tween, so a canvas paints them at their live span. */
-  function tweeningIds(): number[] {
-    return [...tweens.keys()];
+  /** Home's origin moved: the minutes no longer compare, so every row starts again at its target. */
+  function forgetRows() {
+    motion.coords.clear();
+    invalidate();
   }
 
   /** A row's stored columns, with a pending drop's on top. */
@@ -249,7 +282,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
 
   function hitSpan(band: LaneBand<R>, en: CanvasEntry<R>, lane: number): HitSpan {
     const full = { start: en.startAbs - band.dayStartAbs, end: en.endAbs - band.dayStartAbs };
-    const st = stationsOf(en, lane, (id, col) => motion.spineXForId(id, col, true), columnsOf(en));
+    const st = stationsOf(en, lane, displayedX(en.id), columnsOf(en));
     const spineX = st.xOf(st.lane);
     const rail = railOf(band, en, st);
     return {
@@ -297,22 +330,34 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     };
   }
 
-  /** A new activity springs from where it was drawn to its packed lane. */
-  function settleAfterCreate(id: number, startAbs: number, fromSpineX: number) {
-    const lane = lanesOf(opts.bands.bandAtAbs(startAbs).entries).get(id);
-    if (lane === undefined) return;
-    motion.beginSettleToLane(id, fromSpineX, lane);
+  /** A new activity eases from where it was drawn into its column. */
+  function settleAfterCreate(id: number, _startAbs: number, fromSpineX: number) {
+    const shown = shownOf(id);
+    if (!shown || prefersReducedMotion()) return;
+    settling.add(id);
+    motion.coords.place(id, { startX: fromSpineX, endX: fromSpineX + shown.endX - shown.startX });
+    motion.ensureMotionLoop();
+    invalidate();
   }
 
-  /** One write per drop: the span with any new columns, or the columns alone. */
-  async function persistYSettle(settled: YSettleState) {
-    const moved = settled.commitStartAbs !== settled.originStartAbs || settled.commitEndAbs !== settled.originEndAbs;
-    try {
-      if (moved) await opts.persistSettle(settled);
-      else if (settled.columns) await opts.persistColumns(settled.id, settled.columns.startCol, settled.columns.endCol);
-    } finally {
-      pendingColumns.delete(settled.id);
-    }
+  /** A drop's span (with any new columns) saved at release, in one write; shown as pending until mirrored. */
+  function saveDrop(m: ManipState, commit: { startAbs: number; endAbs: number }, columns: { startCol: number; endCol: number } | null) {
+    pendingSpans.set(m.id, { startAbs: Math.min(commit.startAbs, commit.endAbs), endAbs: Math.max(commit.startAbs, commit.endAbs) });
+    const held = softJoinContextFromManip(m);
+    settleJoin = held ? { ...held, aiming: false } : null;
+    const drop: DropCommit = {
+      id: m.id,
+      commitStartAbs: commit.startAbs,
+      commitEndAbs: commit.endAbs,
+      originStartAbs: m.originStartAbs,
+      originEndAbs: m.originEndAbs,
+      columns: columns ?? undefined,
+    };
+    void opts.persistSettle(drop).finally(() => {
+      pendingSpans.delete(m.id);
+      pendingColumns.delete(m.id);
+      invalidate();
+    });
   }
 
   /** A purely sideways drop: only the columns change. */
@@ -323,37 +368,12 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     });
   }
 
-  /** Spring to the commit span, or hold it when the drop is already there. */
-  function beginReleaseSettle(
-    m: ManipState,
-    startAbs: number,
-    endAbs: number,
-    columns: { startCol: number; endCol: number } | null,
-  ) {
-    dragCommits.set(m.id, { startAbs: Math.min(startAbs, endAbs), endAbs: Math.max(startAbs, endAbs) });
-    const held = softJoinContextFromManip(m);
-    settleJoin = held ? { ...held, aiming: false } : null;
-    const instant =
-      prefersReducedMotion() ||
-      (Math.abs(m.previewStartAbs - startAbs) < 0.05 && Math.abs(m.previewEndAbs - endAbs) < 0.05);
-    motion.beginYSettle({
-      id: m.id,
-      previewStartAbs: instant ? startAbs : m.previewStartAbs,
-      previewEndAbs: instant ? endAbs : m.previewEndAbs,
-      commitStartAbs: startAbs,
-      commitEndAbs: endAbs,
-      originStartAbs: m.originStartAbs,
-      originEndAbs: m.originEndAbs,
-      columns: columns ?? undefined,
-    });
-  }
-
   /**
    * Sideways drop (V3.4 T62 Q16, Q30): the nearest free column at the drop, on the chronological
    * start day; nothing else moves. A turned row shifts both stations alike (B4). Checked against
    * the committed span, so a drop the soft join pulls onto a partner's end takes the partner's
-   * column (Q19; touching ends don't block it). Springs there now and holds the columns as
-   * pending; returns them, or null when they did not change.
+   * column (Q19; touching ends don't block it). Holds the columns as pending (the motion core eases
+   * the Line there); returns them, or null when they did not change.
    */
   function dropColumns(
     m: ManipState,
@@ -374,7 +394,6 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     const shift = (abs: number) => abs - (Math.min(m.previewStartAbs, m.previewEndAbs) - dragged.seg.startMinutes);
     const span = { start: shift(Math.min(committed.startAbs, committed.endAbs)), end: shift(Math.max(committed.startAbs, committed.endAbs)) };
     const column = nearestFreeColumn(columnAtSpineX(previewSpineX), span, others);
-    motion.beginSettleToLane(m.id, previewSpineX, column);
     const { startCol, endCol } = columnsOf(dragged);
     const from = startCol ?? lanes.get(m.id) ?? 0;
     const next = { startCol: column, endCol: Math.max(0, (endCol ?? from) + column - from) };
@@ -415,7 +434,8 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
       const sideways = m.laneMoved && (m.mode === "move" || m.mode === "dot");
       const committed = commit === "skip" ? { startAbs: m.previewStartAbs, endAbs: m.previewEndAbs } : commit;
       const columns = sideways && m.previewSpineX != null ? dropColumns(m, m.previewSpineX, committed) : null;
-      if (commit !== "skip" && !isParked(m, commit)) beginReleaseSettle(m, commit.startAbs, commit.endAbs, columns);
+      settling.add(m.id); // from the drag's follow to the drop's settle, without a seam (G2)
+      if (commit !== "skip" && !isParked(m, commit)) saveDrop(m, commit, columns);
       else if (columns) saveColumns(m.id, columns);
     }
     manip.value = null;
@@ -478,9 +498,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     rejectCreateAt: opts.rejectCreateAt,
     onCreated: opts.onCreated,
     onCommitManip: commitManip,
-    onBeginManip: (id) => motion.abandonYSettleIfOther(id),
     onManipPreview: () => motion.ensureMotionLoop(),
-    onCancel: () => motion.clearYSettle(),
     onSpecialHit: opts.onSpecialHit,
     blockEndDrag: opts.blockEndDrag,
     blockStartDrag: opts.blockStartDrag,
@@ -491,12 +509,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     },
   });
 
-  const motion = useCanvasMotion({
-    onInvalidate: invalidate,
-    persistYSettle,
-    getManipId: () => manip.value?.id ?? null,
-    getManipPreviewSpineX: () => manip.value?.previewSpineX ?? null,
-  });
+  const motion = useCanvasMotion({ onInvalidate: invalidate });
 
   // ── Paint ──────────────────────────────────────────────────────────────────
 
@@ -547,7 +560,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     if (band.entries.length > 0) {
       paintBandBodies(frame, band, {
         lanes: lanesOf(band.entries),
-        spineX: (id, lane) => motion.spineXForId(id, lane),
+        displayedX,
         columnsOf,
         joinScale: (node) => motion.joinScaleForNode(node),
         softJoin: liveSoftJoin(),
@@ -568,7 +581,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     if (m?.moved) {
       // Column follows the chronological start day.
       const lane = lanesOf(opts.bands.bandAtAbs(Math.min(m.previewStartAbs, m.previewEndAbs)).entries).get(m.id);
-      paintManipIndicator(frame, m, motion.spineXForId(m.id, lane ?? 0), opts.stamp, step);
+      paintManipIndicator(frame, m, displayedX(m.id)?.startX ?? laneSpineX(lane ?? 0), opts.stamp, step);
     }
     const p = precision.value;
     if (p.phase !== "idle") paintPrecision(frame, p, ghostPointerContentX.value, opts.stamp);
@@ -592,7 +605,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     frame.ctx.fillRect(0, 0, AXIS_WIDTH, frame.cssH);
     opts.grid.beforeDays?.(frame);
     for (const band of opts.bands.paintBands(frame.top, frame.cssH, frame.dayH)) paintBand(frame, band);
-    motion.pruneJoinScales();
+    motion.pruneAfterPaint();
     hooks.afterBodies?.(frame);
     paintLiveChrome(frame);
     return true;
@@ -619,7 +632,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
 
   function loop(ts: number) {
     if (import.meta.env.DEV) noteLongFrame(ts);
-    if (loadIn.isActive() || opts.keepDrawing?.() || tweens.size > 0) needsDraw = true;
+    if (loadIn.isActive() || opts.keepDrawing?.()) needsDraw = true;
     const started = performance.now();
     if (needsDraw) needsDraw = !paint();
     lastPaintMs = performance.now() - started;
@@ -798,39 +811,27 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     opts.precisionBusy.value = false;
   });
 
-  /** This frame's span for a row being dragged or settling (chronological); null when it rests. */
+  /**
+   * This frame's span for a row held, dropped and settling, or growing (chronological, as shown);
+   * null when it rests on its stored span.
+   */
   function movingSpan(id: number): { startAbs: number; endAbs: number } | null {
-    const m = manip.value;
-    if (m && m.id === id) {
-      return { startAbs: Math.min(m.previewStartAbs, m.previewEndAbs), endAbs: Math.max(m.previewStartAbs, m.previewEndAbs) };
-    }
-    const settle = motion.getYSettle();
-    if (settle?.id === id) {
-      const a = settle.startSpring.value;
-      const b = settle.endSpring.value;
-      return { startAbs: Math.min(a, b), endAbs: Math.max(a, b) };
-    }
-    const tween = tweens.get(id);
-    if (tween) {
-      const { span, done } = tweenSpan(tween, performance.now());
-      if (done) tweens.delete(id);
-      return span;
-    }
-    return null;
+    if (manip.value?.id !== id && !motion.coords.isMoving(id) && !pendingSpans.has(id)) return null;
+    const shown = shownOf(id);
+    return shown ? { startAbs: shown.startAbs, endAbs: shown.endAbs } : null;
   }
 
   return {
     manip,
     movingSpan,
-    syncSpans,
-    forgetSpans,
-    tweeningIds,
+    syncRows,
+    forgetRows,
+    movingIds: () => [...new Set([...motion.coords.movingIds(), ...pendingSpans.keys()])],
+    displayedX,
     abortIncompleteCreate,
     invalidate,
     packedLane,
     settleAfterCreate,
-    spineXForId: motion.spineXForId,
-    getYSettle: motion.getYSettle,
     attach,
     startLoop,
     reveal,

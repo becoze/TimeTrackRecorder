@@ -1,0 +1,149 @@
+/**
+ * The canvas's one motion core (V3.4 T62 A13, G1–G4). Every activity drawn has four coordinates:
+ * its start and end station's X (px) and time (absolute minutes). Each has a target, and the value
+ * shown moves to it on a spring. Every change is "the target moved": a drag (follow), the recenter
+ * onto the pointer, a drop's settle and column snap, a time edit, and later Sort, Curve, ▲ / ▼.
+ *
+ * Plain TS: the canvas shell sets targets and reads the values; its motion loop steps the springs.
+ */
+import { SPRING_DIRECT, SPRING_LANE, SpringValue, type SpringConfig } from "../timeline/spring";
+
+export interface AoCoords {
+  startX: number;
+  endX: number;
+  startAbs: number;
+  endAbs: number;
+}
+
+type Key = keyof AoCoords;
+const KEYS: Key[] = ["startX", "endX", "startAbs", "endAbs"];
+
+/**
+ * - `follow`: a held drag, stiff and critically damped (95% of the way in about 120 ms).
+ * - `settle`: a drop easing onto its commit and column (the feel of the old release settle).
+ * - `change`: a change made elsewhere (an editor time, later Sort / Curve): softer, slow–fast–slow.
+ */
+export type MotionKind = "follow" | "settle" | "change";
+
+const FOLLOW: SpringConfig = { stiffness: 1600, damping: 80, mass: 1 };
+const CHANGE: SpringConfig = { stiffness: 170, damping: 26, mass: 1 };
+const CONFIG: Record<MotionKind, { x: SpringConfig; time: SpringConfig }> = {
+  follow: { x: FOLLOW, time: FOLLOW },
+  settle: { x: SPRING_LANE, time: SPRING_DIRECT },
+  change: { x: CHANGE, time: CHANGE },
+};
+
+/** A frame advances the springs by at most this, s: after a stall a motion resumes, never skips (B7a). */
+const MAX_STEP_S = 1 / 30;
+/** Rest distances: X in px; time in minutes (finer: a minute is several px at most zooms). */
+const REST_X = 0.35;
+const REST_TIME = 0.05;
+
+const isX = (k: Key) => k === "startX" || k === "endX";
+
+export interface AimOptions {
+  /** Where a new activity starts showing (default: at its target, no motion), e.g. where it was drawn. */
+  from?: Partial<AoCoords>;
+  /** Coordinates shown exactly at their target, never on a spring (a running Doing's end at now). */
+  exact?: Key[];
+  /** No motion at all (reduced motion). */
+  instant?: boolean;
+}
+
+interface Item {
+  kind: MotionKind;
+  springs: Record<Key, SpringValue>;
+}
+
+export function createAoMotion() {
+  const items = new Map<number, Item>();
+  const seen = new Set<number>();
+
+  function spring(key: Key, value: number, kind: MotionKind, velocity = 0): SpringValue {
+    const s = new SpringValue(value, isX(key) ? CONFIG[kind].x : CONFIG[kind].time, isX(key) ? REST_X : REST_TIME);
+    s.velocity = velocity;
+    return s;
+  }
+
+  /** Points an activity's coordinates at `target` and returns what to show now. */
+  function aim(id: number, target: AoCoords, kind: MotionKind, opts: AimOptions = {}): AoCoords {
+    seen.add(id);
+    let item = items.get(id);
+    if (!item) {
+      const start = { ...target, ...opts.from };
+      item = { kind, springs: Object.fromEntries(KEYS.map((k) => [k, spring(k, start[k], kind)])) as Record<Key, SpringValue> };
+      items.set(id, item);
+    } else if (item.kind !== kind) {
+      // A new kind keeps where the coordinates are and how fast they move: no seam (G2).
+      for (const k of KEYS) item.springs[k] = spring(k, item.springs[k].value, kind, item.springs[k].velocity);
+      item.kind = kind;
+    }
+    for (const k of KEYS) {
+      if (opts.instant || opts.exact?.includes(k)) item.springs[k].jump(target[k]);
+      else item.springs[k].setTarget(target[k]);
+    }
+    return shown(item);
+  }
+
+  function shown(item: Item): AoCoords {
+    const s = item.springs;
+    return { startX: s.startX.value, endX: s.endX.value, startAbs: s.startAbs.value, endAbs: s.endAbs.value };
+  }
+
+  /** Shows some coordinates somewhere else now, at rest there; their targets stay (a Line just drawn). */
+  function place(id: number, at: Partial<AoCoords>): void {
+    const item = items.get(id);
+    if (!item) return;
+    for (const k of KEYS) {
+      const v = at[k];
+      if (v == null) continue;
+      const target = item.springs[k].target;
+      item.springs[k].jump(v);
+      item.springs[k].setTarget(target);
+    }
+  }
+
+  /** What an activity shows now, or undefined when the core doesn't hold it. */
+  function displayed(id: number): AoCoords | undefined {
+    const item = items.get(id);
+    return item ? shown(item) : undefined;
+  }
+
+  function isMoving(id: number): boolean {
+    const item = items.get(id);
+    return !!item && KEYS.some((k) => !item.springs[k].atRest);
+  }
+
+  /** Advances every spring by `dt` seconds (capped); true while any still moves. */
+  function step(dt: number): boolean {
+    const capped = Math.min(Math.max(0, dt), MAX_STEP_S);
+    let moving = false;
+    for (const item of items.values()) {
+      for (const k of KEYS) if (item.springs[k].step(capped)) moving = true;
+    }
+    return moving;
+  }
+
+  /** After a frame's paint: forget activities not aimed since the last prune (no longer drawn). */
+  function prune(): void {
+    for (const id of [...items.keys()]) if (!seen.has(id)) items.delete(id);
+    seen.clear();
+  }
+
+  return {
+    aim,
+    place,
+    displayed,
+    has: (id: number) => items.has(id),
+    ids: () => [...items.keys()],
+    isMoving,
+    movingIds: () => [...items.keys()].filter(isMoving),
+    anyMoving: () => [...items.keys()].some(isMoving),
+    step,
+    prune,
+    clear: () => {
+      items.clear();
+      seen.clear();
+    },
+  };
+}

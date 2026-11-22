@@ -160,7 +160,14 @@ const shell = useCanvasShell<GroupTemplateMember>({
   storedSpan: (id) => {
     const row = props.members.find((m) => m.id === id);
     if (!row) return null;
-    return { startAbs: row.offset_min, endAbs: row.offset_min + row.duration_min, uuid: row.uuid, keepDoing: false };
+    return {
+      startAbs: row.offset_min,
+      endAbs: row.offset_min + row.duration_min,
+      uuid: row.uuid,
+      keepDoing: false,
+      startCol: row.start_col,
+      endCol: row.end_col,
+    };
   },
   persistCreate: async (startAbs, endAbs, column) => {
     const start = clampAbs(Math.max(0, Math.min(startAbs, endAbs)));
@@ -196,19 +203,15 @@ const shell = useCanvasShell<GroupTemplateMember>({
   rejectCreateAt: outsideWorkspace,
 });
 
-/** Stored spans for the shell's line motion (V3.4 T62). */
-const storedSpans = () =>
-  props.members.map((m) => ({ id: m.id, startAbs: m.offset_min, endAbs: m.offset_min + m.duration_min }));
-
+// Members on screen ease to what changed (the motion core, V3.4 T62 A13).
 watch(
   () => props.members,
-  () => shell.syncSpans(storedSpans()),
+  () => shell.syncRows(),
   { deep: true },
 );
 
 onMounted(() => {
   resetSession();
-  shell.syncSpans(storedSpans()); // the first edit already grows or shrinks
   shell.attach();
   jumpToDay(1);
   shell.startLoop();
