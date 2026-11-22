@@ -102,8 +102,9 @@ function mountShell(rows: Row[], patch: Partial<CanvasShellOptions<Row>> = {}) {
   const zoom = ref(100);
 
   const entry = (row: Row): CanvasEntry<Row> => {
-    const m = shell.manip.value;
-    const live = m?.id === row.id ? { start: m.previewStartAbs, end: m.previewEndAbs } : row;
+    // As the canvases do: dragged, settling or growing, else stored.
+    const moving = shell.movingSpan(row.id);
+    const live = moving ? { start: moving.startAbs, end: moving.endAbs } : row;
     return {
       id: row.id,
       uuid: `u${row.id}`,
@@ -316,6 +317,111 @@ describe("useCanvasShell", () => {
     expect(specials).toEqual(["1:menu"]);
   });
 
+
+  test("a join ring grows while aiming and, on release, shrinks from there: it never blinks out and pops back (V3.4 T62)", async () => {
+    const rows: Row[] = [
+      { id: 1, start: 300, end: 360, topic: "A", col: [0, 0] },
+      { id: 2, start: 400, end: 460, topic: "B", col: [0, 0] },
+    ];
+    const s = mountShell(rows, {
+      persistSettle: async (settled) => {
+        rows[1].start = settled.commitStartAbs;
+        rows[1].end = settled.commitEndAbs;
+      },
+    });
+    setSettingsReduceMotion(false);
+    let t = 10_000;
+    vi.spyOn(performance, "now").mockImplementation(() => t);
+    s.shell.startLoop();
+    /** The biggest circle drawn this frame (the join ring when one shows). */
+    const ring = () => {
+      t += 16;
+      s.log.length = 0;
+      s.shell.invalidate();
+      runFrames(1);
+      const rs = s.log.filter((l) => l.startsWith("arc(")).map((l) => Number(l.slice(4).split(",")[2]));
+      return Math.round(Math.max(0, ...rs) * 10) / 10;
+    };
+    const x = laneSpineX(0);
+    s.scroll.down(x, y(430));
+    s.scroll.move(x, y(392)); // B starts at 362: 2 minutes from A's end
+    const aim = Array.from({ length: 20 }, ring);
+    await s.scroll.up(x, y(392));
+    const after: number[] = [];
+    for (let i = 0; i < 30; i++) {
+      after.push(ring());
+      await flush();
+    }
+    expect(aim[0]).toBeLessThan(12); // it grows…
+    expect(Math.max(...aim)).toBeGreaterThan(18); // …to about twice its size
+    expect(after[0]).toBeGreaterThan(15); // still enlarged on the first frame after release
+    const firstSmall = after.findIndex((r) => r < 10);
+    expect(firstSmall).toBeGreaterThan(2); // it shrinks over several frames…
+    for (let i = 1; i <= firstSmall; i++) expect(after[i]).toBeLessThanOrEqual(after[i - 1]); // …never growing back first
+  });
+
+  test("TEMP (T62 B7b): in dev builds a frame over 50 ms is logged with what ran in it", () => {
+    let t = 1000;
+    vi.spyOn(performance, "now").mockImplementation(() => t);
+    const s = mountShell([{ id: 1, start: 300, end: 360, topic: "A" }]);
+    s.shell.startLoop();
+    runFrames(1);
+    const warn = vi.mocked(console.warn);
+    warn.mockClear(); // mounting outside a component warns too
+    t += 16;
+    runFrames(1);
+    expect(warn).not.toHaveBeenCalled();
+    t += 120;
+    runFrames(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^\[canvas\] long frame 120 ms: paint .* outside the canvas about \d+ ms$/));
+  });
+
+  /** A and B in one column; B is dragged by its body. Timed frames, motion on; `ring()` paints one frame. */
+  function joinRig() {
+    const rows: Row[] = [
+      { id: 1, start: 300, end: 360, topic: "A", col: [0, 0] },
+      { id: 2, start: 400, end: 460, topic: "B", col: [0, 0] },
+    ];
+    const s = mountShell(rows);
+    setSettingsReduceMotion(false);
+    let t = 10_000;
+    vi.spyOn(performance, "now").mockImplementation(() => t);
+    s.shell.startLoop();
+    /** The biggest circle painted this frame (a join ring when one shows), px. */
+    const ring = () => {
+      t += 16;
+      s.log.length = 0;
+      s.shell.invalidate();
+      runFrames(1);
+      const rs = s.log.filter((l) => l.startsWith("arc(")).map((l) => Number(l.slice(4).split(",")[2]));
+      return Math.max(0, ...rs);
+    };
+    const x = laneSpineX(0);
+    s.scroll.down(x, y(430));
+    /** Move B so its start sits at `minute`, then paint `frames` frames. */
+    const startAt = (minute: number, frames: number) => {
+      s.scroll.move(x, y(430 + minute - 400));
+      return Array.from({ length: frames }, ring);
+    };
+    return { startAt };
+  }
+
+  test("an aim after the ring vanished grows from normal size again (B8, video 2)", () => {
+    const { startAt } = joinRig();
+    expect(Math.max(...startAt(362, 25))).toBeGreaterThan(18); // aimed: enlarged
+    expect(Math.max(...startAt(390, 10))).toBeLessThan(9); // dragged clear: no ring
+    const again = startAt(362, 25);
+    expect(again[0]).toBeLessThan(12); // starts at normal size…
+    expect(Math.max(...again)).toBeGreaterThan(18); // …and grows
+  });
+
+  test("passing through the exact minute keeps the aim: no shrink, no replay (B8, video 3)", () => {
+    const { startAt } = joinRig();
+    startAt(362, 25);
+    const through = [...startAt(360, 8), ...startAt(358, 8)];
+    for (const r of through) expect(r).toBeGreaterThan(16);
+  });
+
   /** Drag row 1's body sideways (and `minutes` down) from column 0 to `toCol`, then let it settle. */
   async function dragSideways(s: ReturnType<typeof mountShell>, toCol: number, minutes = 0) {
     s.scroll.down(laneSpineX(0), y(330));
@@ -339,6 +445,35 @@ describe("useCanvasShell", () => {
     const taken = mountShell(rows); // onto B's column: the nearest free one is its own, so no save
     await dragSideways(taken, 1);
     expect(taken.columnSaves).toEqual([]);
+  });
+
+  test("after a sideways drop, until the save lands, the row is drawn in its new column (no swing back)", async () => {
+    let finish: () => void = () => {};
+    const s = mountShell([{ id: 1, start: 300, end: 360, topic: "A", col: [0, 0] }], {
+      persistColumns: () => new Promise<void>((resolve) => (finish = resolve)), // the save is still on its way
+    });
+    setSettingsReduceMotion(false);
+    s.shell.startLoop();
+    s.scroll.down(laneSpineX(0), y(330));
+    s.scroll.move(laneSpineX(3), y(330));
+    await s.scroll.up(laneSpineX(3), y(330));
+    // With motion on, the column spring starts at the drop and must head for the new column: the
+    // rail never swings outside the columns it moves between (the bug drew it 3 columns further out).
+    const railXs = () =>
+      s.log
+        .filter((l) => l.startsWith("moveTo("))
+        .map((l) => Number(l.slice(7).split(",")[0]))
+        .filter((x) => x >= 100); // the grid's ticks start at 68 and 76
+    for (let i = 0; i < 20; i++) {
+      s.log.length = 0;
+      s.shell.invalidate();
+      runFrames(1);
+      for (const x of railXs()) {
+        expect(x).toBeGreaterThanOrEqual(laneSpineX(0) - 1);
+        expect(x).toBeLessThanOrEqual(laneSpineX(3) + 1);
+      }
+    }
+    finish();
   });
 
   test("a drop the soft join pulls onto a partner's end takes the partner's column (Q19)", async () => {

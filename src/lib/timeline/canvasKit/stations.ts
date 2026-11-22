@@ -13,14 +13,24 @@ export interface Stations {
   xOf: (col: number) => number;
 }
 
+/** A row's station columns as the canvas shows them now (stored, or a sideways drop's not yet saved). */
+export type ColumnsOf<R> = (en: CanvasEntry<R>) => { startCol: number | null; endCol: number | null };
+
 /**
- * An entry's station columns: stored, or the band's column for a row not placed yet. The row's one
- * column spring always aims at its start column; a station elsewhere keeps the spring's offset, so
- * an overnight turned Line never pulls its spring two ways in one frame.
+ * An entry's station columns: as shown (`columns`: stored, or a drop's pending ones), or the band's
+ * column for a row not placed yet. The row's one column spring always aims at its start column; a
+ * station elsewhere keeps the spring's offset, so an overnight turned Line never pulls its spring
+ * two ways in one frame. Every caller must pass the same columns, or the spring would be aimed two
+ * ways (the swing after a drop, fixed 2026-11-22).
  */
-export function stationsOf<R>(en: CanvasEntry<R>, lane: number, spineX: (id: number, lane: number) => number): Stations {
-  const startCol = en.startCol ?? lane;
-  const endCol = en.endCol ?? startCol;
+export function stationsOf<R>(
+  en: CanvasEntry<R>,
+  lane: number,
+  spineX: (id: number, lane: number) => number,
+  columns: { startCol: number | null; endCol: number | null } = en,
+): Stations {
+  const startCol = columns.startCol ?? lane;
+  const endCol = columns.endCol ?? startCol;
   const offset = spineX(en.id, startCol) - laneSpineX(startCol);
   return { lane, startCol, endCol, xOf: (col) => laneSpineX(col) + offset };
 }

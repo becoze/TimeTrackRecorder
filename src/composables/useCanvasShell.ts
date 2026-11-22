@@ -30,6 +30,7 @@ import { applySoftJoinSnap, softJoinContextFromManip } from "../lib/timeline/can
 import type { Clock, HitResult, HitSpan, ManipState } from "../lib/timeline/canvasKit/types";
 import { createScrollCoast, wheelDeltaPixels } from "../lib/timeline/inertialCoast";
 import { nearestFreeColumn, packBand } from "../lib/timeline/lineColumns";
+import type { SoftJoinContext } from "../lib/timeline/junctionLayout";
 import { tweenSpan, type Span, type SpanTween } from "../lib/motion/lineMotion";
 import { prefersReducedMotion } from "../lib/timeline/spring";
 import { dayHeightPx, hourHeightPx, hourLabelStep, showHalfHourTicks, snapStepFor } from "../lib/timeline/timeMath";
@@ -144,6 +145,22 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   const lastStored = new Map<number, Span>();
   /** Rows growing or shrinking to a stored span that changed without a drag. */
   const tweens = new Map<number, SpanTween>();
+  /**
+   * A released drag's join, kept while it settles onto its partner (V3.4 T62): the touches still
+   * meet, so the join ring stays (no blink to small, no pop back) and shrinks from its aim.
+   */
+  let settleJoin: SoftJoinContext | null = null;
+
+  /** The soft join to lay out this frame: the held drag's (aiming), or a settling drop's. */
+  function liveSoftJoin(): SoftJoinContext | null {
+    const held = softJoinContextFromManip(manip.value);
+    if (held) return held;
+    const settle = motion.getYSettle();
+    if (settleJoin && settle?.id === settleJoin.aoId) return settleJoin;
+    settleJoin = null;
+    return null;
+  }
+
   /** Where a released drag settles: when the store reaches it, there is nothing to replay. */
   const dragCommits = new Map<number, Span>();
   const sameSpan = (a: Span, b: Span) => Math.abs(a.startAbs - b.startAbs) < 0.05 && Math.abs(a.endAbs - b.endAbs) < 0.05;
@@ -232,7 +249,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
 
   function hitSpan(band: LaneBand<R>, en: CanvasEntry<R>, lane: number): HitSpan {
     const full = { start: en.startAbs - band.dayStartAbs, end: en.endAbs - band.dayStartAbs };
-    const st = stationsOf(en, lane, (id, col) => motion.spineXForId(id, col, true));
+    const st = stationsOf(en, lane, (id, col) => motion.spineXForId(id, col, true), columnsOf(en));
     const spineX = st.xOf(st.lane);
     const rail = railOf(band, en, st);
     return {
@@ -314,6 +331,8 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     columns: { startCol: number; endCol: number } | null,
   ) {
     dragCommits.set(m.id, { startAbs: Math.min(startAbs, endAbs), endAbs: Math.max(startAbs, endAbs) });
+    const held = softJoinContextFromManip(m);
+    settleJoin = held ? { ...held, aiming: false } : null;
     const instant =
       prefersReducedMotion() ||
       (Math.abs(m.previewStartAbs - startAbs) < 0.05 && Math.abs(m.previewEndAbs - endAbs) < 0.05);
@@ -379,6 +398,15 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   }
 
   async function commitManip(m: ManipState) {
+    const started = performance.now();
+    try {
+      commitManipNow(m);
+    } finally {
+      lastCommitMs = performance.now() - started;
+    }
+  }
+
+  function commitManipNow(m: ManipState) {
     const unchanged =
       !m.moved && !m.laneMoved && m.previewStartAbs === m.originStartAbs && m.previewEndAbs === m.originEndAbs;
     if (!unchanged) {
@@ -520,8 +548,9 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
       paintBandBodies(frame, band, {
         lanes: lanesOf(band.entries),
         spineX: (id, lane) => motion.spineXForId(id, lane),
+        columnsOf,
         joinScale: (node) => motion.joinScaleForNode(node),
-        softJoin: softJoinContextFromManip(manip.value),
+        softJoin: liveSoftJoin(),
         selectedId: opts.selectedId(),
         showHandles,
         stamp: opts.stamp,
@@ -563,14 +592,37 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     frame.ctx.fillRect(0, 0, AXIS_WIDTH, frame.cssH);
     opts.grid.beforeDays?.(frame);
     for (const band of opts.bands.paintBands(frame.top, frame.cssH, frame.dayH)) paintBand(frame, band);
+    motion.pruneJoinScales();
     hooks.afterBodies?.(frame);
     paintLiveChrome(frame);
     return true;
   }
 
-  function loop() {
+  // TEMP (V3.4 T62 B7b, removed at T62's close): in dev builds, a frame over 50 ms is logged with
+  // what ran in it, to find what stalls a drop's glide on the developer's machine.
+  let lastLoopTs = 0;
+  let lastPaintMs = 0;
+  let lastCommitMs = 0;
+  function noteLongFrame(ts: number) {
+    const gap = ts - lastLoopTs;
+    if (lastLoopTs && gap > 50) {
+      const motionMs = motion.lastTickMs();
+      const outside = gap - lastPaintMs - motionMs - lastCommitMs;
+      console.warn(
+        `[canvas] long frame ${Math.round(gap)} ms: paint ${lastPaintMs.toFixed(1)} ms, motion step ${motionMs.toFixed(1)} ms, ` +
+          `drop commit ${lastCommitMs.toFixed(1)} ms, outside the canvas about ${Math.round(outside)} ms`,
+      );
+    }
+    lastLoopTs = ts;
+    lastCommitMs = 0;
+  }
+
+  function loop(ts: number) {
+    if (import.meta.env.DEV) noteLongFrame(ts);
     if (loadIn.isActive() || opts.keepDrawing?.() || tweens.size > 0) needsDraw = true;
+    const started = performance.now();
     if (needsDraw) needsDraw = !paint();
+    lastPaintMs = performance.now() - started;
     rafId = requestAnimationFrame(loop);
   }
 

@@ -11,7 +11,7 @@ import {
 } from "../junctionLayout";
 import { maxLabelWidth, type LabelObstacle } from "../labelLayout";
 import type { Pt } from "../linePath";
-import { labelSpineX, railOf, stationsOf } from "./stations";
+import { labelSpineX, railOf, stationsOf, type ColumnsOf } from "./stations";
 import type { GridDay, LoadInSlot } from "./axisLoadIn";
 import type { CanvasEntry, LaneBand } from "./bands";
 import { snapAbsMinutes } from "./clock";
@@ -191,6 +191,8 @@ export interface BodyContext<R> {
   lanes: Map<number, number>;
   /** Animated spine X (lane springs). */
   spineX: (id: number, lane: number) => number;
+  /** Station columns as shown (a sideways drop's before it is saved, V3.4 T62); default: stored. */
+  columnsOf?: ColumnsOf<R>;
   joinScale: (node: JunctionNode) => number;
   softJoin: SoftJoinContext | null;
   selectedId: number | null;
@@ -222,7 +224,7 @@ export function paintBandBodies<R>(frame: PaintFrame, band: LaneBand<R>, bc: Bod
  * lives on their lane.
  */
 function bandJunctions<R>(band: LaneBand<R>, bc: BodyContext<R>, accent: string) {
-  const stations = new Map(band.entries.map((en) => [en.id, stationsOf(en, bc.lanes.get(en.id) ?? 0, bc.spineX)]));
+  const stations = new Map(band.entries.map((en) => [en.id, stationsOf(en, bc.lanes.get(en.id) ?? 0, bc.spineX, bc.columnsOf?.(en))]));
   const spans = band.entries.map((en) => {
     const st = stations.get(en.id);
     return {
@@ -260,7 +262,7 @@ function labelObstacles<R>(band: LaneBand<R>, bc: BodyContext<R>): LabelObstacle
   return band.entries.map((en) => {
     const y0 = band.yAt(en.seg.startMinutes);
     const y1 = band.yAt(en.seg.endMinutes);
-    const st = stationsOf(en, bc.lanes.get(en.id) ?? 0, bc.spineX);
+    const st = stationsOf(en, bc.lanes.get(en.id) ?? 0, bc.spineX, bc.columnsOf?.(en));
     return {
       id: en.id,
       x: st.xOf(st.lane),
@@ -280,7 +282,7 @@ function paintBandEntry<R>(
 ) {
   const lane = bc.lanes.get(en.id);
   if (lane === undefined) return;
-  const st = stationsOf(en, lane, bc.spineX);
+  const st = stationsOf(en, lane, bc.spineX, bc.columnsOf?.(en));
   const spine = st.xOf(st.lane);
   const x = spine - SPINE_X;
   const full = { start: en.startAbs - band.dayStartAbs, end: en.endAbs - band.dayStartAbs };

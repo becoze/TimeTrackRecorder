@@ -80,6 +80,11 @@ export type SoftJoinMoving = "start" | "end" | "both";
 export interface SoftJoinContext {
   aoId: number;
   moving: SoftJoinMoving;
+  /**
+   * False while a released drag settles onto its partner (V3.4 T62): the join still shows, so it
+   * never blinks out, but no longer enlarged, so it shrinks back. Absent = aiming (a held drag).
+   */
+  aiming?: boolean;
 }
 
 interface Touch {
@@ -479,6 +484,15 @@ type LayoutOut = {
   seenBridge: Set<string>;
 };
 
+/**
+ * A join is being aimed while a held drag's moving station is in it, at its exact minute too (V3.4
+ * T62 B8: passing through the exact minute used to end the aim, so its enlarge replayed). A drop
+ * settling onto its partner (`aiming: false`) is no longer aiming.
+ */
+function isAiming(members: Touch[], soft: SoftJoinContext | null): boolean {
+  return soft != null && soft.aiming !== false && members.some((m) => isSoftMovingTouch(m, soft));
+}
+
 /** One node per lane the join touches. */
 function placeNodes(
   out: LayoutOut,
@@ -572,7 +586,7 @@ export function layoutJunctions(
         find(parent, touchKey(e.b)) === root,
     );
     const anchorMinutes = joinAnchorMinutes(memberEdges);
-    placeNodes(out, root, members, anchorMinutes, memberEdges.some((e) => e.soft));
+    placeNodes(out, root, members, anchorMinutes, isAiming(members, soft));
     placeBridges(out, root, memberEdges, anchorMinutes);
   }
   return { nodes: out.nodes, bridges: out.bridges };

@@ -36,7 +36,8 @@ function joinNodeKey(node: JunctionNode): string {
 export function useCanvasMotion(host: CanvasMotionHost) {
   const laneSpineSprings = new Map<number, SpringValue>();
   const joinScaleSprings = new Map<string, SpringValue>();
-  const joinScaleWasActive = new Map<string, boolean>();
+  /** Join rings painted this frame; a ring not painted is forgotten (V3.4 T62 B8). */
+  const joinSeen = new Set<string>();
   let ySettle: YSettleState | null = null;
   let motionRaf = 0;
   let lastMotionTs = 0;
@@ -85,7 +86,11 @@ export function useCanvasMotion(host: CanvasMotionHost) {
     return false;
   }
 
+  /** TEMP (V3.4 T62 B7b, removed at T62's close): how long the last motion step took, ms. */
+  let lastTickMs = 0;
+
   function tickMotion(now: number) {
+    const started = performance.now();
     const dt = lastMotionTs ? (now - lastMotionTs) / 1000 : 1 / 60;
     lastMotionTs = now;
     let moving = false;
@@ -118,6 +123,7 @@ export function useCanvasMotion(host: CanvasMotionHost) {
     }
 
     host.onInvalidate();
+    lastTickMs = performance.now() - started;
     if (moving || anyMotionActive()) {
       motionRaf = requestAnimationFrame(tickMotion);
     } else {
@@ -149,32 +155,34 @@ export function useCanvasMotion(host: CanvasMotionHost) {
     return spring.value;
   }
 
+  /**
+   * A join ring's size: it follows its target (enlarged while aiming, else normal) from wherever it
+   * is. A ring appears at normal size, so every aim grows from there; a re-aim mid-shrink grows back
+   * smoothly (V3.4 T62 B8: the old "was aiming" flag survived a ring that vanished, so the next aim
+   * started enlarged).
+   */
   function joinScaleForNode(node: JunctionNode): number {
     const key = joinNodeKey(node);
+    joinSeen.add(key);
     let spring = joinScaleSprings.get(key);
     if (!spring) {
       spring = new SpringValue(1, SPRING_JOIN);
       joinScaleSprings.set(key, spring);
     }
     const target = node.joiningActive ? JOIN_SCALE_ACTIVE : 1;
-    const wasActive = joinScaleWasActive.get(key) === true;
-    joinScaleWasActive.set(key, node.joiningActive);
-
     if (prefersReducedMotion()) {
       spring.jump(target);
       return target;
     }
-
-    if (node.joiningActive && !wasActive) {
-      spring.jump(1);
-      spring.setTarget(JOIN_SCALE_ACTIVE);
-      ensureMotionLoop();
-      return spring.value;
-    }
-
     spring.setTarget(target);
     if (!spring.atRest) ensureMotionLoop();
     return spring.value;
+  }
+
+  /** After a frame's paint: forget the rings it didn't paint (they vanished), so none comes back stale. */
+  function pruneJoinScales() {
+    for (const key of [...joinScaleSprings.keys()]) if (!joinSeen.has(key)) joinScaleSprings.delete(key);
+    joinSeen.clear();
   }
 
   function beginSettleToLane(
@@ -228,7 +236,7 @@ export function useCanvasMotion(host: CanvasMotionHost) {
     ySettle = null;
     laneSpineSprings.clear();
     joinScaleSprings.clear();
-    joinScaleWasActive.clear();
+    joinSeen.clear();
   }
 
   return {
@@ -239,6 +247,8 @@ export function useCanvasMotion(host: CanvasMotionHost) {
     stopMotionLoop,
     spineXForId,
     joinScaleForNode,
+    pruneJoinScales,
+    lastTickMs: () => lastTickMs,
     beginSettleToLane,
     beginYSettle,
     clearSprings,
