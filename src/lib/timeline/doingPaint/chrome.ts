@@ -1,6 +1,8 @@
 import { canvasPaper } from "../canvasKit/font";
 import { addArrowPath, arrowVerts, roundedPolygon } from "./geometry";
 import { paintThroughJoint } from "./joint";
+import { railOutline } from "./path";
+import { sliceY, tracePolyline, xAtY } from "../linePath";
 import type { DoingChromeSpec, DoingMetrics, PlayHit } from "./types";
 
 /**
@@ -17,9 +19,15 @@ const SELECT_GAP_HEAD = 1.75;
 const SHADOW_DROP = 3;
 const SHADOW_BLUR = 5.25;
 
+/** Where the rail is at `y`: on a turned Line's path, else straight down `cx` (V3.4 T62). */
+function xAt(spec: DoingChromeSpec, y: number): number {
+  return spec.rail ? xAtY(spec.rail, y) : spec.cx;
+}
+
 /** The solid head with its shadow. Shadow sizes are device pixels, so they take the canvas's own scale. */
 function paintRaisedHead(ctx: CanvasRenderingContext2D, spec: DoingChromeSpec) {
-  const { cx, y1, colour, shadowColour, metrics: m } = spec;
+  const { y1, colour, shadowColour, metrics: m } = spec;
+  const cx = xAt(spec, y1);
   const scale = ctx.getTransform().a;
   ctx.save();
   ctx.shadowColor = shadowColour;
@@ -38,6 +46,10 @@ function paintRaisedHead(ctx: CanvasRenderingContext2D, spec: DoingChromeSpec) {
  */
 function paintRail(spec: DoingChromeSpec) {
   const { ctx, colour, cx, y0, y1, paintEnd, alphaMul, metrics: m } = spec;
+  if (spec.rail) {
+    paintTurnedRail(spec, spec.rail);
+    return;
+  }
   if (!paintEnd) {
     ctx.strokeStyle = colour;
     ctx.lineWidth = m.lineW;
@@ -54,20 +66,42 @@ function paintRail(spec: DoingChromeSpec) {
   paintThroughJoint(ctx, { cx, cy: y1, half: m.headR }, rail, alphaMul, () => ctx.fillRect(rail.x, rail.y, rail.w, rail.h));
 }
 
+/** A turned Line's rail: its path's slice, faded into the head the same way through the joint. */
+function paintTurnedRail(spec: DoingChromeSpec, rail: NonNullable<DoingChromeSpec["rail"]>) {
+  const { ctx, colour, y0, y1, paintEnd, alphaMul, metrics: m } = spec;
+  const slice = sliceY(rail, y0, y1);
+  const stroke = () => {
+    ctx.save();
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = m.lineW;
+    ctx.lineCap = "butt";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    tracePolyline(ctx, slice);
+    ctx.stroke();
+    ctx.restore();
+  };
+  if (!paintEnd) {
+    stroke();
+    return;
+  }
+  paintThroughJoint(ctx, { cx: xAtY(rail, y1), cy: y1, half: m.headR }, railOutline(slice, m.lineW / 2 + 0.5), alphaMul, stroke);
+}
+
 /** The Red selection marks of one Doing: a circle round the start ring, an outline round the head. */
 function paintDoingSelection(ctx: CanvasRenderingContext2D, spec: DoingChromeSpec) {
-  const { cx, y0, y1, paintStart, paintEnd, selectedAccent, metrics: m } = spec;
+  const { y0, y1, paintStart, paintEnd, selectedAccent, metrics: m } = spec;
   ctx.strokeStyle = selectedAccent;
   ctx.lineWidth = 2;
   if (paintStart) {
     ctx.beginPath();
-    ctx.arc(cx, y0, m.dotR + SELECT_GAP_RING, 0, Math.PI * 2);
+    ctx.arc(xAt(spec, y0), y0, m.dotR + SELECT_GAP_RING, 0, Math.PI * 2);
     ctx.stroke();
   }
   if (paintEnd) {
     // An outline that follows the head (T51 Q6).
     ctx.beginPath();
-    addArrowPath(ctx, arrowVerts(cx, y1, m.headR, SELECT_GAP_HEAD), m.headR);
+    addArrowPath(ctx, arrowVerts(xAt(spec, y1), y1, m.headR, SELECT_GAP_HEAD), m.headR);
     ctx.stroke();
   }
 }
@@ -76,7 +110,6 @@ export function paintDoingChrome(spec: DoingChromeSpec): void {
   const {
     ctx,
     colour,
-    cx,
     y0,
     paintStart,
     paintEnd,
@@ -89,6 +122,7 @@ export function paintDoingChrome(spec: DoingChromeSpec): void {
   ctx.globalAlpha = 1;
 
   if (paintStart) {
+    const cx = xAt(spec, y0);
     const hole = Math.max(1, m.dotR - m.ringW / 2);
     ctx.globalAlpha = alphaMul;
     ctx.beginPath();

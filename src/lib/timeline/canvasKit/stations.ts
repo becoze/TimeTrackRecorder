@@ -1,0 +1,35 @@
+// A row's two stations on the canvas (V3.4 T62): where each sits, and the path between them.
+// Shared by the paint passes and the shell's hit test, so both see the same Line.
+import { bendCentreY, linePath, type Pt } from "../linePath";
+import type { CanvasEntry, LaneBand } from "./bands";
+import { laneSpineX } from "./laneGeometry";
+
+export interface Stations {
+  /** The row's column in this band (the start's where it starts, the end's on a later day). */
+  lane: number;
+  startCol: number;
+  endCol: number;
+  /** A column's X with the row's spring offset. */
+  xOf: (col: number) => number;
+}
+
+/**
+ * An entry's station columns: stored, or the band's column for a row not placed yet. The row's one
+ * column spring always aims at its start column; a station elsewhere keeps the spring's offset, so
+ * an overnight turned Line never pulls its spring two ways in one frame.
+ */
+export function stationsOf<R>(en: CanvasEntry<R>, lane: number, spineX: (id: number, lane: number) => number): Stations {
+  const startCol = en.startCol ?? lane;
+  const endCol = en.endCol ?? startCol;
+  const offset = spineX(en.id, startCol) - laneSpineX(startCol);
+  return { lane, startCol, endCol, xOf: (col) => laneSpineX(col) + offset };
+}
+
+/** A turned Line's whole path (start station to end station) in the band's coordinates; undefined when straight or a Dot. */
+export function railOf<R>(band: LaneBand<R>, en: CanvasEntry<R>, st: Stations): Pt[] | undefined {
+  if (en.seg.isDot || st.startCol === st.endCol) return undefined;
+  const y0 = band.yAt(en.startAbs - band.dayStartAbs);
+  const y1 = band.yAt(en.endAbs - band.dayStartAbs);
+  const turnY = bendCentreY(y0, y1, en.turnMin, en.endAbs - en.startAbs);
+  return linePath({ x: st.xOf(st.startCol), y: y0 }, { x: st.xOf(st.endCol), y: y1 }, turnY).points;
+}

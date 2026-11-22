@@ -2,6 +2,7 @@ import { DOT_RADIUS, LINE_STROKE_W, SPINE_X } from "./metrics";
 import { truncate } from "./draw";
 import { canvasFont } from "./font";
 import { paintStationRing } from "./paintStation";
+import { sliceY, tracePolyline, xAtY, type Pt } from "../linePath";
 
 export type AoPaintColors = {
   select: string;
@@ -28,6 +29,12 @@ export type PaintAoBlockOpts = {
   labelMaxW: number;
   c: AoPaintColors;
   /**
+   * A turned Line's whole path, start station to end station, in paint coordinates (V3.4 T62).
+   * The rail is its slice between y0 and y1, and each ring sits where the path is at its Y.
+   * Absent: a straight rail at `x` (as before).
+   */
+  rail?: Pt[];
+  /**
    * Home Doing chrome. When set (and not ghost / not Dot), replaces the Line
    * rail. Sandbox omits this so `doingPaint` is never imported there.
    */
@@ -38,6 +45,7 @@ export type PaintAoBlockOpts = {
     paintStart: boolean;
     paintEnd: boolean;
     alphaMul: number;
+    rail?: Pt[];
   }) => void;
 };
 
@@ -74,22 +82,31 @@ function paintLineRail(
   paintStart: boolean,
   paintEnd: boolean,
 ) {
-  const { y0, y1, fill } = opts;
+  const { y0, y1, fill, rail } = opts;
+  const xAt = (y: number) => (rail ? xAtY(rail, y) : cx);
   ctx.globalAlpha = alphaMul;
   ctx.strokeStyle = fill;
   ctx.lineWidth = LINE_STROKE_W;
   ctx.lineCap = "butt";
   ctx.beginPath();
-  ctx.moveTo(cx, Math.min(y0, y1));
-  ctx.lineTo(cx, Math.max(y0, y1));
-  ctx.stroke();
+  if (rail) {
+    ctx.save();
+    ctx.lineJoin = "round";
+    tracePolyline(ctx, sliceY(rail, y0, y1));
+    ctx.stroke();
+    ctx.restore();
+  } else {
+    ctx.moveTo(cx, Math.min(y0, y1));
+    ctx.lineTo(cx, Math.max(y0, y1));
+    ctx.stroke();
+  }
   ctx.globalAlpha = 1;
 
   if (paintStart) {
-    paintStationRing(ctx, cx, y0, fill, alphaMul);
+    paintStationRing(ctx, xAt(y0), y0, fill, alphaMul);
   }
   if (paintEnd) {
-    paintStationRing(ctx, cx, y1, fill, alphaMul);
+    paintStationRing(ctx, xAt(y1), y1, fill, alphaMul);
   }
 
   if (opts.selected) {
@@ -99,7 +116,7 @@ function paintLineRail(
     for (const yy of rings) {
       if (yy == null) continue;
       ctx.beginPath();
-      ctx.arc(cx, yy, DOT_RADIUS + 3.5, 0, Math.PI * 2);
+      ctx.arc(xAt(yy), yy, DOT_RADIUS + 3.5, 0, Math.PI * 2);
       ctx.stroke();
     }
   }
@@ -150,7 +167,7 @@ export function paintAoBlock(
   const paintEnd = !opts.omitEndDisc && !opts.openEnd;
 
   if (paintDoing && !ghost) {
-    paintDoing({ cx, y0, y1, paintStart, paintEnd, alphaMul });
+    paintDoing({ cx, y0, y1, paintStart, paintEnd, alphaMul, ...(opts.rail ? { rail: opts.rail } : {}) });
   } else {
     paintLineRail(ctx, opts, cx, alphaMul, paintStart, paintEnd);
   }

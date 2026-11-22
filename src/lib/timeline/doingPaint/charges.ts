@@ -2,7 +2,7 @@
 import type { ActivityObject } from "../../models/types";
 import { isDoingEnd } from "../doing";
 import { hasDoingCharge, paintDoingCharge } from "./charge";
-import type { DoingMetrics } from "./types";
+import type { DoingMetrics, PathPoint } from "./types";
 
 /** A stored Line whose span contains now: its charge is "planted" up to now. */
 export function lineContainsNow(ao: ActivityObject, now = Date.now()): boolean {
@@ -24,6 +24,8 @@ export interface ChargeFrame {
   liveSpan: (ao: ActivityObject) => { startAbs: number; endAbs: number };
   /** Spine of the activity's start day (a charge must not aim the lane spring elsewhere). */
   spineX: (ao: ActivityObject, startAbs: number) => number;
+  /** A turned Line's whole path painted this frame (V3.4 T62); undefined when straight. */
+  railOf?: (id: number) => PathPoint[] | undefined;
   /** Doing ends painted this frame, which the charge wraps. */
   wrapOf: (id: number) => { wrapStart: boolean; wrapEnd: boolean } | undefined;
   yView: (abs: number) => number;
@@ -54,6 +56,7 @@ export function paintCharges(f: ChargeFrame) {
       nowMs: f.nowMs,
       metrics: f.metrics,
       sending: sending || planted,
+      rail: f.railOf?.(ao.id),
     });
   }
 }

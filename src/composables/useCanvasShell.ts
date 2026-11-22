@@ -11,6 +11,7 @@ import type { BandSource, CanvasEntry, LaneBand } from "../lib/timeline/canvasKi
 import { readCanvasColours, type CanvasColours } from "../lib/timeline/canvasKit/colours";
 import { hitTestSpans } from "../lib/timeline/canvasKit/hitTest";
 import { columnAtSpineX } from "../lib/timeline/canvasKit/laneSnap";
+import { railOf, stationsOf } from "../lib/timeline/canvasKit/stations";
 import { AXIS_WIDTH } from "../lib/timeline/canvasKit/metrics";
 import {
   paintAxisBorder,
@@ -177,10 +178,12 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
 
   function hitSpan(band: LaneBand<R>, en: CanvasEntry<R>, lane: number): HitSpan {
     const full = { start: en.startAbs - band.dayStartAbs, end: en.endAbs - band.dayStartAbs };
+    const st = stationsOf(en, lane, (id, col) => motion.spineXForId(id, col, true));
     return {
       id: en.id,
       isDot: en.seg.isDot,
-      spineX: motion.spineXForId(en.id, lane, true),
+      spineX: st.xOf(st.lane),
+      rail: railOf(band, en, st),
       y0: band.yAt(full.start),
       y1: band.yAt(full.end),
       bodyTop: band.yAt(en.seg.startMinutes),

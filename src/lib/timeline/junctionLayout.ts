@@ -22,7 +22,10 @@ export interface JunctionSpanInput {
   start: number;
   end: number;
   colour: string;
+  /** The start station's column (a Dot's only one). */
   lane: number;
+  /** The end station's column when it differs (a turned Line, V3.4 T62); default `lane`. */
+  endLane?: number;
 }
 
 export interface JunctionColourSeg {
@@ -121,7 +124,7 @@ function touchesFor(span: JunctionSpanInput): Touch[] {
       id: span.id,
       minutes: span.end,
       colour: span.colour,
-      lane: span.lane,
+      lane: span.endLane ?? span.lane,
       role: "end",
       duration,
     },
@@ -575,6 +578,21 @@ export function layoutJunctions(
   return { nodes: out.nodes, bridges: out.bridges };
 }
 
+/**
+ * True while a join ring is still far from this AO's own end (painted at n.cx, the owner spine):
+ * keep the local disc until the ring arrives, e.g. during a cross-column settle after a join.
+ * The end nearer the ring counts; a turned Line's end station has its own X (V3.4 T62).
+ */
+function ringStillFar(
+  n: JunctionNode,
+  near: { dStart: number; dEnd: number },
+  spineX: number | undefined,
+  endSpineX: number | undefined,
+): boolean {
+  const x = near.dEnd < near.dStart ? (endSpineX ?? spineX) : spineX;
+  return x != null && Math.abs(n.cx - x) > JOIN_OMIT_PROXIMITY_PX;
+}
+
 /** Whether an AO should omit its solid endpoint disc at start/end. */
 export function junctionOmitFlags(
   aoId: number,
@@ -583,21 +601,16 @@ export function junctionOmitFlags(
   nodes: JunctionNode[],
   /** Animated spine X for this AO — required to avoid omit-before-ring-arrives. */
   spineX?: number,
+  /** The end station's X when it is in another column (a turned Line, V3.4 T62). */
+  endSpineX?: number,
 ): { omitStart: boolean; omitEnd: boolean } {
   let omitStart = false;
   let omitEnd = false;
   for (const n of nodes) {
     if (!n.localIds.has(aoId)) continue;
-    // Ring is painted at n.cx (owner spine). Keep the local disc until the ring
-    // is actually near this AO — e.g. during cross-column settle after join.
-    if (
-      spineX != null &&
-      Math.abs(n.cx - spineX) > JOIN_OMIT_PROXIMITY_PX
-    ) {
-      continue;
-    }
     const dStart = Math.abs(n.minutes - startM);
     const dEnd = Math.abs(n.minutes - endM);
+    if (ringStillFar(n, { dStart, dEnd }, spineX, endSpineX)) continue;
     // Only omit the endpoint that actually sits on this join (closer one).
     if (dStart <= JOIN_TOLERANCE_MINUTES + JUNCTION_EPS && dStart < dEnd - JUNCTION_EPS) {
       omitStart = true;

@@ -7,11 +7,14 @@ import {
 } from "./geometry";
 import { JOINT_FADE, paintThroughJoint } from "./joint";
 import {
+  cutPath,
   offsetPoint,
   offsetRibbon,
   pathLength,
   pointAt,
+  railOutline,
 } from "./path";
+import { sliceY } from "../linePath";
 import { mixWhite } from "./tint";
 import type { DoingChargeSpec, DoingMetrics, PathPoint } from "./types";
 
@@ -196,6 +199,14 @@ function clipRail(
   ctx.clip();
 }
 
+/** Clip to a closed outline (a turned rail's own shape). */
+function clipOutline(ctx: CanvasRenderingContext2D, poly: PathPoint[]) {
+  ctx.beginPath();
+  poly.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+  ctx.closePath();
+  ctx.clip();
+}
+
 function clipRibbon(
   ctx: CanvasRenderingContext2D,
   pts: PathPoint[],
@@ -269,7 +280,7 @@ function pulseFor(aoId: number, nowMs: number): AoPulse {
 }
 
 /** The fade block running down the rail, carried round the start ring and on through the end arrowhead when wrapped. */
-function paintOnLineFade(spec: DoingChargeSpec, head: number, L: number): void {
+function paintOnLineFade(spec: DoingChargeSpec, rail: PathPoint[], head: number, L: number): void {
   const { ctx, colour, cx, y0, y1, wrapStart, wrapEnd } = spec;
   const m: DoingMetrics = spec.metrics;
   const startInset = wrapStart ? m.dotR : 0;
@@ -277,23 +288,29 @@ function paintOnLineFade(spec: DoingChargeSpec, head: number, L: number): void {
   const ySign = y1 >= y0 ? 1 : -1;
   const innerY0 = y0 + ySign * startInset;
   const innerY1 = y1 - ySign * endInset;
+  // A turned rail (V3.4 T62): its own outline for the clips, its ends where the path is.
+  const turned = spec.rail != null;
+  const x0 = rail[0].x;
+  const x1 = rail[rail.length - 1].x;
 
-  const rail = railPts(cx, y0, y1);
   ctx.save();
-  clipRail(ctx, cx, innerY0, innerY1, m.lineW);
+  if (turned) clipOutline(ctx, railOutline(cutPath(rail, startInset, L - endInset), m.lineW / 2 + 0.5));
+  else clipRail(ctx, cx, innerY0, innerY1, m.lineW);
   // Near the head the pulse goes through the joint's layers with the rail, so the V gap never
   // flashes solid (T51 U15, U16); the reach clears the V's arms at the rail's edges.
-  const railBox = { x: cx - m.lineW / 2, y: Math.min(y0, y1), w: m.lineW, h: Math.abs(y1 - y0) };
+  const railBox = turned
+    ? railOutline(rail, m.lineW / 2 + 0.5)
+    : { x: cx - m.lineW / 2, y: Math.min(y0, y1), w: m.lineW, h: Math.abs(y1 - y0) };
   const near = wrapEnd
-    ? { from: L - endInset - JOINT_REACH, paint: (stroke: () => void) => paintThroughJoint(ctx, { cx, cy: y1, half: m.headR }, railBox, 1, stroke) }
+    ? { from: L - endInset - JOINT_REACH, paint: (stroke: () => void) => paintThroughJoint(ctx, { cx: x1, cy: y1, half: m.headR }, railBox, 1, stroke) }
     : undefined;
   paintFadeMapped(ctx, rail, colour, head, (d) => d, FADE_BLOCK_W, near);
   ctx.restore();
 
   if (wrapStart) {
-    const halves = circleHalves(cx, y0, m.dotR);
+    const halves = circleHalves(x0, y0, m.dotR);
     ctx.save();
-    clipCircleStroke(ctx, cx, y0, m.dotR, m.ringW);
+    clipCircleStroke(ctx, x0, y0, m.dotR, m.ringW);
     for (const side of [halves.left, halves.right]) {
       paintFadeMapped(ctx, side, colour, head, (d) => startInset - d, FADE_BLOCK_W);
     }
@@ -303,9 +320,9 @@ function paintOnLineFade(spec: DoingChargeSpec, head: number, L: number): void {
     // On through the head, notch to tip, across its full width (T51 F1).
     const half = m.headR;
     // A point d down the head's axis is rail position L − half + d, so the band runs on unbroken.
-    const across = [{ x: cx, y: y1 - half }, { x: cx, y: y1 + half }];
+    const across = [{ x: x1, y: y1 - half }, { x: x1, y: y1 + half }];
     ctx.save();
-    clipHead(ctx, cx, y1, half);
+    clipHead(ctx, x1, y1, half);
     paintFadeMapped(ctx, across, colour, head, (d) => L - half + d, half * 2 + 2);
     ctx.restore();
   }
@@ -332,7 +349,8 @@ function paintTruckSide(
 export function paintDoingCharge(spec: DoingChargeSpec): void {
   if (prefersReducedMotion()) return;
   const { ctx, aoId, colour, cx, y0, y1, nowMs, sending } = spec;
-  const L = Math.abs(y1 - y0);
+  const rail = spec.rail ? sliceY(spec.rail, y0, y1) : railPts(cx, y0, y1);
+  const L = spec.rail ? pathLength(rail) : Math.abs(y1 - y0);
   if (L < 4) return;
 
   const st = pulseFor(aoId, nowMs);
@@ -347,11 +365,13 @@ export function paintDoingCharge(spec: DoingChargeSpec): void {
     () => ON_LINE_GAP_MS,
     sending,
   );
-  if (head != null) paintOnLineFade(spec, head, L);
+  if (head != null) paintOnLineFade(spec, rail, head, L);
 
   // The trucks end level with the head's tails (T51 Q5); a Doing shorter than that has none.
   const truckLen = L - (spec.wrapEnd ? spec.metrics.headR : 0);
-  const full = railPts(cx, y0, y0 + Math.sign(y1 - y0) * Math.max(0, truckLen));
+  const full = spec.rail
+    ? cutPath(rail, 0, Math.max(0, truckLen))
+    : railPts(cx, y0, y0 + Math.sign(y1 - y0) * Math.max(0, truckLen));
   const truckTravel = Math.max(0, truckLen) + TRUCK_H;
   const offset = spec.metrics.lineW / 2 + TRUCK_GAP_PX + TRUCK_W / 2;
   const leftHeads = stepTrucks(st.left, nowMs, truckTravel, sending);

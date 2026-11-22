@@ -10,6 +10,8 @@ import {
   type SoftJoinContext,
 } from "../junctionLayout";
 import { maxLabelWidth, type LabelObstacle } from "../labelLayout";
+import { xAtY, type Pt } from "../linePath";
+import { railOf, stationsOf } from "./stations";
 import type { GridDay, LoadInSlot } from "./axisLoadIn";
 import type { CanvasEntry, LaneBand } from "./bands";
 import { snapAbsMinutes } from "./clock";
@@ -164,6 +166,8 @@ function paintHalfTick(frame: PaintFrame, midY: number) {
 /** What one painted activity looked like, for a canvas's own chrome on top (Home). */
 export interface EntryGeom {
   spine: number;
+  /** A turned Line's whole path in paint coordinates (V3.4 T62); absent when straight. */
+  rail?: Pt[];
   x: number;
   drawY0: number;
   drawY1: number;
@@ -218,17 +222,22 @@ export function paintBandBodies<R>(frame: PaintFrame, band: LaneBand<R>, bc: Bod
  * lives on their lane.
  */
 function bandJunctions<R>(band: LaneBand<R>, bc: BodyContext<R>, accent: string) {
-  const spans = band.entries.map((en) => ({
-    id: en.id,
-    start: en.startAbs - band.dayStartAbs,
-    end: en.endAbs - band.dayStartAbs,
-    colour: en.colour || accent,
-    lane: bc.lanes.get(en.id) ?? 0,
-  }));
+  const stations = new Map(band.entries.map((en) => [en.id, stationsOf(en, bc.lanes.get(en.id) ?? 0, bc.spineX)]));
+  const spans = band.entries.map((en) => {
+    const st = stations.get(en.id);
+    return {
+      id: en.id,
+      start: en.startAbs - band.dayStartAbs,
+      end: en.endAbs - band.dayStartAbs,
+      colour: en.colour || accent,
+      lane: st?.startCol ?? 0,
+      endLane: st?.endCol,
+    };
+  });
   const layout = layoutJunctions(spans, (lane) => laneSpineX(lane), bc.softJoin);
   const nodes = layout.nodes.filter((n) => band.ownsJunction(n.minutes));
   const bridges = layout.bridges.filter((b) => band.ownsJunction(b.minutes));
-  for (const node of nodes) node.cx = bc.spineX(node.ownerId, node.lane);
+  for (const node of nodes) node.cx = stations.get(node.ownerId)?.xOf(node.lane) ?? laneSpineX(node.lane);
   for (const bridge of bridges) placeBridge(bridge, nodes);
   return { nodes, bridges };
 }
@@ -251,9 +260,10 @@ function labelObstacles<R>(band: LaneBand<R>, bc: BodyContext<R>): LabelObstacle
   return band.entries.map((en) => {
     const y0 = band.yAt(en.seg.startMinutes);
     const y1 = band.yAt(en.seg.endMinutes);
+    const st = stationsOf(en, bc.lanes.get(en.id) ?? 0, bc.spineX);
     return {
       id: en.id,
-      x: bc.spineX(en.id, bc.lanes.get(en.id) ?? 0),
+      x: st.xOf(st.lane),
       y0: Math.min(y0, y1) - DOT_RADIUS,
       y1: Math.max(y0, y1) + DOT_RADIUS,
     };
@@ -270,10 +280,14 @@ function paintBandEntry<R>(
 ) {
   const lane = bc.lanes.get(en.id);
   if (lane === undefined) return;
-  const spine = bc.spineX(en.id, lane);
+  const st = stationsOf(en, lane, bc.spineX);
+  const spine = st.xOf(st.lane);
   const x = spine - SPINE_X;
   const full = { start: en.startAbs - band.dayStartAbs, end: en.endAbs - band.dayStartAbs };
-  const omit = junctionOmitFlags(en.id, full.start, full.end, nodes, spine);
+  const rail = railOf(band, en, st);
+  const omit = rail
+    ? junctionOmitFlags(en.id, full.start, full.end, nodes, rail[0].x, rail[rail.length - 1].x)
+    : junctionOmitFlags(en.id, full.start, full.end, nodes, spine);
   const { drawY0, drawY1 } = stretchToJoins(band, en, full, omit, nodes);
   const isDot = en.seg.isDot;
   const selected = bc.selectedId === en.id;
@@ -293,12 +307,14 @@ function paintBandEntry<R>(
     omitEndDisc: omit.omitEnd,
     openStart: en.seg.openTop,
     openEnd: en.seg.openBottom,
-    labelMaxW: labelWidth(frame, en, spine, drawY0, drawY1, obstacles),
+    labelMaxW: labelWidth(frame, en, rail ? xAtY(rail, Math.min(drawY0, drawY1)) : spine, drawY0, drawY1, obstacles),
     c: { select: c.select, text: c.text, muted: c.muted },
     paintDoing: bc.hooks.blockDoing?.(frame, en, selected),
+    rail,
   });
   bc.hooks.afterEntry?.(frame, en, {
     spine,
+    rail,
     x,
     drawY0,
     drawY1,

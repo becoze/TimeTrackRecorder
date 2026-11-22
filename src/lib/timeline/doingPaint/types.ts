@@ -26,6 +26,8 @@ export type DoingChromeSpec = {
   metrics: DoingMetrics;
   /** When given, the selection marks are handed here to be drawn after the pulse (V3.2 T51 F2). */
   deferSelection?: (paint: (ctx: CanvasRenderingContext2D) => void) => void;
+  /** A turned Line's whole path (V3.4 T62): the rail follows its slice from y0 to y1; absent = straight at cx. */
+  rail?: PathPoint[];
 };
 
 export type DoingChargeSpec = {
@@ -41,6 +43,8 @@ export type DoingChargeSpec = {
   metrics: DoingMetrics;
   /** Doing on: schedule new sends. Off: drain in-flight only. */
   sending: boolean;
+  /** A turned Line's whole path (V3.4 T62): pulse and trucks run its slice from y0 to y1. */
+  rail?: PathPoint[];
 };
 
 export type PlayHit = { x: number; y: number; r: number };

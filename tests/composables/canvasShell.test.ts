@@ -358,7 +358,8 @@ describe("useCanvasShell", () => {
   });
 
   test("a turned row shifts both stations alike (B4); a drop that also moves in time saves once", async () => {
-    const turned = mountShell([{ id: 1, start: 300, end: 360, topic: "A", col: [0, 2] }]);
+    // Long enough for a straight start leg (the 45° turn across two columns takes 128 px, ~61 minutes here).
+    const turned = mountShell([{ id: 1, start: 300, end: 500, topic: "A", col: [0, 2] }]);
     await dragSideways(turned, 1);
     expect(turned.columnSaves).toEqual([[1, 1, 3]]);
 

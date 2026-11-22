@@ -22,6 +22,7 @@ import { canvasFont } from "../../lib/timeline/canvasKit/font";
 import type { GridDay } from "../../lib/timeline/canvasKit/axisLoadIn";
 import { visibleGridDays, type CanvasEntry, type LaneBand } from "../../lib/timeline/canvasKit/bands";
 import { MAJOR_LINE, MINOR_LINE, type EntryGeom, type GridLine, type GridStyle, type PaintFrame } from "../../lib/timeline/canvasKit/paintPasses";
+import { xAtY, type Pt } from "../../lib/timeline/linePath";
 import { paintNowLine } from "../../lib/timeline/nowCluster";
 import { JUNCTION_EPS } from "../../lib/timeline/junctionLayout";
 import {
@@ -345,6 +346,11 @@ const deferSelection = (paint: (ctx: CanvasRenderingContext2D) => void) => {
 const NOW_GAP_HALF = DOING_HEAD_R / 2 + 4;
 /** Start-day spine from this frame. A charge must not aim the spring elsewhere. */
 let chargeSpine = new Map<number, number>();
+/** A turned Line's path from this frame, for its charge (V3.4 T62). */
+let chargeRail = new Map<number, Pt[]>();
+
+/** Where an entry is at `y`: on its path when turned, else on its spine. */
+const xOnEntry = (geom: EntryGeom, y: number) => (geom.rail ? xAtY(geom.rail, y) : geom.spine);
 
 function addWrap(id: number, wrap: DoingWrap) {
   const prev = doingWraps.get(id) ?? { wrapStart: false, wrapEnd: false };
@@ -375,21 +381,23 @@ function paintMenu(frame: PaintFrame, en: CanvasEntry<ActivityObject>, geom: Ent
   const [item] = doingMenu(en.row, { inPlan: linkOf(en.id) != null });
   if (!item) return;
   const y = geom.isDot ? geom.drawY0 : geom.drawY1;
-  const hit = paintMenuButton(frame.ctx, item, geom.spine, y, en.colour || frame.c.accent, DOING_METRICS);
+  const hit = paintMenuButton(frame.ctx, item, xOnEntry(geom, y), y, en.colour || frame.c.accent, DOING_METRICS);
   Object.assign(menuHit, { x: hit.x, y: hit.y + frame.top, r: hit.r, id: en.id, item });
 }
 
 function paintEntryChrome(frame: PaintFrame, en: CanvasEntry<ActivityObject>, geom: EntryGeom) {
   if (!en.seg.openTop) chargeSpine.set(en.id, geom.spine);
+  if (geom.rail) chargeRail.set(en.id, geom.rail);
   const discAtStart = !geom.omitStart && !en.seg.openTop;
   const discAtEnd = !geom.omitEnd && !en.seg.openBottom;
   if (isDoingEnd(en.row.end_at)) {
     addWrap(en.id, { wrapStart: discAtStart, wrapEnd: discAtEnd });
-    if (discAtEnd) nowHeads.push(geom.spine);
+    if (discAtEnd) nowHeads.push(xOnEntry(geom, geom.drawY1));
   } else {
     const span = liveSpanAbs(en.row);
     const wrap = paintPlanEntry(frame.ctx, {
       spine: geom.spine,
+      rail: geom.rail,
       drawY0: geom.drawY0,
       drawY1: geom.drawY1,
       isDot: geom.isDot,
@@ -407,7 +415,7 @@ function paintEntryChrome(frame: PaintFrame, en: CanvasEntry<ActivityObject>, ge
       deferSelection,
     });
     if (wrap) addWrap(en.id, wrap);
-    if (wrap?.wrapEnd) nowHeads.push(geom.spine);
+    if (wrap?.wrapEnd) nowHeads.push(xOnEntry(geom, frame.yView(frameNowAbs)));
   }
   paintMenu(frame, en, geom, discAtEnd);
 }
@@ -427,6 +435,7 @@ function paintHomeCharges(frame: PaintFrame) {
     candidates: chargeCandidates(),
     liveSpan: liveSpanAbs,
     spineX: (ao, startAbs) => chargeSpine.get(ao.id) ?? shell.spineXForId(ao.id, shell.packedLane(ao.id, startAbs), true),
+    railOf: (id) => chargeRail.get(id),
     wrapOf: (id) => doingWraps.get(id),
     yView: frame.yView,
     nowAbs: frameNowAbs,
@@ -445,6 +454,7 @@ const homeHooks: ShellHooks<ActivityObject> = {
     nowHeads = [];
     pendingSelections = [];
     chargeSpine = new Map();
+    chargeRail = new Map();
     frameToday = todayLocal();
     frameNowAbs = absoluteMinutes(originDate.value, frameToday, minutesOfDay());
   },

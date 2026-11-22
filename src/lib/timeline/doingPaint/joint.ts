@@ -1,5 +1,6 @@
 // The rail's fade into the Doing head (V3.2 T51 U14, U16): a V-shaped gap parallel to the notch.
 import { addArrowPath, arrowVerts } from "./geometry";
+import type { PathPoint } from "./types";
 
 /**
  * Over its last `JOINT_FADE` px, measured straight out from the notch's two edges, the rail's opacity
@@ -41,19 +42,25 @@ type Rect = { x: number; y: number; w: number; h: number };
 
 /**
  * Run `paint` once per layer, clipped to `rail` minus the grown head and at the layer's share of
- * `alpha`: the rail and the pulse both go through here, so their gap is one shape.
+ * `alpha`: the rail and the pulse both go through here, so their gap is one shape. `rail` is a
+ * straight rail's box, or a turned rail's outline (V3.4 T62).
  */
 export function paintThroughJoint(
   ctx: CanvasRenderingContext2D,
   head: { cx: number; cy: number; half: number },
-  rail: Rect,
+  rail: Rect | PathPoint[],
   alpha: number,
   paint: () => void,
 ) {
   for (const layer of JOINT_LAYERS) {
     ctx.save();
     ctx.beginPath();
-    ctx.rect(rail.x, rail.y, rail.w, rail.h);
+    if (Array.isArray(rail)) {
+      rail.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      ctx.closePath();
+    } else {
+      ctx.rect(rail.x, rail.y, rail.w, rail.h);
+    }
     addArrowPath(ctx, arrowVerts(head.cx, head.cy, head.half, layer.grow), head.half);
     ctx.clip("evenodd");
     ctx.globalAlpha = alpha * layer.alpha;

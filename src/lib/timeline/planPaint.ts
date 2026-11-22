@@ -5,6 +5,7 @@ import { paintStationRing } from "./canvasKit/paintStation";
 import { paintDoingChrome } from "./doingPaint/chrome";
 import type { DoingChromeSpec, DoingMetrics } from "./doingPaint/types";
 import type { JunctionNode } from "./junctionLayout";
+import { sliceY, tracePolyline, xAtY, type Pt } from "./linePath";
 
 /** One mix, 40% toward white. Same station paint as a normal disc — not a second stroke. */
 export function washPlanColour(fill: string): string {
@@ -26,17 +27,31 @@ export function washNode(node: JunctionNode): JunctionNode {
   };
 }
 
-function paintWashedRail(ctx: CanvasRenderingContext2D, x: number, y0: number, y1: number, colour: string) {
+/** The washed rail from y0 to y1: straight down `e.spine`, or along a turned Line's path (V3.4 T62). */
+function paintWashedRail(ctx: CanvasRenderingContext2D, e: PlanEntry, y0: number, y1: number) {
   const top = Math.min(y0, y1);
   const bot = Math.max(y0, y1);
   if (bot - top < 0.5) return;
-  ctx.strokeStyle = washPlanColour(colour);
+  ctx.strokeStyle = washPlanColour(e.colour);
   ctx.lineWidth = LINE_STROKE_W;
   ctx.lineCap = "butt";
   ctx.beginPath();
-  ctx.moveTo(x, top);
-  ctx.lineTo(x, bot);
+  if (e.rail) {
+    ctx.save();
+    ctx.lineJoin = "round";
+    tracePolyline(ctx, sliceY(e.rail, top, bot));
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+  ctx.moveTo(e.spine, top);
+  ctx.lineTo(e.spine, bot);
   ctx.stroke();
+}
+
+/** Where the activity is at `y`: its path's X when turned, else its spine. */
+function xOn(e: PlanEntry, y: number): number {
+  return e.rail ? xAtY(e.rail, y) : e.spine;
 }
 
 function paintSelectRing(ctx: CanvasRenderingContext2D, x: number, y: number, accent: string) {
@@ -50,6 +65,8 @@ function paintSelectRing(ctx: CanvasRenderingContext2D, x: number, y: number, ac
 /** A painted non-Doing activity, as the plan wash needs it. */
 export interface PlanEntry {
   spine: number;
+  /** A turned Line's whole path (V3.4 T62); absent when straight. */
+  rail?: Pt[];
   drawY0: number;
   drawY1: number;
   isDot: boolean;
@@ -90,23 +107,23 @@ export function paintPlanEntry(ctx: CanvasRenderingContext2D, e: PlanEntry): Doi
 }
 
 function paintWashedDisc(ctx: CanvasRenderingContext2D, e: PlanEntry, y: number) {
-  paintStationRing(ctx, e.spine, y, washPlanColour(e.colour), 1);
-  if (e.selected) paintSelectRing(ctx, e.spine, y, e.selectAccent);
+  paintStationRing(ctx, xOn(e, y), y, washPlanColour(e.colour), 1);
+  if (e.selected) paintSelectRing(ctx, xOn(e, y), y, e.selectAccent);
 }
 
 function paintFutureLine(ctx: CanvasRenderingContext2D, e: PlanEntry) {
-  paintWashedRail(ctx, e.spine, Math.min(e.drawY0, e.drawY1), Math.max(e.drawY0, e.drawY1), e.colour);
-  if (e.discAtStart) paintStationRing(ctx, e.spine, e.drawY0, washPlanColour(e.colour), 1);
-  if (e.discAtEnd) paintStationRing(ctx, e.spine, e.drawY1, washPlanColour(e.colour), 1);
+  paintWashedRail(ctx, e, e.drawY0, e.drawY1);
+  if (e.discAtStart) paintStationRing(ctx, xOn(e, e.drawY0), e.drawY0, washPlanColour(e.colour), 1);
+  if (e.discAtEnd) paintStationRing(ctx, xOn(e, e.drawY1), e.drawY1, washPlanColour(e.colour), 1);
   if (!e.selected) return;
-  if (e.discAtStart) paintSelectRing(ctx, e.spine, e.drawY0, e.selectAccent);
-  if (e.discAtEnd) paintSelectRing(ctx, e.spine, e.drawY1, e.selectAccent);
+  if (e.discAtStart) paintSelectRing(ctx, xOn(e, e.drawY0), e.drawY0, e.selectAccent);
+  if (e.discAtEnd) paintSelectRing(ctx, xOn(e, e.drawY1), e.drawY1, e.selectAccent);
 }
 
 function paintLineAcrossNow(ctx: CanvasRenderingContext2D, e: PlanEntry): DoingWrap | null {
   const futureTop = Math.max(Math.min(e.drawY0, e.drawY1), e.yNow);
   const futureBot = Math.max(e.drawY0, e.drawY1);
-  if (futureBot - futureTop > 0.5) paintWashedRail(ctx, e.spine, futureTop, futureBot, e.colour);
+  if (futureBot - futureTop > 0.5) paintWashedRail(ctx, e, futureTop, futureBot);
   if (e.discAtEnd) paintWashedDisc(ctx, e, e.drawY1);
   const yElapsedEnd = Math.min(e.drawY1, e.yNow);
   if (yElapsedEnd - e.drawY0 <= 0.5) return null;
@@ -125,6 +142,7 @@ function paintLineAcrossNow(ctx: CanvasRenderingContext2D, e: PlanEntry): DoingW
     deferSelection: e.deferSelection,
     alphaMul: 1,
     metrics: e.metrics,
+    rail: e.rail,
   });
   return wrap;
 }

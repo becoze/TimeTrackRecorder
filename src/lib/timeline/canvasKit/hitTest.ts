@@ -1,4 +1,5 @@
 import { JUNCTION_EPS } from "../junctionLayout";
+import { distanceToPath, xAtY } from "../linePath";
 import { DOT_RADIUS } from "./metrics";
 import type { HitResult, HitSpan, KitHitZone } from "./types";
 
@@ -18,6 +19,11 @@ export function hitTestSpans(
     if (hit) return hit;
   }
   return null;
+}
+
+/** Where a span is at `y`: on its path when turned (V3.4 T62), else on its spine. */
+function xOn(span: HitSpan, y: number): number {
+  return span.rail ? xAtY(span.rail, y) : span.spineX;
 }
 
 /** Left edge of the label right of the spine. */
@@ -57,9 +63,14 @@ function hitTestDot(
   return null;
 }
 
-/** A Line's spine band, from just above its top disc to just below its bottom one. */
+/**
+ * A Line's spine band, from just above its top disc to just below its bottom one. A turned Line's
+ * band follows its path at the same width, measured square to the path (V3.4 T62 Q32).
+ */
 function inLineSpine(contentX: number, contentY: number, span: HitSpan): boolean {
   const spineHitW = DOT_RADIUS + 10;
+  const inY = contentY >= span.bodyTop - DOT_RADIUS - 2 && contentY <= span.bodyBot + DOT_RADIUS + 2;
+  if (span.rail) return inY && distanceToPath(span.rail, { x: contentX, y: contentY }) <= spineHitW;
   return (
     contentX >= span.spineX - spineHitW &&
     contentX <= span.spineX + spineHitW &&
@@ -82,13 +93,15 @@ function inLineLabel(contentX: number, contentY: number, span: HitSpan): boolean
 
 /** A Line: start disc, end disc, then the body (spine or label). */
 function hitTestLine(contentX: number, contentY: number, span: HitSpan): HitResult | null {
-  const { id, spineX: cx, y0, y1, endHitR } = span;
+  const { id, y0, y1, endHitR } = span;
   if (!inLineSpine(contentX, contentY, span) && !inLineLabel(contentX, contentY, span)) return null;
 
   const startHitR = DOT_RADIUS + 6;
-  const dStart = (contentX - cx) * (contentX - cx) + (contentY - y0) * (contentY - y0);
+  const x0 = xOn(span, y0);
+  const x1 = xOn(span, y1);
+  const dStart = (contentX - x0) * (contentX - x0) + (contentY - y0) * (contentY - y0);
   if (dStart <= startHitR * startHitR) return { id, zone: "endpoint-start" };
-  const dEnd = (contentX - cx) * (contentX - cx) + (contentY - y1) * (contentY - y1);
+  const dEnd = (contentX - x1) * (contentX - x1) + (contentY - y1) * (contentY - y1);
   if (dEnd <= endHitR * endHitR) return { id, zone: "endpoint-end" };
   return { id, zone: "body" };
 }
@@ -124,9 +137,9 @@ function touchesOf(spans: HitSpan[]): Touch[] {
   const touches: Touch[] = [];
   for (const span of spans) {
     const role = span.isDot ? "dot" : "start";
-    touches.push({ id: span.id, minutes: span.startMinutes, y: span.y0, cx: span.spineX, role, hitR: DOT_RADIUS + 6 });
+    touches.push({ id: span.id, minutes: span.startMinutes, y: span.y0, cx: xOn(span, span.y0), role, hitR: DOT_RADIUS + 6 });
     if (!span.isDot) {
-      touches.push({ id: span.id, minutes: span.endMinutes, y: span.y1, cx: span.spineX, role: "end", hitR: span.endHitR });
+      touches.push({ id: span.id, minutes: span.endMinutes, y: span.y1, cx: xOn(span, span.y1), role: "end", hitR: span.endHitR });
     }
   }
   return touches;

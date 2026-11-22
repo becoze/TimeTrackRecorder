@@ -1,5 +1,5 @@
 // The upgrade's placement on the database (V3.4 T62): rows without station columns are placed in
-// the order this device showed, without stamping them; the old lane keys are then deleted.
+// the order this device showed, without stamping them; the old lane keys stay until T62's close.
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { freshDb } from "../support/db";
 import { callsOf } from "../support/ipcLog";
@@ -23,7 +23,7 @@ afterEach(() => vi.unstubAllGlobals());
 const T = (hh: string) => `2026-09-14T${hh}:00.000Z`;
 
 describe("placeUnplacedLines", () => {
-  test("places activities and members in the saved order, stamps nothing, deletes the keys", async () => {
+  test("places activities and members in the saved order, stamps nothing, keeps the keys", async () => {
     const a = await createActivity({ start_at: T("00:00"), end_at: T("02:00") });
     const b = await createActivity({ start_at: T("01:00"), end_at: T("03:00") });
     const g = await createGroup();
@@ -46,7 +46,7 @@ describe("placeUnplacedLines", () => {
       [m1.id, 1, 1],
       [m2.id, 0, 0],
     ]);
-    expect([...store.keys()]).toEqual([]);
+    expect([...store.keys()].sort()).toEqual([GROUP_LANES_KEY, HOME_LANES_KEY].sort());
   });
 
   test("placed rows stay; a later unplaced row takes the leftmost free column", async () => {

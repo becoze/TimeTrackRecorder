@@ -80,3 +80,26 @@ export function offsetRibbon(
   }
   return [...plus, ...minus.reverse()];
 }
+
+/** The stretch of `pts` from `d0` to `d1` px along it (clamped to the path), as a polyline. */
+export function cutPath(pts: PathPoint[], d0: number, d1: number): PathPoint[] {
+  const total = pathLength(pts);
+  const from = Math.max(0, Math.min(total, d0));
+  const to = Math.max(from, Math.min(total, d1));
+  const out: PathPoint[] = [];
+  const a = pointAt(pts, from);
+  out.push({ x: a.x, y: a.y });
+  let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    acc += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+    if (acc > from && acc < to) out.push(pts[i]);
+  }
+  const b = pointAt(pts, to);
+  out.push({ x: b.x, y: b.y });
+  return out;
+}
+
+/** A closed outline `halfW` either side of `pts` (a rail's own shape, for clipping a turned rail). */
+export function railOutline(pts: PathPoint[], halfW: number): PathPoint[] {
+  return offsetRibbon(pts, 1, 0, halfW);
+}
