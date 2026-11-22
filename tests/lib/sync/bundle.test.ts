@@ -1,4 +1,4 @@
-// Bundle parser (V3.3 T31; format_version 3 in T32): v3 only, strict fields, UTC timestamps.
+// Bundle parser (V3.3 T31; format_version 3 in T32; 4 in V3.4 T62): v3 and v4, strict fields, UTC timestamps.
 import { describe, expect, test } from "vitest";
 import {
   defaultExportFilename,
@@ -31,6 +31,16 @@ const valid = () => ({
   plan_instances: [{ uuid: "p1", name: "Morning", origin_at: T, member_uuids: ["a1"], updated_at: T, deleted_at: null }],
 });
 type Bundle = ReturnType<typeof valid>;
+/** valid() as format_version 4: each record carries its station columns and bend (V3.4 T62). */
+const v4 = () => {
+  const o = valid();
+  return {
+    ...o,
+    format_version: 4,
+    activities: [{ ...o.activities[0], start_col: 2, end_col: 0, turn_min: 30 }],
+    group_templates: [{ ...o.group_templates[0], members: [{ ...o.group_templates[0].members[0], start_col: 1, end_col: 1, turn_min: null }] }],
+  };
+};
 const parse = (o: unknown) => parseExportBundle(JSON.stringify(o));
 /** valid() with one record of `list` patched; `undefined` values drop the key from the JSON. */
 const withRow = <K extends "activities" | "categories" | "templates" | "plan_instances">(list: K, patch: Record<string, unknown>) => {
@@ -42,16 +52,31 @@ const withGroup = (patch: Record<string, unknown>) => ({ ...valid(), group_templ
 describe("parseExportBundle", () => {
   test("valid v3 bundle; tag uuids keep pick order and are de-duplicated", () => {
     const b = parse(valid());
-    expect(b.format_version).toBe(3);
+    expect(b.format_version).toBe(4); // read as the current version
+    expect(b.activities[0]).toMatchObject({ start_col: null, end_col: null, turn_min: null }); // unplaced
+    expect(b.group_templates[0].members[0]).toMatchObject({ start_col: null, end_col: null, turn_min: null });
     expect(b.activities[0].category_uuids).toEqual(["c2", "c1"]);
     expect(b.templates[0].category_uuids).toEqual(["c1"]);
     expect(b.categories[1]).toMatchObject({ colour: null, parent_uuid: "c1" });
     expect(b.activities[0].end_at).toBe("open");
   });
 
+  test("valid v4 bundle keeps each record's columns and bend", () => {
+    const b = parse(v4());
+    expect(b.format_version).toBe(4);
+    expect(b.activities[0]).toMatchObject({ start_col: 2, end_col: 0, turn_min: 30 });
+    expect(b.group_templates[0].members[0]).toMatchObject({ start_col: 1, end_col: 1, turn_min: null });
+  });
+
   test.each([
     ["not json", "{", "Invalid JSON file"],
-    ["v2 file", { ...valid(), format_version: 2 }, "Unsupported format_version: 2 (expected 3)"],
+    ["v2 file", { ...valid(), format_version: 2 }, "Unsupported format_version: 2 (expected 3 or 4)"],
+    ["v5 file", { ...valid(), format_version: 5 }, "Unsupported format_version: 5"],
+    ["v3 with a Line field", withRow("activities", { start_col: 0 }), "activities[0] has unknown field start_col"],
+    ["v4 without a Line field", { ...v4(), activities: [{ ...v4().activities[0], turn_min: undefined }] }, "activities[0].turn_min is required"],
+    ["v4 negative column", { ...v4(), activities: [{ ...v4().activities[0], start_col: -1 }] }, "start_col must be a whole number from 0, or null"],
+    ["v4 fractional bend", { ...v4(), activities: [{ ...v4().activities[0], turn_min: 1.5 }] }, "turn_min must be a whole number from 0, or null"],
+    ["v4 member without columns", { ...v4(), group_templates: [{ ...v4().group_templates[0], members: [valid().group_templates[0].members[0]] }] }, "members[0].start_col is required"],
     ["v1 file", { ...valid(), format_version: 1 }, "Unsupported format_version: 1"],
     ["activities not array", { ...valid(), activities: {} }, "activities must be an array"],
     ["missing group_templates", { ...valid(), group_templates: undefined }, "group_templates must be an array"],
@@ -169,6 +194,6 @@ describe("helpers", () => {
 
   test("filename uses the local date; stringify is pretty JSON with a trailing newline", () => {
     expect(defaultExportFilename(new Date(2026, 0, 5))).toBe("timetrack-export-20260105.json");
-    expect(stringifyExportBundle(parse(valid()))).toMatch(/^\{\n {2}"format_version": 3,[\s\S]*\}\n$/);
+    expect(stringifyExportBundle(parse(valid()))).toMatch(/^\{\n {2}"format_version": 4,[\s\S]*\}\n$/);
   });
 });

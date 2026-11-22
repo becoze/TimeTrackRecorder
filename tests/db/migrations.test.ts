@@ -38,6 +38,7 @@ const SHIPPED: Record<number, string> = {
   24: "8a879a8f1b7fb929b2e86b8e6a505eccd22d9de83ba339d3ac4c8271549ce3648637b9e25e7637a139a49befa5182d72",
   25: "6c6ad9414e1d777e9bf1869236b30387c58dfdfbebd661c617d78b98218ea38be9dad7f19158b5ea20df9ff413319e4e",
   26: "31145fadf18fc012b633f351cd633ef90cec76153f3bfba354caf65f8b52dcf74f346fdc38fedb27bd9728cc5c6b75f0",
+  27: "87f9c1ed5b70d5b9cd31938dc5b028132a4d49a26677bdf38c99cd6209964c7037b98da4fc1983f6106b66b896707cc4",
 };
 
 describe("migration files", () => {
@@ -117,5 +118,7 @@ describe("one schema (T35)", () => {
     // activity 2 and the template had a stale first-tag column and no join row: they stay untagged
     expect(db.exec("SELECT activity_id, category_id FROM activity_object_categories ORDER BY activity_id, sort_order")[0].values).toEqual([[1, 2], [1, 1]]);
     expect(db.exec("SELECT COUNT(*) FROM template_categories")[0].values).toEqual([[0]]);
+    // V3.4 T62: old rows arrive unplaced; the app places them once on load
+    expect(db.exec("SELECT COUNT(*) FROM activity_objects WHERE start_col IS NOT NULL OR end_col IS NOT NULL OR turn_min IS NOT NULL")[0].values).toEqual([[0]]);
   });
 });

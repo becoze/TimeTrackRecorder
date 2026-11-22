@@ -11,7 +11,14 @@ import { assertAoEndAt, assertAoStartAt, isUtcIsoInstant } from "../timeline/doi
 import { GROUP_MAX_ABS_MIN } from "../timeline/group";
 import { MAX_CATEGORY_DEPTH } from "../categories/nest";
 
-const SUPPORTED_VERSION = 3;
+/** What export writes: version 4 adds each Line's station columns and bend (V3.4 T62). */
+export const EXPORT_FORMAT_VERSION = 4;
+/** What import reads: version 3 rows arrive unplaced (columns null), and the app places them. */
+const READABLE_VERSIONS = [3, 4] as const;
+type ReadableVersion = (typeof READABLE_VERSIONS)[number];
+
+/** The station columns and bend a version 4 record carries (V3.4 T62). */
+const LINE_KEYS = ["start_col", "end_col", "turn_min"] as const;
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -22,6 +29,29 @@ function asString(v: unknown, field: string): string {
     throw new Error(`Invalid bundle: ${field} must be a string`);
   }
   return v;
+}
+
+/** A column or a bend: a whole number from 0, or null (not placed / the middle). */
+function asCountOrNull(v: unknown, field: string): number | null {
+  if (v === null) return null;
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 0) {
+    throw new Error(`Invalid bundle: ${field} must be a whole number from 0, or null`);
+  }
+  return v;
+}
+
+/** Version 4 carries the Line fields; version 3 never had them, so its rows arrive unplaced. */
+function parseLineFields(
+  raw: Record<string, unknown>,
+  version: ReadableVersion,
+  field: string,
+): { start_col: number | null; end_col: number | null; turn_min: number | null } {
+  if (version === 3) return { start_col: null, end_col: null, turn_min: null };
+  return {
+    start_col: asCountOrNull(raw.start_col, `${field}.start_col`),
+    end_col: asCountOrNull(raw.end_col, `${field}.end_col`),
+    turn_min: asCountOrNull(raw.turn_min, `${field}.turn_min`),
+  };
 }
 
 function asStringOrNull(v: unknown, field: string): string | null {
@@ -78,12 +108,12 @@ const ACTIVITY_KEYS = [
   "deleted_at",
 ] as const;
 
-function parseActivity(raw: unknown, index: number): ExportActivity {
+function parseActivity(raw: unknown, index: number, version: ReadableVersion): ExportActivity {
   const field = `activities[${index}]`;
   if (!isRecord(raw)) {
     throw new Error(`Invalid bundle: ${field} must be an object`);
   }
-  assertExactKeys(raw, ACTIVITY_KEYS, field);
+  assertExactKeys(raw, version === 3 ? ACTIVITY_KEYS : [...ACTIVITY_KEYS, ...LINE_KEYS], field);
   const start_at = asString(raw.start_at, `${field}.start_at`);
   const end_at = asString(raw.end_at, `${field}.end_at`);
   assertAoStartAt(start_at, `${field}.start_at`);
@@ -95,6 +125,7 @@ function parseActivity(raw: unknown, index: number): ExportActivity {
     start_at,
     end_at,
     note: asStringOrNull(raw.note, `${field}.note`),
+    ...parseLineFields(raw, version, field),
     category_uuids: asStringArray(raw.category_uuids, `${field}.category_uuids`),
     updated_at: asUtcInstant(raw.updated_at, `${field}.updated_at`),
     deleted_at: asUtcInstantOrNull(raw.deleted_at, `${field}.deleted_at`),
@@ -216,12 +247,13 @@ function parseGroupMember(
   raw: unknown,
   groupIndex: number,
   memberIndex: number,
+  version: ReadableVersion,
 ): ExportGroupMember {
   const field = `group_templates[${groupIndex}].members[${memberIndex}]`;
   if (!isRecord(raw)) {
     throw new Error(`Invalid bundle: ${field} must be an object`);
   }
-  assertExactKeys(raw, GROUP_MEMBER_KEYS, field);
+  assertExactKeys(raw, version === 3 ? GROUP_MEMBER_KEYS : [...GROUP_MEMBER_KEYS, ...LINE_KEYS], field);
   const topic = asString(raw.topic, `${field}.topic`);
   if (!topic.trim()) {
     throw new Error(`Invalid bundle: ${field}.topic must be a non-empty string`);
@@ -252,10 +284,11 @@ function parseGroupMember(
     category_uuids: asStringArray(raw.category_uuids, `${field}.category_uuids`),
     offset_min,
     duration_min,
+    ...parseLineFields(raw, version, field),
   };
 }
 
-function parseGroup(raw: unknown, index: number): ExportGroup {
+function parseGroup(raw: unknown, index: number, version: ReadableVersion): ExportGroup {
   if (!isRecord(raw)) {
     throw new Error(`Invalid bundle: group_templates[${index}] must be an object`);
   }
@@ -274,7 +307,7 @@ function parseGroup(raw: unknown, index: number): ExportGroup {
   return {
     uuid: asString(raw.uuid, `group_templates[${index}].uuid`),
     name,
-    members: raw.members.map((m, i) => parseGroupMember(m, index, i)),
+    members: raw.members.map((m, i) => parseGroupMember(m, index, i, version)),
     updated_at: asUtcInstant(raw.updated_at, `group_templates[${index}].updated_at`),
     deleted_at: asUtcInstantOrNull(
       raw.deleted_at,
@@ -416,7 +449,7 @@ function assertUniqueMemberUuids(groups: ExportGroup[]): void {
   assertUniqueUuids(members, (i) => paths[i]);
 }
 
-/** Parse and validate a format_version 3 export bundle (older versions are rejected). */
+/** Parse and validate an export bundle of format_version 3 or 4 (others are rejected); returns it as version 4. */
 export function parseExportBundle(jsonText: string): ExportBundle {
   let parsed: unknown;
   try {
@@ -428,11 +461,12 @@ export function parseExportBundle(jsonText: string): ExportBundle {
     throw new Error("Invalid bundle: root must be an object");
   }
   const version = parsed.format_version;
-  if (version !== SUPPORTED_VERSION) {
+  if (!READABLE_VERSIONS.includes(version as ReadableVersion)) {
     throw new Error(
-      `Unsupported format_version: ${String(version)} (expected ${SUPPORTED_VERSION})`,
+      `Unsupported format_version: ${String(version)} (expected ${READABLE_VERSIONS.join(" or ")})`,
     );
   }
+  const readable = version as ReadableVersion;
   if (!Array.isArray(parsed.activities)) {
     throw new Error("Invalid bundle: activities must be an array");
   }
@@ -455,14 +489,14 @@ export function parseExportBundle(jsonText: string): ExportBundle {
   const categoryUuids = new Set(categories.map((c) => c.uuid));
   const templates = parsed.templates.map(parseTemplate);
   assertUniqueUuids(templates, (i) => `templates[${i}]`);
-  const group_templates = parsed.group_templates.map(parseGroup);
+  const group_templates = parsed.group_templates.map((raw, i) => parseGroup(raw, i, readable));
   assertUniqueUuids(group_templates, (i) => `group_templates[${i}]`);
   assertUniqueMemberUuids(group_templates);
   assertCategoryUuids(templates, "templates", categoryUuids);
   group_templates.forEach((group, gi) =>
     assertCategoryUuids(group.members, `group_templates[${gi}].members`, categoryUuids),
   );
-  const activities = parsed.activities.map(parseActivity);
+  const activities = parsed.activities.map((raw, i) => parseActivity(raw, i, readable));
   assertUniqueUuids(activities, (i) => `activities[${i}]`);
   assertCategoryUuids(activities, "activities", categoryUuids);
   const plan_instances = parsed.plan_instances.map(parsePlanInstance);
@@ -470,7 +504,7 @@ export function parseExportBundle(jsonText: string): ExportBundle {
   assertPlanMembers(plan_instances, activities);
 
   return {
-    format_version: SUPPORTED_VERSION,
+    format_version: EXPORT_FORMAT_VERSION,
     exported_at: asUtcInstant(parsed.exported_at, "exported_at"),
     activities,
     categories,

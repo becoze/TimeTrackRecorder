@@ -13,6 +13,12 @@ export interface ActivityObject {
   end_at: string;
   note: string | null;
   parent_id: number | null;
+  /** Column of the start station (V3.4 T62); null = not placed yet. */
+  start_col: number | null;
+  /** Column of the end station; a Dot's equals start_col. Different from start_col = one turn. */
+  end_col: number | null;
+  /** The bend's place, minutes after the start; null = the middle. */
+  turn_min: number | null;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
@@ -55,7 +61,7 @@ export interface GroupTemplate {
   deleted_at: string | null;
 }
 
-/** Snapshot member. `duration_min === 0` is a Dot. Lanes are packed, not stored. */
+/** Snapshot member. `duration_min === 0` is a Dot. Columns are stored per station (V3.4 T62). */
 export interface GroupTemplateMember {
   id: number;
   uuid: string;
@@ -65,6 +71,12 @@ export interface GroupTemplateMember {
   note: string | null;
   offset_min: number;
   duration_min: number;
+  /** Column of the start station (V3.4 T62); null = not placed yet. */
+  start_col: number | null;
+  /** Column of the end station; a Dot's equals start_col. Different from start_col = one turn. */
+  end_col: number | null;
+  /** The bend's place, minutes after the start; null = the middle. */
+  turn_min: number | null;
   sort_order: number | null;
   updated_at: string;
   deleted_at: string | null;

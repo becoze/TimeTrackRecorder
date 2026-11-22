@@ -406,23 +406,31 @@ async function openCalendar(page) {
 }
 
 /**
- * Home on the fixture day, 06:00 at the top (about 06:00–14:00 visible at 100%): Deep work
- * 08:00–10:30 in lane 0, Standup in lane 1; lane 3 is empty. Held pointers stay clear of the
- * bottom 48 px, where edge scroll would move the view.
+ * Home on the fixture day, 06:00 at the top: Deep work 08:00–10:30 in lane 0, Standup in lane 1;
+ * lane 3 is empty. Pointer scenes run at 50% (the old 100%, V3.4 T60), about 06:00–14:00 visible,
+ * as the sandbox's do; at 100% only about four hours show. Held pointers stay clear of the bottom
+ * 48 px, where edge scroll would move the view (V3.4 T62: `home-draw` and `home-drag-midnight`
+ * never settled at 100%).
  */
 async function homeScenes(page, manifest, dir) {
-  const open = async (topMinutes = hm("06:00")) => {
+  const open = async (topMinutes = hm("06:00"), percent = 100) => {
     await openHomeAt(page, manifest.editorActivityId, manifest.date);
+    if (percent !== 100) {
+      await zoom(page, (percent - 100) / 5);
+      await expectZoom(page, percent);
+    }
     return placeCanvas(page, "home", topMinutes, manifest.date);
   };
+  /** A pointer scene: 50%, so its times fit the window. */
+  const openPointer = (topMinutes = hm("06:00")) => open(topMinutes, 50);
 
   // Hover handles paint only on a Dot (paintHandles): Lunch at 12:30.
   await scene(page, dir, "home-hover", async () => {
-    const c = await open();
+    const c = await openPointer();
     await page.mouse.move(c.x(0), c.y(hm("12:30")));
   });
   await scene(page, dir, "home-select", async () => {
-    const c = await open();
+    const c = await openPointer();
     await page.mouse.click(c.x(0), c.y(hm("10:00")));
     await page.mouse.move(c.x(3), c.y(hm("13:00"))); // off the block, so only the selection shows
   });
@@ -443,7 +451,7 @@ async function homeScenes(page, manifest, dir) {
   // The toast stack (V3.2 T50): one toast of each kind from the dev preview (Ctrl+Shift+T). The pointer
   // rests on the stack, which pauses the info and success timers; every toast is closed afterwards.
   await scene(page, dir, "toast-kinds", async () => {
-    const c = await open();
+    const c = await openPointer();
     await page.mouse.move(c.x(3), c.y(hm("13:00")));
     await page.keyboard.press("Control+Shift+T");
     await page.locator(".toast").nth(2).waitFor();
@@ -453,23 +461,23 @@ async function homeScenes(page, manifest, dir) {
     };
   });
   await scene(page, dir, "home-drag-move", async () => {
-    const c = await open();
+    const c = await openPointer();
     await holdAndDrag(page, { x: c.x(0), y: c.y(hm("10:00")) }, { x: c.x(0), y: c.y(hm("11:10")) });
     return () => cancelGesture(page);
   });
   await scene(page, dir, "home-drag-resize-end", async () => {
-    const c = await open();
+    const c = await openPointer();
     await holdAndDrag(page, { x: c.x(0), y: c.y(hm("10:30")) }, { x: c.x(0), y: c.y(hm("11:40")) });
     return () => cancelGesture(page);
   });
   await scene(page, dir, "home-draw", async () => {
-    const c = await open();
+    const c = await openPointer();
     await holdAndDrag(page, { x: c.x(3), y: c.y(hm("09:40")) }, { x: c.x(3), y: c.y(hm("11:20")) });
     return () => cancelGesture(page);
   });
   // Late reading 21:00 → 01:00 next day, dragged down across midnight (S07).
   await scene(page, dir, "home-drag-midnight", async () => {
-    const c = await open(hm("19:00"));
+    const c = await openPointer(hm("19:00"));
     await holdAndDrag(page, { x: c.x(0), y: c.y(hm("22:00")) }, { x: c.x(0), y: c.y(hm("23:40")) });
     return () => cancelGesture(page);
   });
@@ -478,7 +486,7 @@ async function homeScenes(page, manifest, dir) {
     await settle(page);
     await pickCreateMethod(page, "Precision");
     await scene(page, dir, "home-precision", async () => {
-      const c = await open();
+      const c = await openPointer();
       await page.mouse.click(c.x(3), c.y(hm("09:40"))); // start placed
       await holdAndDrag(page, { x: c.x(3), y: c.y(hm("11:20")) }, { x: c.x(3), y: c.y(hm("11:35")) });
       return () => cancelGesture(page);

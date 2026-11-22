@@ -43,7 +43,7 @@ import type {
   GroupTemplate,
   Template,
 } from "../models/types";
-import { isNewerTimestamp } from "./bundle";
+import { EXPORT_FORMAT_VERSION, isNewerTimestamp } from "./bundle";
 import type {
   ExportActivity,
   ExportBundle,
@@ -107,6 +107,9 @@ function exportGroupRow(
         category_uuids: categoryUuidsOf(m.category_ids, uuidOf),
         offset_min: m.offset_min,
         duration_min: m.duration_min,
+        start_col: m.start_col,
+        end_col: m.end_col,
+        turn_min: m.turn_min,
       })),
     updated_at: group.updated_at,
     deleted_at: group.deleted_at,
@@ -125,7 +128,7 @@ export async function buildExportBundle(): Promise<ExportBundle> {
   const uuidOf = new Map(categories.map((c) => [c.id, c.uuid]));
 
   return {
-    format_version: 3,
+    format_version: EXPORT_FORMAT_VERSION,
     exported_at: new Date().toISOString(),
     activities: activities.map(
       (a): ExportActivity => ({
@@ -135,6 +138,9 @@ export async function buildExportBundle(): Promise<ExportBundle> {
         start_at: a.start_at,
         end_at: a.end_at,
         note: a.note,
+        start_col: a.start_col,
+        end_col: a.end_col,
+        turn_min: a.turn_min,
         category_uuids: categoryUuidsOf(a.category_ids, uuidOf),
         updated_at: a.updated_at,
         deleted_at: a.deleted_at,
@@ -421,6 +427,9 @@ function planImport(
       category_ids: liveTags(m.category_uuids),
       offset_min: m.offset_min,
       duration_min: m.duration_min,
+      start_col: m.start_col,
+      end_col: m.end_col,
+      turn_min: m.turn_min,
     })),
   });
   const activityInput = (row: ExportBundle["activities"][number]) => ({
@@ -430,6 +439,9 @@ function planImport(
     start_at: row.start_at,
     end_at: row.end_at,
     note: row.note,
+    start_col: row.start_col,
+    end_col: row.end_col,
+    turn_min: row.turn_min,
     category_ids: liveTags(row.category_uuids),
     updated_at: row.updated_at,
     deleted_at: row.deleted_at,
