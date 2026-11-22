@@ -113,7 +113,26 @@ export function distanceToPath(points: Pt[], p: Pt): number {
   return best;
 }
 
+/**
+ * Strokes the part of the path between two Ys (the caller sets colour and width): the whole path,
+ * clipped to that band of Y, so two parts meet exactly on their shared Y even on a diagonal (a
+ * stroke cut square to the path would leave a notch at midnight or at now).
+ */
+export function strokeRailBetween(ctx: CanvasRenderingContext2D, points: Pt[], yA: number, yB: number): void {
+  const top = Math.min(yA, yB);
+  const bot = Math.max(yA, yB);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(-1e5, top, 2e5, bot - top);
+  ctx.clip();
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  tracePolyline(ctx, points);
+  ctx.stroke();
+  ctx.restore();
+}
+
 /** Traces a polyline onto a canvas context (the caller strokes it). */
-export function tracePolyline(ctx: CanvasRenderingContext2D, points: Pt[]): void {
+function tracePolyline(ctx: CanvasRenderingContext2D, points: Pt[]): void {
   points.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
 }

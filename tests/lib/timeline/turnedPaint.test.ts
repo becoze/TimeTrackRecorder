@@ -138,11 +138,11 @@ describe("the band pass", () => {
     expect(at900.length).toBeGreaterThan(0);
   });
 
-  test("overnight: the next day draws only its own part of the path, from its top", () => {
+  test("overnight: the next day strokes the whole path clipped to its own part, so the halves meet flush", () => {
     // 22:00 → 03:00 next day, turning 0 → 2; the band of the next day starts at 1440.
     const { log } = bodies([entry(1, 1320, 1620, [0, 2], 1440)], new Map([[1, 2]]), { dayStart: 1440 });
-    const ys = log.filter((l) => l.startsWith("moveTo(") || l.startsWith("lineTo(")).map((l) => Number(l.slice(7, -1).split(",")[1]));
-    expect(Math.min(...ys)).toBe(1440);
+    expect(log).toContain("rect(-100000,1440,200000,180)"); // its day's part: midnight to 03:00
+    expect(log).toContain(`moveTo(${X0},1320)`); // the path from its start, cut by the clip
   });
 });
 
@@ -277,5 +277,29 @@ describe("clicking a turned Line (Q32)", () => {
     const crossing = { x: laneSpineX(1), y: 250 };
     expect(xAtY(rail, 250)).toBeCloseTo(crossing.x, 0);
     expect(hit(crossing.x, crossing.y, [span(), straight])).toEqual({ id: 2, zone: "body" });
+  });
+});
+
+describe("a turned Line's label (B5)", () => {
+  /** X of the first fillText (the topic). */
+  const topicX = (log: string[]) => Number(log.find((l) => l.startsWith("fillText(T1,"))?.split(",")[1]);
+
+  test("a bend right under the label: the label moves clear of the path, beside the start's top", () => {
+    // 30 minutes across two columns: the diagonal runs through where the label would sit.
+    const { log } = bodies([entry(1, 600, 630, [0, 2])], new Map([[1, 0]]));
+    expect(topicX(log)).toBeGreaterThanOrEqual(X2 + 8 + 8);
+  });
+
+  test("a straight start leg keeps its label beside the start column", () => {
+    const { log } = bodies([entry(1, 600, 900, [0, 2])], new Map([[1, 0]]));
+    expect(topicX(log)).toBe(X0 + 8 + 8);
+  });
+
+  test("the label's hit area moves with it", () => {
+    const span: HitSpan = {
+      id: 1, isDot: false, spineX: X0, y0: 600, y1: 630, bodyTop: 600, bodyBot: 630, topic: "T1", endHitR: 14,
+      startMinutes: 600, endMinutes: 630, rail: linePath({ x: X0, y: 600 }, { x: X2, y: 630 }, 615).points, labelSpineX: X2,
+    };
+    expect(hitTestSpans(X2 + 30, 604, [span], { showExpand: () => false })).toEqual({ id: 1, zone: "body" });
   });
 });

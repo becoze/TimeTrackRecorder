@@ -5,7 +5,7 @@ import { paintStationRing } from "./canvasKit/paintStation";
 import { paintDoingChrome } from "./doingPaint/chrome";
 import type { DoingChromeSpec, DoingMetrics } from "./doingPaint/types";
 import type { JunctionNode } from "./junctionLayout";
-import { sliceY, tracePolyline, xAtY, type Pt } from "./linePath";
+import { strokeRailBetween, xAtY, type Pt } from "./linePath";
 
 /** One mix, 40% toward white. Same station paint as a normal disc — not a second stroke. */
 export function washPlanColour(fill: string): string {
@@ -35,15 +35,11 @@ function paintWashedRail(ctx: CanvasRenderingContext2D, e: PlanEntry, y0: number
   ctx.strokeStyle = washPlanColour(e.colour);
   ctx.lineWidth = LINE_STROKE_W;
   ctx.lineCap = "butt";
-  ctx.beginPath();
   if (e.rail) {
-    ctx.save();
-    ctx.lineJoin = "round";
-    tracePolyline(ctx, sliceY(e.rail, top, bot));
-    ctx.stroke();
-    ctx.restore();
+    strokeRailBetween(ctx, e.rail, top, bot);
     return;
   }
+  ctx.beginPath();
   ctx.moveTo(e.spine, top);
   ctx.lineTo(e.spine, bot);
   ctx.stroke();

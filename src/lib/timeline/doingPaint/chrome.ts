@@ -2,7 +2,7 @@ import { canvasPaper } from "../canvasKit/font";
 import { addArrowPath, arrowVerts, roundedPolygon } from "./geometry";
 import { paintThroughJoint } from "./joint";
 import { railOutline } from "./path";
-import { sliceY, tracePolyline, xAtY } from "../linePath";
+import { strokeRailBetween, xAtY } from "../linePath";
 import type { DoingChromeSpec, DoingMetrics, PlayHit } from "./types";
 
 /**
@@ -69,23 +69,17 @@ function paintRail(spec: DoingChromeSpec) {
 /** A turned Line's rail: its path's slice, faded into the head the same way through the joint. */
 function paintTurnedRail(spec: DoingChromeSpec, rail: NonNullable<DoingChromeSpec["rail"]>) {
   const { ctx, colour, y0, y1, paintEnd, alphaMul, metrics: m } = spec;
-  const slice = sliceY(rail, y0, y1);
   const stroke = () => {
-    ctx.save();
     ctx.strokeStyle = colour;
     ctx.lineWidth = m.lineW;
     ctx.lineCap = "butt";
-    ctx.lineJoin = "round";
-    ctx.beginPath();
-    tracePolyline(ctx, slice);
-    ctx.stroke();
-    ctx.restore();
+    strokeRailBetween(ctx, rail, y0, y1);
   };
   if (!paintEnd) {
     stroke();
     return;
   }
-  paintThroughJoint(ctx, { cx: xAtY(rail, y1), cy: y1, half: m.headR }, railOutline(slice, m.lineW / 2 + 0.5), alphaMul, stroke);
+  paintThroughJoint(ctx, { cx: xAtY(rail, y1), cy: y1, half: m.headR }, railOutline(rail, m.lineW / 2 + 0.5), alphaMul, stroke);
 }
 
 /** The Red selection marks of one Doing: a circle round the start ring, an outline round the head. */

@@ -28,7 +28,7 @@ function xOn(span: HitSpan, y: number): number {
 
 /** Left edge of the label right of the spine. */
 function labelLeft(span: HitSpan): number {
-  return span.spineX + DOT_RADIUS + 8;
+  return (span.labelSpineX ?? span.spineX) + DOT_RADIUS + 8;
 }
 
 /** Approximate label width from the topic length. */

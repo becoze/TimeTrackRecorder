@@ -23,6 +23,10 @@ export const FIXTURE_DATE = "2026-09-15";
 const NEXT_DATE = "2026-09-16";
 /** The frozen "today" (capture.mjs FROZEN_NOW, 12:00): a running Doing shows its end on the now line. */
 const TODAY = "2026-10-01";
+/** Turned Lines (V3.4 T62): a day no older scene shows, and one after today (washed). */
+const TURN_DATE = "2026-09-22";
+const TURN_NEXT = "2026-09-23";
+const FUTURE_DATE = "2026-10-05";
 const at = (date: string, hhmm: string) => {
   const [h, m] = hhmm.split(":").map(Number);
   return localDateMinutesToUtcIso(date, h * 60 + m);
@@ -68,6 +72,19 @@ test("build capture fixture", async () => {
   // A running Doing on the frozen today (V3.2 T51): no tags, so no other screen changes.
   const doing = await add("Writing", "#A66FF0", at(TODAY, "11:00"), DOING_END);
 
+  // Turned Lines (V3.4 T62): each station in its own column, no tags (no usage screen changes).
+  // The rows above are left unplaced, so the app's upgrade places them at boot, as on a real update.
+  const turn = async (topic: string, colour: string, start: string, end: string, cols: [number, number], turnMin: number | null = null) => {
+    const row = await createActivity({ topic, colour, start_at: start, end_at: end, start_col: cols[0], end_col: cols[1] });
+    return turnMin == null ? row : updateActivity(row.id, { turn_min: turnMin });
+  };
+  const steep = await turn("Short bend", "#F4658C", at(TURN_DATE, "09:00"), at(TURN_DATE, "09:30"), [0, 2]); // too short for 45°
+  await turn("Long bend", "#4670F6", at(TURN_DATE, "10:00"), at(TURN_DATE, "13:00"), [0, 1]);
+  await turn("Early bend", "#A0CE62", at(TURN_DATE, "14:00"), at(TURN_DATE, "16:00"), [2, 0], 15);
+  await turn("Night shift", "#C540B5", at(TURN_DATE, "22:00"), at(TURN_NEXT, "02:00"), [0, 2]); // bends at midnight
+  await turn("Running turn", "#F7D550", at(TODAY, "10:00"), DOING_END, [2, 3], 60); // Doing, bend at 11:00 (in home-doing's view)
+  const future = await turn("Future turn", "#62E0C5", at(FUTURE_DATE, "09:00"), at(FUTURE_DATE, "12:00"), [1, 0]);
+
   // Templates.
   const t1 = await createTemplate();
   await updateTemplate(t1.id, { topic: "Code review", category_ids: [dev.id], note: "Check tests first" });
@@ -85,7 +102,18 @@ test("build capture fixture", async () => {
   writeFileSync(
     manifest,
     JSON.stringify(
-      { date: FIXTURE_DATE, editorActivityId: deep.id, eveningActivityId: p1.id, groupId: group.id, today: TODAY, doingActivityId: doing.id },
+      {
+        date: FIXTURE_DATE,
+        editorActivityId: deep.id,
+        eveningActivityId: p1.id,
+        groupId: group.id,
+        today: TODAY,
+        doingActivityId: doing.id,
+        turnDate: TURN_DATE,
+        turnActivityId: steep.id,
+        futureDate: FUTURE_DATE,
+        futureActivityId: future.id,
+      },
       null,
       2,
     ),

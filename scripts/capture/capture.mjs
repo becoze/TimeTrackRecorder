@@ -165,10 +165,23 @@ async function expectCspEnforced(page, violations) {
   log("CSP served and enforced");
 }
 
-/** Step 1 (once): let the real app create an empty DB, so it carries the Rust migration ledger. */
+/** True when the base DB's migration ledger holds every migration file (V3.4 T62: 0027 was the first since T35). */
+function baseIsCurrent(base) {
+  const files = readdirSync(join(ROOT, "src-tauri", "migrations")).filter((f) => /^\d{4}_.*\.sql$/.test(f));
+  const db = new DatabaseSync(base);
+  try {
+    const row = db.prepare("SELECT MAX(version) AS v FROM _sqlx_migrations WHERE success = 1").get();
+    return Number(row?.v ?? 0) >= files.length;
+  } finally {
+    db.close();
+  }
+}
+
+/** Step 1 (once per schema): let the real app create an empty DB, so it carries the Rust migration ledger. */
 async function ensureBase() {
   const base = join(WORK, "base.db");
-  if (existsSync(base)) return base;
+  if (existsSync(base) && baseIsCurrent(base)) return base;
+  if (existsSync(base)) log("base DB predates a migration; creating it again");
   log("creating base DB (first run builds the Rust app; this can take several minutes)");
   mkdirSync(APP_DIR, { recursive: true });
   removeDbFiles(APP_DB);
@@ -495,6 +508,32 @@ async function homeScenes(page, manifest, dir) {
     await settle(page);
     await pickCreateMethod(page, "Draw");
   }
+
+  // Turned Lines (V3.4 T62), at 50% so a whole stretch shows: short (steeper than 45°), long, early
+  // bend, the bend across midnight, a selected one (rings at both stations), a future one (washed).
+  const openTurns = async (date, activityId, topMinutes) => {
+    await openHomeAt(page, activityId, date);
+    await zoom(page, -10);
+    await expectZoom(page, 50);
+    return placeCanvas(page, "home", topMinutes, date);
+  };
+  await scene(page, dir, "home-turns", async () => {
+    const c = await openTurns(manifest.turnDate, manifest.turnActivityId, hm("08:30"));
+    await page.mouse.move(c.x(5), c.y(hm("12:00"))); // off every Line
+  });
+  await scene(page, dir, "home-turns-select", async () => {
+    const c = await openTurns(manifest.turnDate, manifest.turnActivityId, hm("08:30"));
+    await page.mouse.click(c.x(0), c.y(hm("10:20"))); // Long bend's start leg
+    await page.mouse.move(c.x(5), c.y(hm("12:00")));
+  });
+  await scene(page, dir, "home-turns-midnight", async () => {
+    const c = await openTurns(manifest.turnDate, manifest.turnActivityId, hm("20:00"));
+    await page.mouse.move(c.x(5), c.y(hm("23:00")));
+  });
+  await scene(page, dir, "home-turns-future", async () => {
+    const c = await openTurns(manifest.futureDate, manifest.futureActivityId, hm("08:00"));
+    await page.mouse.move(c.x(5), c.y(hm("10:00")));
+  });
 
   // Day rail and camera (T42): rail click → jump; held rail drag → day-pick; calendar spiral.
   await scene(page, dir, "home-rail-click", async () => {

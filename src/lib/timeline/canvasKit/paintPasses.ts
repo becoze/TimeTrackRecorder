@@ -10,8 +10,8 @@ import {
   type SoftJoinContext,
 } from "../junctionLayout";
 import { maxLabelWidth, type LabelObstacle } from "../labelLayout";
-import { xAtY, type Pt } from "../linePath";
-import { railOf, stationsOf } from "./stations";
+import type { Pt } from "../linePath";
+import { labelSpineX, railOf, stationsOf } from "./stations";
 import type { GridDay, LoadInSlot } from "./axisLoadIn";
 import type { CanvasEntry, LaneBand } from "./bands";
 import { snapAbsMinutes } from "./clock";
@@ -289,6 +289,7 @@ function paintBandEntry<R>(
     ? junctionOmitFlags(en.id, full.start, full.end, nodes, rail[0].x, rail[rail.length - 1].x)
     : junctionOmitFlags(en.id, full.start, full.end, nodes, spine);
   const { drawY0, drawY1 } = stretchToJoins(band, en, full, omit, nodes);
+  const labelSpine = labelSpineX(rail, spine, Math.min(drawY0, drawY1));
   const isDot = en.seg.isDot;
   const selected = bc.selectedId === en.id;
   const fill = en.colour || frame.c.accent;
@@ -307,10 +308,11 @@ function paintBandEntry<R>(
     omitEndDisc: omit.omitEnd,
     openStart: en.seg.openTop,
     openEnd: en.seg.openBottom,
-    labelMaxW: labelWidth(frame, en, rail ? xAtY(rail, Math.min(drawY0, drawY1)) : spine, drawY0, drawY1, obstacles),
+    labelMaxW: labelWidth(frame, en, labelSpine, drawY0, drawY1, obstacles),
     c: { select: c.select, text: c.text, muted: c.muted },
     paintDoing: bc.hooks.blockDoing?.(frame, en, selected),
     rail,
+    ...(rail ? { labelSpineX: labelSpine } : {}),
   });
   bc.hooks.afterEntry?.(frame, en, {
     spine,

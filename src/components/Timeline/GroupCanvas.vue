@@ -196,14 +196,19 @@ const shell = useCanvasShell<GroupTemplateMember>({
   rejectCreateAt: outsideWorkspace,
 });
 
+/** Stored spans for the shell's line motion (V3.4 T62). */
+const storedSpans = () =>
+  props.members.map((m) => ({ id: m.id, startAbs: m.offset_min, endAbs: m.offset_min + m.duration_min }));
+
 watch(
   () => props.members,
-  () => shell.invalidate(),
+  () => shell.syncSpans(storedSpans()),
   { deep: true },
 );
 
 onMounted(() => {
   resetSession();
+  shell.syncSpans(storedSpans()); // the first edit already grows or shrinks
   shell.attach();
   jumpToDay(1);
   shell.startLoop();

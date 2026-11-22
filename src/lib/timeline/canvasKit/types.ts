@@ -82,6 +82,8 @@ export type HitSpan = {
   endMinutes: number;
   /** A turned Line's whole path (V3.4 T62): its hit area follows it; absent = straight at spineX. */
   rail?: { x: number; y: number }[];
+  /** Where a turned Line's label sits, clear of its path (B5); absent = beside `spineX`. */
+  labelSpineX?: number;
 };
 
 export type Clock = {

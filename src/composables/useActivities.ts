@@ -124,7 +124,13 @@ async function startDoing(id: number, opts: { inPlan: boolean }): Promise<Activi
   if (ao && !canStartDoing(ao, opts)) {
     throw new Error(opts.inPlan ? "A plan member can't be Doing" : "A future activity can't be Doing");
   }
-  return update(id, { end_at: DOING_END });
+  // A turned Line keeps its bend where it is: an empty turn_min means "the middle", which would
+  // creep down as the Doing grows (V3.4 T62 Q33b).
+  const keepBend =
+    ao && ao.start_col != null && ao.end_col != null && ao.start_col !== ao.end_col && ao.turn_min == null
+      ? { turn_min: Math.round((Date.parse(ao.end_at) - Date.parse(ao.start_at)) / 120_000) }
+      : {};
+  return update(id, { end_at: DOING_END, ...keepBend });
 }
 
 /** Stop Doing: the activity ends now; one that hasn't started yet becomes a Dot at its start. */

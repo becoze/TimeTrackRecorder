@@ -100,6 +100,18 @@ describe("activities store (CQ-2.1, CQ-2.4, CQ-5.5)", () => {
     expect(store.activities.value.find((r) => r.id === a.id)?.end_at).toBe(E);
   });
 
+  test("a turned Line keeps its bend where it is when Doing starts (V3.4 T62 Q33b)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(E));
+    const store = useActivities();
+    const turned = await store.create({ start_at: S, end_at: E });
+    await store.update(turned.id, { start_col: 0, end_col: 2 });
+    const minutes = (Date.parse(E) - Date.parse(S)) / 60_000;
+    expect((await store.startDoing(turned.id, { inPlan: false })).turn_min).toBe(Math.round(minutes / 2));
+    const straight = await store.create({ start_at: S, end_at: E });
+    expect((await store.startDoing(straight.id, { inPlan: false })).turn_min).toBeNull();
+  });
+
   test("QA-N15: a future activity can't start Doing; at exactly now it can", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(S));

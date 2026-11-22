@@ -2,7 +2,7 @@ import { DOT_RADIUS, LINE_STROKE_W, SPINE_X } from "./metrics";
 import { truncate } from "./draw";
 import { canvasFont } from "./font";
 import { paintStationRing } from "./paintStation";
-import { sliceY, tracePolyline, xAtY, type Pt } from "../linePath";
+import { strokeRailBetween, xAtY, type Pt } from "../linePath";
 
 export type AoPaintColors = {
   select: string;
@@ -34,6 +34,8 @@ export type PaintAoBlockOpts = {
    * Absent: a straight rail at `x` (as before).
    */
   rail?: Pt[];
+  /** A turned Line's label anchor, clear of its path (B5); absent = beside `x`'s spine. */
+  labelSpineX?: number;
   /**
    * Home Doing chrome. When set (and not ghost / not Dot), replaces the Line
    * rail. Sandbox omits this so `doingPaint` is never imported there.
@@ -88,14 +90,10 @@ function paintLineRail(
   ctx.strokeStyle = fill;
   ctx.lineWidth = LINE_STROKE_W;
   ctx.lineCap = "butt";
-  ctx.beginPath();
   if (rail) {
-    ctx.save();
-    ctx.lineJoin = "round";
-    tracePolyline(ctx, sliceY(rail, y0, y1));
-    ctx.stroke();
-    ctx.restore();
+    strokeRailBetween(ctx, rail, y0, y1);
   } else {
+    ctx.beginPath();
     ctx.moveTo(cx, Math.min(y0, y1));
     ctx.lineTo(cx, Math.max(y0, y1));
     ctx.stroke();
@@ -126,7 +124,7 @@ function paintLineRail(
 function paintLineLabels(ctx: CanvasRenderingContext2D, opts: PaintAoBlockOpts, cx: number, top: number, h: number) {
   if (opts.ghost) return;
   const { labelMaxW, c } = opts;
-  const labelX = cx + DOT_RADIUS + 8;
+  const labelX = (opts.labelSpineX ?? cx) + DOT_RADIUS + 8;
   if (h >= 18 && labelMaxW > 8) {
     ctx.fillStyle = c.text;
     ctx.font = canvasFont(13, 700);

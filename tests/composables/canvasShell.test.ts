@@ -370,4 +370,55 @@ describe("useCanvasShell", () => {
     expect(both.persisted).toEqual([{ start: 330, end: 390 }]);
     expect(both.settledColumns).toEqual([{ startCol: 2, endCol: 2 }]);
   });
+
+  describe("line motion (V3.4 T62 Q25, B1)", () => {
+    let clock = 1000;
+    beforeEach(() => {
+      clock = 1000;
+      vi.spyOn(performance, "now").mockImplementation(() => clock);
+      setSettingsReduceMotion(false);
+    });
+
+    test("a stored change not made by dragging grows there on the ease-in-out curve, arriving at 400 ms", () => {
+      const s = mountShell([{ id: 1, start: 300, end: 360, topic: "A" }]);
+      s.shell.syncSpans([{ id: 1, startAbs: 300, endAbs: 360 }]);
+      s.shell.syncSpans([{ id: 1, startAbs: 300, endAbs: 420 }]); // the editor moved the end
+      expect(s.shell.movingSpan(1)).toEqual({ startAbs: 300, endAbs: 360 });
+      expect(s.shell.tweeningIds()).toEqual([1]);
+      clock += 100;
+      const early = s.shell.movingSpan(1)?.endAbs ?? 0;
+      expect(early).toBeGreaterThan(360);
+      expect(early).toBeLessThan(375); // slow start: under a quarter of the way at a quarter of the time
+      clock += 100;
+      expect(s.shell.movingSpan(1)?.endAbs).toBeCloseTo(390, 6); // half way at half time
+      clock += 200;
+      expect(s.shell.movingSpan(1)).toEqual({ startAbs: 300, endAbs: 420 });
+      expect(s.shell.movingSpan(1)).toBeNull(); // arrived: the stored span again
+    });
+
+    test("reduced motion jumps; a row seen for the first time doesn't move; a removed row is forgotten", () => {
+      const s = mountShell([{ id: 1, start: 300, end: 360, topic: "A" }]);
+      s.shell.syncSpans([{ id: 2, startAbs: 0, endAbs: 10 }]);
+      expect(s.shell.movingSpan(2)).toBeNull();
+      setSettingsReduceMotion(true);
+      s.shell.syncSpans([{ id: 2, startAbs: 0, endAbs: 50 }]);
+      expect(s.shell.movingSpan(2)).toBeNull();
+      setSettingsReduceMotion(false);
+      s.shell.syncSpans([{ id: 2, startAbs: 0, endAbs: 90 }]);
+      expect(s.shell.tweeningIds()).toEqual([2]);
+      s.shell.syncSpans([]);
+      expect(s.shell.tweeningIds()).toEqual([]);
+    });
+
+    test("a drag's own settle doesn't replay when the store catches up (B1)", async () => {
+      const s = mountShell([{ id: 1, start: 300, end: 360, topic: "A" }]);
+      s.shell.syncSpans([{ id: 1, startAbs: 300, endAbs: 360 }]);
+      const x = laneSpineX(0);
+      s.scroll.down(x, y(330));
+      s.scroll.move(x, y(360));
+      await s.scroll.up(x, y(360));
+      s.shell.syncSpans([{ id: 1, startAbs: 330, endAbs: 390 }]); // the saved drop
+      expect(s.shell.tweeningIds()).toEqual([]);
+    });
+  });
 });

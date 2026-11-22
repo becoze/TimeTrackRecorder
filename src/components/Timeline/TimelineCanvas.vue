@@ -229,6 +229,7 @@ function liveSpans(): { ao: ActivityObject; span: AbsSpan }[] {
   if (m) add(index.byId.get(m.id));
   const settle = shell.getYSettle();
   if (settle) add(index.byId.get(settle.id));
+  for (const id of shell.tweeningIds()) add(index.byId.get(id)); // growing or shrinking (T62 line motion)
   for (const ao of index.doing) add(ao);
   return live;
 }
@@ -560,14 +561,28 @@ const shell = useCanvasShell<ActivityObject>({
   hooks: homeHooks,
 });
 
-watch(originDate, () => shell.invalidate());
+/** Stored spans for the shell's line motion; a Doing ends at now, so it doesn't take part. */
+function storedSpans() {
+  return activities.value
+    .filter((ao) => !isDoingEnd(ao.end_at))
+    .map((ao) => {
+      const s = storedSpanAbs(ao);
+      return { id: ao.id, startAbs: Math.min(s.startAbs, s.endAbs), endAbs: Math.max(s.startAbs, s.endAbs) };
+    });
+}
+
+watch(originDate, () => {
+  shell.forgetSpans(); // the minutes count from a new midnight
+  shell.syncSpans(storedSpans());
+});
 // Shallow: the store replaces the array on every change.
-watch(activities, () => shell.invalidate());
+watch(activities, () => shell.syncSpans(storedSpans()));
 
 onMounted(async () => {
   shell.attach();
 
   await load(); // Home's read, already in flight
+  shell.syncSpans(storedSpans()); // the first edit already grows or shrinks
   if (!shell.isAlive()) return;
 
   jumpToDate(todayLocal(), minutesOfDay());

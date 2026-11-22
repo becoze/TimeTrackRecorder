@@ -11,7 +11,7 @@ import type { BandSource, CanvasEntry, LaneBand } from "../lib/timeline/canvasKi
 import { readCanvasColours, type CanvasColours } from "../lib/timeline/canvasKit/colours";
 import { hitTestSpans } from "../lib/timeline/canvasKit/hitTest";
 import { columnAtSpineX } from "../lib/timeline/canvasKit/laneSnap";
-import { railOf, stationsOf } from "../lib/timeline/canvasKit/stations";
+import { labelSpineX, railOf, stationsOf } from "../lib/timeline/canvasKit/stations";
 import { AXIS_WIDTH } from "../lib/timeline/canvasKit/metrics";
 import {
   paintAxisBorder,
@@ -30,6 +30,7 @@ import { applySoftJoinSnap, softJoinContextFromManip } from "../lib/timeline/can
 import type { Clock, HitResult, HitSpan, ManipState } from "../lib/timeline/canvasKit/types";
 import { createScrollCoast, wheelDeltaPixels } from "../lib/timeline/inertialCoast";
 import { nearestFreeColumn, packBand } from "../lib/timeline/lineColumns";
+import { tweenSpan, type Span, type SpanTween } from "../lib/motion/lineMotion";
 import { prefersReducedMotion } from "../lib/timeline/spring";
 import { dayHeightPx, hourHeightPx, hourLabelStep, showHalfHourTicks, snapStepFor } from "../lib/timeline/timeMath";
 import { registerCreateAbort } from "../lib/desktop/homeBack";
@@ -137,6 +138,59 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
    */
   const pendingColumns = new Map<number, { startCol: number; endCol: number }>();
 
+  // ── Line motion (V3.4 T62 Q25, B1) ─────────────────────────────────────────
+
+  /** Each row's last stored span, to see what a store change moved. */
+  const lastStored = new Map<number, Span>();
+  /** Rows growing or shrinking to a stored span that changed without a drag. */
+  const tweens = new Map<number, SpanTween>();
+  /** Where a released drag settles: when the store reaches it, there is nothing to replay. */
+  const dragCommits = new Map<number, Span>();
+  const sameSpan = (a: Span, b: Span) => Math.abs(a.startAbs - b.startAbs) < 0.05 && Math.abs(a.endAbs - b.endAbs) < 0.05;
+
+  /**
+   * The rows' stored spans after a store change (the canvas calls this). A span that changed
+   * without a drag grows or shrinks there from where it was shown; a drag's own settle does not
+   * replay; reduced motion jumps.
+   */
+  function syncSpans(rows: ({ id: number } & Span)[]) {
+    const now = performance.now();
+    const seen = new Set<number>();
+    for (const r of rows) {
+      seen.add(r.id);
+      const prev = lastStored.get(r.id);
+      const next = { startAbs: r.startAbs, endAbs: r.endAbs };
+      lastStored.set(r.id, next);
+      if (!prev || sameSpan(prev, next)) continue;
+      const committed = dragCommits.get(r.id);
+      dragCommits.delete(r.id);
+      const shown = movingSpan(r.id) ?? prev;
+      if (prefersReducedMotion() || (committed && sameSpan(committed, next)) || sameSpan(shown, next)) {
+        tweens.delete(r.id);
+        continue;
+      }
+      tweens.set(r.id, { from: shown, to: next, t0: now });
+    }
+    for (const id of [...lastStored.keys()]) {
+      if (seen.has(id)) continue;
+      lastStored.delete(id);
+      tweens.delete(id);
+    }
+    invalidate();
+  }
+
+  /** Forget every stored span (Home's origin moved: the minutes no longer compare). */
+  function forgetSpans() {
+    lastStored.clear();
+    tweens.clear();
+    dragCommits.clear();
+  }
+
+  /** Rows mid-tween, so a canvas paints them at their live span. */
+  function tweeningIds(): number[] {
+    return [...tweens.keys()];
+  }
+
   /** A row's stored columns, with a pending drop's on top. */
   function columnsOf(en: CanvasEntry<R>): { startCol: number | null; endCol: number | null } {
     return pendingColumns.get(en.id) ?? { startCol: en.startCol, endCol: en.endCol };
@@ -179,11 +233,14 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   function hitSpan(band: LaneBand<R>, en: CanvasEntry<R>, lane: number): HitSpan {
     const full = { start: en.startAbs - band.dayStartAbs, end: en.endAbs - band.dayStartAbs };
     const st = stationsOf(en, lane, (id, col) => motion.spineXForId(id, col, true));
+    const spineX = st.xOf(st.lane);
+    const rail = railOf(band, en, st);
     return {
       id: en.id,
       isDot: en.seg.isDot,
-      spineX: st.xOf(st.lane),
-      rail: railOf(band, en, st),
+      spineX,
+      rail,
+      labelSpineX: labelSpineX(rail, spineX, band.yAt(en.seg.startMinutes)),
       y0: band.yAt(full.start),
       y1: band.yAt(full.end),
       bodyTop: band.yAt(en.seg.startMinutes),
@@ -256,6 +313,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     endAbs: number,
     columns: { startCol: number; endCol: number } | null,
   ) {
+    dragCommits.set(m.id, { startAbs: Math.min(startAbs, endAbs), endAbs: Math.max(startAbs, endAbs) });
     const instant =
       prefersReducedMotion() ||
       (Math.abs(m.previewStartAbs - startAbs) < 0.05 && Math.abs(m.previewEndAbs - endAbs) < 0.05);
@@ -511,7 +569,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   }
 
   function loop() {
-    if (loadIn.isActive() || opts.keepDrawing?.()) needsDraw = true;
+    if (loadIn.isActive() || opts.keepDrawing?.() || tweens.size > 0) needsDraw = true;
     if (needsDraw) needsDraw = !paint();
     rafId = requestAnimationFrame(loop);
   }
@@ -700,12 +758,21 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
       const b = settle.endSpring.value;
       return { startAbs: Math.min(a, b), endAbs: Math.max(a, b) };
     }
+    const tween = tweens.get(id);
+    if (tween) {
+      const { span, done } = tweenSpan(tween, performance.now());
+      if (done) tweens.delete(id);
+      return span;
+    }
     return null;
   }
 
   return {
     manip,
     movingSpan,
+    syncSpans,
+    forgetSpans,
+    tweeningIds,
     abortIncompleteCreate,
     invalidate,
     packedLane,
