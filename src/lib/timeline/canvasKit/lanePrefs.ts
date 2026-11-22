@@ -1,4 +1,8 @@
-/** Home canvas lanes by activity uuid (localStorage; the value is kept so saved prefs survive). */
+/**
+ * The old per-device lane order (localStorage). Since V3.4 T62 columns live in the database; these
+ * keys are read once, to place rows the way they showed, then deleted.
+ */
+/** Home canvas lanes by activity uuid. */
 export const HOME_LANES_KEY = "ttr.v21.lanePrefs";
 /** Group sandbox lanes by member uuid. */
 export const GROUP_LANES_KEY = "ttr.v31.groupLanePrefs";
@@ -20,33 +24,12 @@ export function loadLanePrefs(key: string): Map<string, number> {
   return map;
 }
 
-export function saveLanePrefs(key: string, byUuid: Map<string, number>): void {
+/** Deletes both keys once their order is in the database (V3.4 T62). */
+export function clearLanePrefs(): void {
   try {
-    const obj: Record<string, number> = {};
-    for (const [uuid, lane] of byUuid) {
-      obj[uuid] = lane;
-    }
-    localStorage.setItem(key, JSON.stringify(obj));
+    localStorage.removeItem(HOME_LANES_KEY);
+    localStorage.removeItem(GROUP_LANES_KEY);
   } catch {
     /* ignore */
   }
-}
-
-/**
- * Insert group: each new Home activity takes its member's sandbox lane.
- * Returns the lane given to each new activity uuid (null when the member had none).
- */
-export function copyGroupLanes(
-  pairs: { memberUuid: string; activityUuid: string }[],
-): Map<string, number | null> {
-  const groupLanes = loadLanePrefs(GROUP_LANES_KEY);
-  const homeLanes = loadLanePrefs(HOME_LANES_KEY);
-  const given = new Map<string, number | null>();
-  for (const { memberUuid, activityUuid } of pairs) {
-    const lane = groupLanes.get(memberUuid) ?? null;
-    if (lane != null) homeLanes.set(activityUuid, lane);
-    given.set(activityUuid, lane);
-  }
-  saveLanePrefs(HOME_LANES_KEY, homeLanes);
-  return given;
 }

@@ -5,7 +5,7 @@ import { snapAbsMinutes } from "../../../src/lib/timeline/canvasKit/clock";
 import { clampGhostSpineX, laneOriginX, laneSpineX } from "../../../src/lib/timeline/canvasKit/laneGeometry";
 import { finishDrawSpan, manipModeFromZone } from "../../../src/lib/timeline/canvasKit/finishSpan";
 import { hitTestSpans } from "../../../src/lib/timeline/canvasKit/hitTest";
-import { applyOverlapLaneSwap, resolveLaneSnap } from "../../../src/lib/timeline/canvasKit/laneSnap";
+import { columnAtSpineX } from "../../../src/lib/timeline/canvasKit/laneSnap";
 import { applySoftJoinSnap, softJoinContextFromManip } from "../../../src/lib/timeline/canvasKit/resolveManipCommit";
 import { applyManipPreview } from "../../../src/lib/timeline/canvasKit/manipPreview";
 import type { Clock, HitSpan, ManipState } from "../../../src/lib/timeline/canvasKit/types";
@@ -141,35 +141,14 @@ describe("hitTestSpans grid", () => {
   });
 });
 
-describe("lane snap and swap", () => {
-  test("drop X picks the nearest fitting column", () => {
-    const others = [{ id: 2, start: 0, end: 120, lane: 0 }];
-    expect(resolveLaneSnap(110, { id: 1, start: 30, end: 60 }, others)).toBe(0);
-    expect(resolveLaneSnap(laneSpineX(3), { id: 1, start: 30, end: 60 }, others)).toBe(1);
-  });
-
-  test("overlapping peers holding the new lane get the old one", () => {
-    const set: [number, number][] = [];
-    applyOverlapLaneSwap({
-      draggedId: 1,
-      newLane: 0,
-      previousLane: 1,
-      spans: [
-        { id: 1, start: 30, end: 60 },
-        { id: 2, start: 0, end: 120 },
-        { id: 3, start: 500, end: 600 },
-      ],
-      prefOf: () => undefined,
-      packedLaneOf: new Map([
-        [2, 0],
-        [3, 0],
-      ]),
-      setPref: (id, lane) => set.push([id, lane]),
-    });
-    expect(set).toEqual([
-      [2, 1],
-      [1, 0],
-    ]);
+describe("column at a drop (V3.4 T62)", () => {
+  test("a spine X maps to the column under it, before any nudge to a free one", () => {
+    expect(columnAtSpineX(110)).toBe(0);
+    expect(columnAtSpineX(laneSpineX(3))).toBe(3);
+    // Rounded against the column's centre (28px in), as the old drop snap did: the spine is 14px in.
+    expect(columnAtSpineX(laneSpineX(3) - 17)).toBe(3);
+    expect(columnAtSpineX(laneSpineX(3) + 45)).toBe(3);
+    expect(columnAtSpineX(laneSpineX(3) + 47)).toBe(4);
   });
 });
 

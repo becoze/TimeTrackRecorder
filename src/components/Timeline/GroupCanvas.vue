@@ -6,7 +6,6 @@ import { useGroupCreateMethod } from "../../composables/useGroupCreateMethod";
 import { useGroupMembers } from "../../composables/useGroupMembers";
 import { useGroupSandboxCamera } from "../../composables/useGroupSandboxCamera";
 import { AXIS_WIDTH, DOT_RADIUS } from "../../lib/timeline/canvasKit/metrics";
-import { GROUP_LANES_KEY } from "../../lib/timeline/canvasKit/lanePrefs";
 import type { GridDay } from "../../lib/timeline/canvasKit/axisLoadIn";
 import { visibleGridDays, type CanvasEntry, type LaneBand } from "../../lib/timeline/canvasKit/bands";
 import { MAJOR_LINE, MINOR_LINE, type GridLine, type GridStyle, type PaintFrame } from "../../lib/timeline/canvasKit/paintPasses";
@@ -63,6 +62,9 @@ function memberEntry(row: GroupTemplateMember): CanvasEntry<GroupTemplateMember>
     topic: row.topic,
     startAbs: span.start,
     endAbs: span.end,
+    startCol: row.start_col,
+    endCol: row.end_col,
+    turnMin: row.turn_min,
     seg: {
       startMinutes: span.start,
       endMinutes: span.end,
@@ -123,12 +125,14 @@ const groupGrid: GridStyle = {
   beforeDays: paintOutsideWorkspace,
 };
 
-async function persistSpan(id: number, startAbs: number, endAbs: number) {
+/** A settled move or resize, with the columns of a sideways drop in the same write (V3.4 T62). */
+async function persistSpan(id: number, startAbs: number, endAbs: number, columns?: { startCol: number; endCol: number }) {
   const start = clampAbs(Math.min(startAbs, endAbs));
   const end = clampAbs(Math.max(startAbs, endAbs));
   await updateMember(id, {
     offset_min: start,
     duration_min: Math.max(0, end - start),
+    ...(columns ? { start_col: columns.startCol, end_col: columns.endCol } : {}),
   });
 }
 
@@ -150,7 +154,6 @@ const shell = useCanvasShell<GroupTemplateMember>({
   },
   grid: groupGrid,
   stamp: formatRelStamp,
-  lanesKey: GROUP_LANES_KEY,
   createMethod,
   precisionBusy,
   selectedId: () => props.selectedId,
@@ -159,18 +162,26 @@ const shell = useCanvasShell<GroupTemplateMember>({
     if (!row) return null;
     return { startAbs: row.offset_min, endAbs: row.offset_min + row.duration_min, uuid: row.uuid, keepDoing: false };
   },
-  persistCreate: async (startAbs, endAbs) => {
+  persistCreate: async (startAbs, endAbs, column) => {
     const start = clampAbs(Math.max(0, Math.min(startAbs, endAbs)));
     const end = clampAbs(Math.max(startAbs, endAbs));
     const row = await createMember({
       offset_min: start,
       duration_min: Math.max(0, end - start),
+      start_col: column,
     });
     return { id: row.id };
   },
+  persistColumns: async (id, startCol, endCol) => {
+    try {
+      await updateMember(id, { start_col: startCol, end_col: endCol });
+    } catch (err) {
+      showSaveError(err, "Group column save failed");
+    }
+  },
   persistSettle: async (settled) => {
     try {
-      await persistSpan(settled.id, settled.commitStartAbs, settled.commitEndAbs);
+      await persistSpan(settled.id, settled.commitStartAbs, settled.commitEndAbs, settled.columns);
     } catch (err) {
       // The store row is unchanged, so the settle falls back to the stored span.
       showSaveError(err, "Group manip save failed");
@@ -192,7 +203,6 @@ watch(
 );
 
 onMounted(() => {
-  shell.reloadLanePrefs();
   resetSession();
   shell.attach();
   jumpToDay(1);

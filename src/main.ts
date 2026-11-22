@@ -7,6 +7,7 @@ import { useRightClickExit } from "./composables/useRightClickExit";
 import { useCreateMethod } from "./composables/useCreateMethod";
 import { useGroupCreateMethod } from "./composables/useGroupCreateMethod";
 import { useCorners } from "./composables/useCorners";
+import { placeUnplacedLines } from "./composables/linePlacement";
 import "./styles/tokens.css";
 import "./styles/base.css";
 
@@ -21,6 +22,9 @@ async function boot() {
       useGroupCreateMethod().load(),
       useCorners().load(),
     ]);
+    // Station columns (V3.4 T62): the first open after the upgrade places every activity where it
+    // showed. Not fatal: an unplaced row still draws (the canvas packs it) and is placed next time.
+    await placeUnplacedLines().catch((e: unknown) => console.error("Placing lines failed", e));
   } catch (error) {
     console.error("Failed to initialize database", error);
     const message = error instanceof Error ? error.message : String(error);

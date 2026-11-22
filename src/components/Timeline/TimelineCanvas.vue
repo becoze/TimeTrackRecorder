@@ -19,7 +19,6 @@ import {
   ROUND_CORNER_FRAC,
 } from "../../lib/timeline/canvasKit/metrics";
 import { canvasFont } from "../../lib/timeline/canvasKit/font";
-import { HOME_LANES_KEY } from "../../lib/timeline/canvasKit/lanePrefs";
 import type { GridDay } from "../../lib/timeline/canvasKit/axisLoadIn";
 import { visibleGridDays, type CanvasEntry, type LaneBand } from "../../lib/timeline/canvasKit/bands";
 import { MAJOR_LINE, MINOR_LINE, type EntryGeom, type GridLine, type GridStyle, type PaintFrame } from "../../lib/timeline/canvasKit/paintPasses";
@@ -181,12 +180,14 @@ function storedSpanAbs(ao: ActivityObject): AbsSpan {
 }
 
 /** Persist an absolute span as UTC start_at/end_at (create clamp <24h). */
-async function persistSpan(id: number, startAbs: number, endAbs: number) {
+/** A settled move or resize, with the columns of a sideways drop in the same write (V3.4 T62). */
+async function persistSpan(id: number, startAbs: number, endAbs: number, columns?: { startCol: number; endCol: number }) {
   const encoded = encodeAbsSpan(startAbs, endAbs);
   const live = activities.value.find((a) => a.id === id);
   await update(id, {
     start_at: encoded.start_at,
     end_at: live && isDoingEnd(live.end_at) ? DOING_END : encoded.end_at,
+    ...(columns ? { start_col: columns.startCol, end_col: columns.endCol } : {}),
   });
 }
 
@@ -266,6 +267,9 @@ function toEntry(en: DayEntry): CanvasEntry<ActivityObject> {
     startAbs: en.startAbs,
     endAbs: en.endAbs,
     seg: en.seg,
+    startCol: en.ao.start_col,
+    endCol: en.ao.end_col,
+    turnMin: en.ao.turn_min,
     endHitR: isDoingEnd(en.ao.end_at) ? DOING_HEAD_R + 6 : DOT_RADIUS + 6,
   };
 }
@@ -473,7 +477,6 @@ const shell = useCanvasShell<ActivityObject>({
   },
   grid: homeGrid,
   stamp: clockLabel,
-  lanesKey: HOME_LANES_KEY,
   createMethod,
   precisionBusy,
   selectedId: () => selectedId.value,
@@ -483,18 +486,28 @@ const shell = useCanvasShell<ActivityObject>({
     const { startAbs, endAbs } = storedSpanAbs(ao);
     return { startAbs, endAbs, uuid: ao.uuid, keepDoing: isDoingEnd(ao.end_at) };
   },
-  persistCreate: async (startAbs, endAbs) => {
-    const created = await create(encodeAbsSpan(startAbs, endAbs));
+  persistCreate: async (startAbs, endAbs, column) => {
+    const created = await create({ ...encodeAbsSpan(startAbs, endAbs), start_col: column });
     return { id: created.id };
+  },
+  persistColumns: async (id, startCol, endCol) => {
+    try {
+      await update(id, { start_col: startCol, end_col: endCol });
+    } catch (err) {
+      showSaveError(err, "Column save failed");
+    }
   },
   persistSettle: async (settled) => {
     const instanceId = linkOf(settled.id);
     if (instanceId != null) {
       await shiftPlanBy(instanceId, settled);
+      // A plan moves as a whole; a member's own columns are its second write (rare: both at once).
+      const cols = settled.columns;
+      if (cols) await update(settled.id, { start_col: cols.startCol, end_col: cols.endCol }).catch((e) => showSaveError(e, "Column save failed"));
       return;
     }
     try {
-      await persistSpan(settled.id, settled.commitStartAbs, settled.commitEndAbs);
+      await persistSpan(settled.id, settled.commitStartAbs, settled.commitEndAbs, settled.columns);
     } catch (err) {
       showSaveError(err, "Direct manip save failed");
     }
@@ -538,15 +551,10 @@ const shell = useCanvasShell<ActivityObject>({
 });
 
 watch(originDate, () => shell.invalidate());
-// Shallow: the store replaces the array on every change. Lane prefs are re-read
-// because insert-group copies lanes into storage (local read, no IPC).
-watch(activities, () => {
-  shell.reloadLanePrefs();
-  shell.invalidate();
-});
+// Shallow: the store replaces the array on every change.
+watch(activities, () => shell.invalidate());
 
 onMounted(async () => {
-  shell.reloadLanePrefs();
   shell.attach();
 
   await load(); // Home's read, already in flight

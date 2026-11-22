@@ -1,5 +1,5 @@
 import { GROUP_MAX_ABS_MIN, latestMinutes } from "./group";
-import { assignLanes } from "./laneLayout";
+import { columnAtMinute } from "./lineColumns";
 import { isDoingEnd } from "./doing";
 import { FINE_SNAP_MINUTES } from "./timeMath";
 import type { ActivityObject } from "../models/types";
@@ -116,12 +116,11 @@ export function pomodoroFits(rows: PomodoroRow[]): boolean {
   return end <= GROUP_MAX_ABS_MIN;
 }
 
-/** Remaining countdown for the leftmost Line that contains now, or null. */
-export function countdownFace(
-  activities: ActivityObject[],
-  laneOf: (id: number) => number | undefined,
-  now: Date = new Date(),
-): { hms: string; topic: string } | null {
+/**
+ * Remaining countdown for the leftmost Line that contains now, or null: the lowest stored column
+ * at now (V3.4 T62; a turned Line counts the side of its bend now is on), the earlier one on a tie.
+ */
+export function countdownFace(activities: ActivityObject[], now: Date = new Date()): { hms: string; topic: string } | null {
   const nowMs = now.getTime();
   const active = activities.filter((ao) => {
     if (ao.deleted_at || isDoingEnd(ao.end_at)) return false;
@@ -136,20 +135,13 @@ export function countdownFace(
     );
   });
   if (active.length === 0) return null;
-  const packed = assignLanes(
-    active.map((ao) => ({
-      id: ao.id,
-      startMinutes: Date.parse(ao.start_at),
-      endMinutes: Date.parse(ao.end_at),
-      preferredLane: laneOf(ao.id),
-    })),
-  );
-  const laneById = new Map(packed.map((row) => [row.id, row.lane]));
   let best: ActivityObject | null = null;
   let bestLane = Infinity;
   for (const ao of active) {
-    const lane = laneById.get(ao.id) ?? 0;
-    if (lane < bestLane) {
+    const start = Date.parse(ao.start_at);
+    const duration = (Date.parse(ao.end_at) - start) / 60_000;
+    const lane = columnAtMinute(ao, (nowMs - start) / 60_000, duration) ?? Infinity;
+    if (best == null || lane < bestLane) {
       bestLane = lane;
       best = ao;
     }

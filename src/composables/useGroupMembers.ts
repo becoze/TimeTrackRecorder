@@ -12,6 +12,7 @@ import type { GroupTemplateMember, Template } from "../lib/models/types";
 import { withoutTags } from "../lib/categories/usage";
 import { latestMinutes } from "../lib/timeline/group";
 import { errorText } from "./listStore";
+import { memberOccupants, nearestFreeColumn } from "../lib/timeline/lineColumns";
 import { useGroupTemplates } from "./useGroupTemplates";
 import { useTemplates } from "./useTemplates";
 
@@ -71,23 +72,39 @@ async function refresh(): Promise<void> {
   if (groupId.value != null) rows.value = await listLiveMembers(groupId.value);
 }
 
-/** A blank member drawn on the canvas. */
-async function create(span: { offset_min: number; duration_min: number }): Promise<GroupTemplateMember> {
-  const row = await createMember(currentGroup(), span);
+type Placeable = { offset_min: number; duration_min: number; start_col?: number | null };
+
+/**
+ * New members, each straight in the column it asks for, nudged to the nearest free one; with
+ * none asked, the leftmost free (V3.4 T62 Q15). Each is placed among the ones before it.
+ */
+function placed<T extends Placeable>(list: T[]): (T & { start_col: number; end_col: number })[] {
+  const taken = memberOccupants(rows.value);
+  return list.map((m) => {
+    const span = { start: m.offset_min, end: m.offset_min + m.duration_min };
+    const column = nearestFreeColumn(m.start_col ?? 0, span, taken);
+    taken.push({ ...span, columns: [column] });
+    return { ...m, start_col: column, end_col: column };
+  });
+}
+
+/** A blank member drawn on the canvas, in the column it was drawn in (`start_col`). */
+async function create(span: Placeable): Promise<GroupTemplateMember> {
+  const row = await createMember(currentGroup(), placed([span])[0]);
   upsert([row]);
   return row;
 }
 
 /** One member with given fields (import stamp from a template). */
 async function insert(fields: NewMember): Promise<GroupTemplateMember> {
-  const row = await insertMember(currentGroup(), fields);
+  const row = await insertMember(currentGroup(), placed([fields])[0]);
   upsert([row]);
   return row;
 }
 
 /** A whole pomodoro, all or nothing; returns the new rows in order. */
 async function addPomodoro(list: NewMember[]): Promise<GroupTemplateMember[]> {
-  const added = await insertMembers(currentGroup(), list);
+  const added = await insertMembers(currentGroup(), placed(list));
   upsert(added);
   return added;
 }

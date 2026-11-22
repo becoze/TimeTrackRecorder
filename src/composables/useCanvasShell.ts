@@ -1,5 +1,5 @@
 // One canvas shell for Home and the group sandbox (V3.3 T41). Owns everything the two canvases
-// used to clone: colours, axis load-in, lane prefs, release settle, cursor, rAF loop, scroll and
+// used to clone: colours, axis load-in, stored columns, release settle, cursor, rAF loop, scroll and
 // wheel, hit test, commit and the paint order. A canvas differs only by its options: its lane
 // bands, grid style, clock, stores and the paint hooks for its own chrome.
 import { onUnmounted, watch, type Ref } from "vue";
@@ -10,8 +10,7 @@ import { buildLoadInRoster, createAxisLoadIn } from "../lib/timeline/canvasKit/a
 import type { BandSource, CanvasEntry, LaneBand } from "../lib/timeline/canvasKit/bands";
 import { readCanvasColours, type CanvasColours } from "../lib/timeline/canvasKit/colours";
 import { hitTestSpans } from "../lib/timeline/canvasKit/hitTest";
-import { loadLanePrefs, saveLanePrefs } from "../lib/timeline/canvasKit/lanePrefs";
-import { applyOverlapLaneSwap, resolveLaneSnap } from "../lib/timeline/canvasKit/laneSnap";
+import { columnAtSpineX } from "../lib/timeline/canvasKit/laneSnap";
 import { AXIS_WIDTH } from "../lib/timeline/canvasKit/metrics";
 import {
   paintAxisBorder,
@@ -29,7 +28,7 @@ import { snapAbsMinutes } from "../lib/timeline/canvasKit/clock";
 import { applySoftJoinSnap, softJoinContextFromManip } from "../lib/timeline/canvasKit/resolveManipCommit";
 import type { Clock, HitResult, HitSpan, ManipState } from "../lib/timeline/canvasKit/types";
 import { createScrollCoast, wheelDeltaPixels } from "../lib/timeline/inertialCoast";
-import { assignLanes, type TimedSpan } from "../lib/timeline/laneLayout";
+import { nearestFreeColumn, packBand } from "../lib/timeline/lineColumns";
 import { prefersReducedMotion } from "../lib/timeline/spring";
 import { dayHeightPx, hourHeightPx, hourLabelStep, showHalfHourTicks, snapStepFor } from "../lib/timeline/timeMath";
 import { registerCreateAbort } from "../lib/desktop/homeBack";
@@ -79,13 +78,14 @@ export interface CanvasShellOptions<R> {
   grid: GridStyle;
   /** Time stamp for absolute minutes (labels, indicators). */
   stamp: (abs: number) => string;
-  /** localStorage key of the lane preferences (by uuid). */
-  lanesKey: string;
   createMethod: Ref<CreateMethod>;
   precisionBusy: Ref<boolean>;
   selectedId: () => number | null;
   storedSpan: (id: number) => StoredSpan | null;
-  persistCreate: (startAbs: number, endAbs: number) => Promise<{ id: number }>;
+  /** Save a new row; `column` is the one it was drawn in (the store nudges it to a free one). */
+  persistCreate: (startAbs: number, endAbs: number, column: number) => Promise<{ id: number }>;
+  /** Save a row's station columns (a sideways drop, V3.4 T62). */
+  persistColumns: (id: number, startCol: number, endCol: number) => Promise<void>;
   /** Save a settled move / resize (the shell skips spans that did not change). */
   persistSettle: (settled: YSettleState) => Promise<void>;
   /**
@@ -111,7 +111,6 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   const { scrollEl, canvasEl, camera } = opts;
   const hooks: ShellHooks<R> = opts.hooks ?? {};
   const loadIn = createAxisLoadIn();
-  let lanePrefs = new Map<string, number>();
   let colours: CanvasColours | null = null;
   let rafId = 0;
   let needsDraw = true;
@@ -131,58 +130,43 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
 
   // ── Lanes ──────────────────────────────────────────────────────────────────
 
-  /** uuid → preferred column (survives reload; not forced by start-time order). */
-  function reloadLanePrefs() {
-    lanePrefs = loadLanePrefs(opts.lanesKey);
-  }
+  /**
+   * Columns a sideways drop has chosen but the store has not mirrored yet (one save away), so
+   * the column spring heads for the new column from the first frame (V3.4 T62).
+   */
+  const pendingColumns = new Map<number, { startCol: number; endCol: number }>();
 
-  /** Lane inputs for one band: live segment minutes + preferred columns. */
-  function laneInputs(entries: CanvasEntry<R>[]): TimedSpan[] {
-    const m = manip.value;
-    return entries.map((en) => ({
-      id: en.id,
-      startMinutes: en.seg.startMinutes,
-      endMinutes: en.seg.endMinutes,
-      preferredLane: m?.id === en.id ? m.previewLane : lanePrefs.get(en.uuid),
-      fixedLane: en.seg.openTop ? packedLane(en.id, en.startAbs) : undefined,
-    }));
-  }
-
-  function lanesOf(entries: CanvasEntry<R>[]): Map<number, number> {
-    return new Map(assignLanes(laneInputs(entries)).map((l) => [Number(l.id), l.lane]));
-  }
-
-  /** Packed column on the band that owns `startAbs` (a continuation keeps its start day's). */
-  function packedLane(id: number, startAbs: number): number {
-    return lanesOf(opts.bands.bandAtAbs(startAbs).entries).get(id) ?? 0;
+  /** A row's stored columns, with a pending drop's on top. */
+  function columnsOf(en: CanvasEntry<R>): { startCol: number | null; endCol: number | null } {
+    return pendingColumns.get(en.id) ?? { startCol: en.startCol, endCol: en.endCol };
   }
 
   /**
-   * Dragging an activity into column `newLane` swaps preferences with any overlapping
-   * activity that sits in / prefers that column.
+   * Each row's column in one band (V3.4 T62): stored, nothing re-packs. The start station's
+   * column where the row starts, the end's on a day it continues into. A row not placed yet
+   * (placed at the next boot) is packed among the others, keeping its start day's column.
    */
-  function swapLanePrefs(draggedId: number, newLane: number, previousLane: number, entries: CanvasEntry<R>[]) {
-    const snapshot = assignLanes(
-      laneInputs(entries).map((input) => (input.id === draggedId ? { ...input, preferredLane: previousLane } : input)),
+  function lanesOf(entries: CanvasEntry<R>[]): Map<number, number> {
+    return packBand(
+      entries.map((en) => {
+        const { startCol, endCol } = columnsOf(en);
+        const column = en.seg.openTop ? (endCol ?? startCol) : startCol;
+        return {
+          id: en.id,
+          uuid: en.uuid,
+          startMinutes: en.seg.startMinutes,
+          endMinutes: en.seg.endMinutes,
+          column,
+          carried: column == null && en.seg.openTop ? packedLane(en.id, en.startAbs) : undefined,
+        };
+      }),
+      () => undefined,
     );
-    const uuidOf = new Map(entries.map((en) => [en.id, en.uuid]));
-    applyOverlapLaneSwap({
-      draggedId,
-      newLane,
-      previousLane,
-      spans: entries.map((en) => ({ id: en.id, start: en.seg.startMinutes, end: en.seg.endMinutes })),
-      prefOf: (id) => {
-        const uuid = uuidOf.get(id);
-        return uuid == null ? undefined : lanePrefs.get(uuid);
-      },
-      packedLaneOf: new Map(snapshot.map((l) => [Number(l.id), l.lane])),
-      setPref: (id, lane) => {
-        const uuid = uuidOf.get(id);
-        if (uuid == null) return;
-        lanePrefs.set(uuid, Math.max(0, Math.floor(lane)));
-        saveLanePrefs(opts.lanesKey, lanePrefs);
-      },
-    });
+  }
+
+  /** Column on the band that owns `startAbs` (a continuation keeps its start day's). */
+  function packedLane(id: number, startAbs: number): number {
+    return lanesOf(opts.bands.bandAtAbs(startAbs).entries).get(id) ?? 0;
   }
 
   // ── Hit test, gestures, settle ──────────────────────────────────────────────
@@ -231,7 +215,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     return {
       startAbs: stored.startAbs,
       endAbs: stored.endAbs,
-      originLane: lanePrefs.get(stored.uuid) ?? lane ?? 0,
+      originLane: lane ?? 0,
       keepDoing: stored.keepDoing,
     };
   }
@@ -243,13 +227,32 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     motion.beginSettleToLane(id, fromSpineX, lane);
   }
 
+  /** One write per drop: the span with any new columns, or the columns alone. */
   async function persistYSettle(settled: YSettleState) {
-    if (settled.commitStartAbs === settled.originStartAbs && settled.commitEndAbs === settled.originEndAbs) return;
-    await opts.persistSettle(settled);
+    const moved = settled.commitStartAbs !== settled.originStartAbs || settled.commitEndAbs !== settled.originEndAbs;
+    try {
+      if (moved) await opts.persistSettle(settled);
+      else if (settled.columns) await opts.persistColumns(settled.id, settled.columns.startCol, settled.columns.endCol);
+    } finally {
+      pendingColumns.delete(settled.id);
+    }
+  }
+
+  /** A purely sideways drop: only the columns change. */
+  function saveColumns(id: number, columns: { startCol: number; endCol: number }) {
+    void opts.persistColumns(id, columns.startCol, columns.endCol).finally(() => {
+      pendingColumns.delete(id);
+      invalidate();
+    });
   }
 
   /** Spring to the commit span, or hold it when the drop is already there. */
-  function beginReleaseSettle(m: ManipState, startAbs: number, endAbs: number) {
+  function beginReleaseSettle(
+    m: ManipState,
+    startAbs: number,
+    endAbs: number,
+    columns: { startCol: number; endCol: number } | null,
+  ) {
     const instant =
       prefersReducedMotion() ||
       (Math.abs(m.previewStartAbs - startAbs) < 0.05 && Math.abs(m.previewEndAbs - endAbs) < 0.05);
@@ -261,27 +264,43 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
       commitEndAbs: endAbs,
       originStartAbs: m.originStartAbs,
       originEndAbs: m.originEndAbs,
+      columns: columns ?? undefined,
     });
   }
 
-  /** Sideways drop: snap to a column on the chronological start day, swapping with overlaps. */
-  function snapToLane(m: ManipState, previewSpineX: number) {
-    const entries = opts.bands.bandAtAbs(Math.min(m.previewStartAbs, m.previewEndAbs)).entries;
-    const dragged = entries.find((en) => en.id === m.id);
-    const others = entries.filter((en) => en.id !== m.id);
-    const othersPack = lanesOf(others);
-    const snapLane = resolveLaneSnap(
-      previewSpineX,
-      { id: m.id, start: dragged?.seg.startMinutes ?? 0, end: dragged?.seg.endMinutes ?? 0 },
-      others.map((en) => ({
-        id: en.id,
-        start: en.seg.startMinutes,
-        end: en.seg.endMinutes,
-        lane: othersPack.get(en.id) ?? 0,
-      })),
-    );
-    swapLanePrefs(m.id, snapLane, m.originLane, entries);
-    motion.beginSettleToLane(m.id, previewSpineX, snapLane);
+  /**
+   * Sideways drop (V3.4 T62 Q16, Q30): the nearest free column at the drop, on the chronological
+   * start day; nothing else moves. A turned row shifts both stations alike (B4). Checked against
+   * the committed span, so a drop the soft join pulls onto a partner's end takes the partner's
+   * column (Q19; touching ends don't block it). Springs there now and holds the columns as
+   * pending; returns them, or null when they did not change.
+   */
+  function dropColumns(
+    m: ManipState,
+    previewSpineX: number,
+    committed: { startAbs: number; endAbs: number },
+  ): { startCol: number; endCol: number } | null {
+    const band = opts.bands.bandAtAbs(Math.min(m.previewStartAbs, m.previewEndAbs));
+    const dragged = band.entries.find((en) => en.id === m.id);
+    if (!dragged) return null;
+    const lanes = lanesOf(band.entries);
+    const others = band.entries
+      .filter((en) => en.id !== m.id)
+      .map((en) => {
+        const lane = lanes.get(en.id) ?? 0;
+        const c = columnsOf(en);
+        return { start: en.seg.startMinutes, end: en.seg.endMinutes, columns: [c.startCol ?? lane, c.endCol ?? c.startCol ?? lane] };
+      });
+    const shift = (abs: number) => abs - (Math.min(m.previewStartAbs, m.previewEndAbs) - dragged.seg.startMinutes);
+    const span = { start: shift(Math.min(committed.startAbs, committed.endAbs)), end: shift(Math.max(committed.startAbs, committed.endAbs)) };
+    const column = nearestFreeColumn(columnAtSpineX(previewSpineX), span, others);
+    motion.beginSettleToLane(m.id, previewSpineX, column);
+    const { startCol, endCol } = columnsOf(dragged);
+    const from = startCol ?? lanes.get(m.id) ?? 0;
+    const next = { startCol: column, endCol: Math.max(0, (endCol ?? from) + column - from) };
+    if (next.startCol === startCol && next.endCol === endCol) return null;
+    pendingColumns.set(m.id, next);
+    return next;
   }
 
   /** Default commit: soft-join pull + the zoom's snap against the band of the moved end. */
@@ -302,12 +321,13 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     const unchanged =
       !m.moved && !m.laneMoved && m.previewStartAbs === m.originStartAbs && m.previewEndAbs === m.originEndAbs;
     if (!unchanged) {
-      if (m.laneMoved && m.previewSpineX != null && (m.mode === "move" || m.mode === "dot")) {
-        snapToLane(m, m.previewSpineX);
-      }
       const step = snapStep();
       const commit = opts.commitSnap?.(m, step) ?? softJoinCommit(m, step);
-      if (commit !== "skip" && !isParked(m, commit)) beginReleaseSettle(m, commit.startAbs, commit.endAbs);
+      const sideways = m.laneMoved && (m.mode === "move" || m.mode === "dot");
+      const committed = commit === "skip" ? { startAbs: m.previewStartAbs, endAbs: m.previewEndAbs } : commit;
+      const columns = sideways && m.previewSpineX != null ? dropColumns(m, m.previewSpineX, committed) : null;
+      if (commit !== "skip" && !isParked(m, commit)) beginReleaseSettle(m, commit.startAbs, commit.endAbs, columns);
+      else if (columns) saveColumns(m.id, columns);
     }
     manip.value = null;
   }
@@ -359,9 +379,9 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     getScrollEl: () => scrollEl.value,
     hitTest,
     getSpan,
-    persist: async (startAbs, endAbs, reason) => {
+    persist: async (startAbs, endAbs, reason, spineX) => {
       if (reason !== "create") return;
-      return opts.persistCreate(startAbs, endAbs);
+      return opts.persistCreate(startAbs, endAbs, spineX == null ? 0 : columnAtSpineX(spineX));
     },
     onInvalidate: invalidate,
     onSelect: opts.onSelect,
@@ -685,7 +705,6 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     movingSpan,
     abortIncompleteCreate,
     invalidate,
-    reloadLanePrefs,
     packedLane,
     settleAfterCreate,
     spineXForId: motion.spineXForId,

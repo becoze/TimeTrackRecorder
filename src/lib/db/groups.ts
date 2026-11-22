@@ -261,7 +261,7 @@ export async function insertMember(
 /** A blank member ("untitled", next colour in the group) over `span`. */
 export async function createMember(
   groupId: number,
-  span: { offset_min: number; duration_min: number },
+  span: { offset_min: number; duration_min: number; start_col?: number | null; end_col?: number | null },
 ): Promise<GroupTemplateMember> {
   return insertMember(groupId, {
     topic: "untitled",
@@ -393,6 +393,22 @@ export async function softDeleteMember(id: number): Promise<string> {
     },
   ]);
   return now;
+}
+
+/** True when a live member has no station columns yet (V3.4 T62). */
+export async function hasUnplacedMembers(): Promise<boolean> {
+  const rows = await getDb().select<{ n: number }[]>(
+    `SELECT COUNT(*) AS n FROM group_template_members WHERE deleted_at IS NULL AND start_col IS NULL`,
+  );
+  return (rows[0]?.n ?? 0) > 0;
+}
+
+/** Places an unplaced member straight in `column`; not stamped (V3.4 T62 B2, as for activities). */
+export function placeMemberStatement(id: number, column: number): Statement {
+  return {
+    sql: `UPDATE group_template_members SET start_col = $1, end_col = $1 WHERE id = $2 AND start_col IS NULL`,
+    args: [column, id],
+  };
 }
 
 export async function countLiveMembers(groupId: number): Promise<number> {

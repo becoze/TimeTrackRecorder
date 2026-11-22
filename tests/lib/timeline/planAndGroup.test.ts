@@ -119,16 +119,23 @@ describe("planMath", () => {
     expect(pomodoroFits(buildPomodoroRows(draft, GROUP_MAX_ABS_MIN - 10))).toBe(false);
   });
 
-  test("countdown shows the leftmost Line that contains now; Doing and Dots are ignored", () => {
+  test("countdown shows the leftmost Line that contains now (stored columns, V3.4 T62); Doing and Dots are ignored", () => {
     const now = new Date("2026-01-01T10:00:00.000Z");
-    const rows = [
-      ao(1, "2026-01-01T09:00:00.000Z", "2026-01-01T11:30:15.000Z", "Long"),
-      ao(2, "2026-01-01T09:30:00.000Z", "2026-01-01T10:20:00.000Z", "  "),
-      ao(3, "2026-01-01T09:00:00.000Z", "open", "Doing"),
-    ];
-    expect(countdownFace(rows, () => undefined, now)).toEqual({ hms: "01:30:15", topic: "Long" });
-    expect(countdownFace(rows, (id) => (id === 2 ? 0 : undefined), now)).toEqual({ hms: "00:20:00", topic: "untitled" });
-    expect(countdownFace([ao(4, "2026-01-01T10:00:00.000Z", "2026-01-01T10:00:00.000Z")], () => undefined, now)).toBeNull();
+    const placed = (row: ActivityObject, start_col: number | null, end_col = start_col, turn_min: number | null = null) => ({
+      ...row,
+      start_col,
+      end_col,
+      turn_min,
+    });
+    const long = ao(1, "2026-01-01T09:00:00.000Z", "2026-01-01T11:30:15.000Z", "Long");
+    const short = ao(2, "2026-01-01T09:30:00.000Z", "2026-01-01T10:20:00.000Z", "  ");
+    const doing = ao(3, "2026-01-01T09:00:00.000Z", "open", "Doing");
+    expect(countdownFace([placed(long, 0), placed(short, 1), placed(doing, 0)], now)).toEqual({ hms: "01:30:15", topic: "Long" });
+    expect(countdownFace([placed(long, 1), placed(short, 0), doing], now)).toEqual({ hms: "00:20:00", topic: "untitled" });
+    // A turned Line counts the side of its bend now is on: Long turns from 2 to 0 after 30 minutes.
+    expect(countdownFace([placed(long, 2, 0, 30), placed(short, 1)], now)).toEqual({ hms: "01:30:15", topic: "Long" });
+    expect(countdownFace([long, short], now)).toEqual({ hms: "01:30:15", topic: "Long" }); // unplaced: the earlier
+    expect(countdownFace([ao(4, "2026-01-01T10:00:00.000Z", "2026-01-01T10:00:00.000Z")], now)).toBeNull();
   });
 });
 

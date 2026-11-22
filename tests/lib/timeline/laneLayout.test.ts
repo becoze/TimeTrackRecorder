@@ -2,9 +2,7 @@
 import { describe, expect, test } from "vitest";
 import {
   assignLanes,
-  candidateLanesForSnap,
   laneIndexFromContentX,
-  nearestLane,
   spansOverlap,
   spineXFromContentX,
 } from "../../../src/lib/timeline/laneLayout";
@@ -67,22 +65,6 @@ describe("assignLanes", () => {
 });
 
 describe("snap helpers", () => {
-  test("candidate lanes = leftmost free + lanes of overlapping peers", () => {
-    const others = [
-      { id: "x", start: 0, end: 60, lane: 0 },
-      { id: "y", start: 30, end: 90, lane: 1 },
-      { id: "z", start: 200, end: 260, lane: 2 },
-    ];
-    expect(candidateLanesForSnap({ id: "d", start: 40, end: 50 }, others)).toEqual([0, 1, 2]);
-    expect(candidateLanesForSnap({ id: "d", start: 100, end: 150 }, others)).toEqual([0]);
-  });
-
-  test("nearestLane picks the closest candidate, first on ties", () => {
-    expect(nearestLane([0, 2, 4], 3)).toBe(2);
-    expect(nearestLane([], 3)).toBe(3);
-    expect(nearestLane([], -2)).toBe(0);
-  });
-
   test("content X → column index and clamped spine X", () => {
     // origin = axis 56 + inset 8 + gutter 0 = 64; pitch = 24 + 8
     expect(laneIndexFromContentX(60, 56, 8, 24, 8)).toBe(0);

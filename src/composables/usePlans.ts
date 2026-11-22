@@ -13,7 +13,6 @@ import {
   type LivePlan,
 } from "../lib/db/planInstances";
 import type { ActivityObject } from "../lib/models/types";
-import { copyGroupLanes } from "../lib/timeline/canvasKit/lanePrefs";
 import { pickFirstPlaced, planOffsets } from "../lib/timeline/insertPlan";
 import { shiftedRow, snapNowIso } from "../lib/timeline/planMath";
 import { listStore } from "./listStore";
@@ -129,7 +128,6 @@ async function insertGroup(groupId: number): Promise<ActivityObject> {
     }),
   ]);
 
-  const lanes = copyGroupLanes(placed.map((p) => ({ memberUuid: p.member.uuid, activityUuid: p.uuid })));
   const { planId, rows } = await listPlanActivities(planUuid);
   if (planId == null) throw new Error("Inserted plan missing");
   useActivities().upsertRows(rows);
@@ -142,7 +140,7 @@ async function insertGroup(groupId: number): Promise<ActivityObject> {
     placed.map((p) => ({
       key: p.uuid,
       offset: p.member.offset_min,
-      lane: lanes.get(p.uuid) ?? null,
+      lane: p.member.start_col,
       sort: p.member.sort_order ?? p.member.id,
     })),
   );

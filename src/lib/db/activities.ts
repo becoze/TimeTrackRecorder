@@ -130,6 +130,25 @@ export function tombstoneActivity(id: number, now: string): Statement {
   };
 }
 
+/** True when a live activity has no station columns yet (V3.4 T62: the upgrade, an old import). */
+export async function hasUnplacedActivities(): Promise<boolean> {
+  const rows = await getDb().select<{ n: number }[]>(
+    `SELECT COUNT(*) AS n FROM activity_objects WHERE deleted_at IS NULL AND start_col IS NULL`,
+  );
+  return (rows[0]?.n ?? 0) > 0;
+}
+
+/**
+ * Places an unplaced activity straight in `column`. Not stamped: filling the new columns is part
+ * of the upgrade, like a migration default, not an edit (V3.4 T62 B2). A row placed meanwhile stays.
+ */
+export function placeActivityStatement(id: number, column: number): Statement {
+  return {
+    sql: `UPDATE activity_objects SET start_col = $1, end_col = $1 WHERE id = $2 AND start_col IS NULL`,
+    args: [column, id],
+  };
+}
+
 /** Hard-delete: drop the row (mis-draw / never intentionally saved). */
 export async function hardDeleteActivity(id: number): Promise<void> {
   await runBatch([

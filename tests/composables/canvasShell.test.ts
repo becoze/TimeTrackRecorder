@@ -15,7 +15,8 @@ const VH = 1000;
 const PX_PER_MIN = (VH * 3) / 1440;
 const y = (minutes: number) => minutes * PX_PER_MIN;
 
-type Row = { id: number; start: number; end: number; topic: string };
+/** `col`: stored [start, end] columns (V3.4 T62); omitted = not placed (the shell packs it). */
+type Row = { id: number; start: number; end: number; topic: string; col?: [number, number] };
 
 let frames = new Map<number, FrameRequestCallback>();
 let nextFrame = 1;
@@ -94,6 +95,9 @@ function mountShell(rows: Row[], patch: Partial<CanvasShellOptions<Row>> = {}) {
   const calls: string[] = [];
   const persisted: { start: number; end: number }[] = [];
   const created: [number, number][] = [];
+  const createdColumns: number[] = [];
+  const columnSaves: [number, number, number][] = [];
+  const settledColumns: ({ startCol: number; endCol: number } | undefined)[] = [];
   /** 100%: a minute is 4+ px, so the shell snaps to 1 minute; 10%: under 1.5 px, so 5 (T60). */
   const zoom = ref(100);
 
@@ -116,6 +120,9 @@ function mountShell(rows: Row[], patch: Partial<CanvasShellOptions<Row>> = {}) {
         openBottom: false,
         labelled: true,
       },
+      startCol: row.col?.[0] ?? null,
+      endCol: row.col?.[1] ?? null,
+      turnMin: null,
       endHitR: 14,
     };
   };
@@ -162,7 +169,6 @@ function mountShell(rows: Row[], patch: Partial<CanvasShellOptions<Row>> = {}) {
       dayBottomWidth: () => 1.75,
     },
     stamp: (abs) => `t${abs}`,
-    lanesKey: "test-lanes",
     createMethod: ref<CreateMethod>("draw"),
     precisionBusy: ref(false),
     selectedId: () => null,
@@ -170,12 +176,17 @@ function mountShell(rows: Row[], patch: Partial<CanvasShellOptions<Row>> = {}) {
       const row = rows.find((r) => r.id === id);
       return row ? { startAbs: row.start, endAbs: row.end, uuid: `u${id}`, keepDoing: false } : null;
     },
-    persistCreate: async (start, end) => {
+    persistCreate: async (start, end, column) => {
       created.push([start, end]);
+      createdColumns.push(column);
       return { id: 99 };
+    },
+    persistColumns: async (id, startCol, endCol) => {
+      columnSaves.push([id, startCol, endCol]);
     },
     persistSettle: async (settled) => {
       persisted.push({ start: settled.commitStartAbs, end: settled.commitEndAbs });
+      settledColumns.push(settled.columns);
     },
     onSelect: (id) => calls.push(`select:${id}`),
     onEmptyDown: () => calls.push("empty"),
@@ -190,9 +201,8 @@ function mountShell(rows: Row[], patch: Partial<CanvasShellOptions<Row>> = {}) {
 
   scope = effectScope();
   const shell = scope.run(() => useCanvasShell(options))!;
-  shell.reloadLanePrefs();
   shell.attach();
-  return { shell, scroll, log, calls, persisted, created, zoom };
+  return { shell, scroll, log, calls, persisted, created, createdColumns, columnSaves, settledColumns, zoom };
 }
 
 /** Drag a row's body by `minutes` (a vertical move, no lane change). */
@@ -282,14 +292,15 @@ describe("useCanvasShell", () => {
       scope?.stop();
       const s = mountShell([{ id: 1, start: 300, end: 360, topic: "A" }]);
       s.zoom.value = zoom;
-      const x = laneSpineX(0);
+      const x = laneSpineX(2);
       s.scroll.down(x, y(501.4));
       s.scroll.move(x, y(558.6));
       await s.scroll.up(x, y(558.6));
-      return [s.calls, s.created];
+      return [s.calls, s.created, s.createdColumns];
     };
-    expect(await draw(100)).toEqual([["empty", "created:99"], [[501, 559]]]);
-    expect(await draw(10)).toEqual([["empty", "created:99"], [[500, 560]]]);
+    // The column it was drawn in goes with it; the store nudges it to a free one (V3.4 T62 Q15).
+    expect(await draw(100)).toEqual([["empty", "created:99"], [[501, 559]], [2]]);
+    expect(await draw(10)).toEqual([["empty", "created:99"], [[500, 560]], [2]]);
   });
 
   test("hitFirst wins over the rows (Home's mini menu)", async () => {
@@ -305,14 +316,57 @@ describe("useCanvasShell", () => {
     expect(specials).toEqual(["1:menu"]);
   });
 
-  test("a sideways drop onto an overlapping row swaps their lanes (prefs by uuid)", async () => {
-    const s = mountShell([
-      { id: 1, start: 300, end: 360, topic: "A" },
-      { id: 2, start: 300, end: 360, topic: "B" },
-    ]);
+  /** Drag row 1's body sideways (and `minutes` down) from column 0 to `toCol`, then let it settle. */
+  async function dragSideways(s: ReturnType<typeof mountShell>, toCol: number, minutes = 0) {
     s.scroll.down(laneSpineX(0), y(330));
-    s.scroll.move(laneSpineX(1), y(330));
-    await s.scroll.up(laneSpineX(1), y(330));
-    expect(JSON.parse(localStorage.getItem("test-lanes") ?? "{}")).toMatchObject({ u1: 1 });
+    s.scroll.move(laneSpineX(toCol), y(330 + minutes));
+    await s.scroll.up(laneSpineX(toCol), y(330 + minutes));
+    runFrames(2);
+    await flush();
+  }
+
+  test("a sideways drop saves the free column at the drop; nothing else moves (V3.4 T62 Q16, Q30)", async () => {
+    const rows: Row[] = [
+      { id: 1, start: 300, end: 360, topic: "A", col: [0, 0] },
+      { id: 2, start: 300, end: 360, topic: "B", col: [1, 1] },
+    ];
+    const free = mountShell(rows);
+    await dragSideways(free, 3);
+    expect(free.columnSaves).toEqual([[1, 3, 3]]);
+    expect(free.persisted).toEqual([]);
+
+    scope?.stop();
+    const taken = mountShell(rows); // onto B's column: the nearest free one is its own, so no save
+    await dragSideways(taken, 1);
+    expect(taken.columnSaves).toEqual([]);
+  });
+
+  test("a drop the soft join pulls onto a partner's end takes the partner's column (Q19)", async () => {
+    // B ends at 300 in column 1. A is dropped into column 1 starting at 298: two minutes inside B,
+    // so the preview overlaps B there; the soft join pulls A to 300, where column 1 is free.
+    const s = mountShell([
+      { id: 1, start: 400, end: 460, topic: "A", col: [0, 0] },
+      { id: 2, start: 200, end: 300, topic: "B", col: [1, 1] },
+    ]);
+    s.scroll.down(laneSpineX(0), y(430));
+    s.scroll.move(laneSpineX(1), y(328));
+    await s.scroll.up(laneSpineX(1), y(328));
+    runFrames(2);
+    await flush();
+    expect(s.persisted).toEqual([{ start: 300, end: 360 }]);
+    expect(s.settledColumns).toEqual([{ startCol: 1, endCol: 1 }]);
+  });
+
+  test("a turned row shifts both stations alike (B4); a drop that also moves in time saves once", async () => {
+    const turned = mountShell([{ id: 1, start: 300, end: 360, topic: "A", col: [0, 2] }]);
+    await dragSideways(turned, 1);
+    expect(turned.columnSaves).toEqual([[1, 1, 3]]);
+
+    scope?.stop();
+    const both = mountShell([{ id: 1, start: 300, end: 360, topic: "A", col: [0, 0] }]);
+    await dragSideways(both, 2, 30);
+    expect(both.columnSaves).toEqual([]);
+    expect(both.persisted).toEqual([{ start: 330, end: 390 }]);
+    expect(both.settledColumns).toEqual([{ startCol: 2, endCol: 2 }]);
   });
 });

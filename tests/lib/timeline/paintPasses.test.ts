@@ -114,6 +114,9 @@ const entry = (id: number, startAbs: number, endAbs: number, patch: Partial<Canv
     openBottom: false,
     labelled: true,
   },
+  startCol: null,
+  endCol: null,
+  turnMin: null,
   endHitR: 14,
   ...patch,
 });

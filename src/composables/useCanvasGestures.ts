@@ -44,7 +44,8 @@ export type GestureHost = {
     startAbs: number,
     endAbs: number,
     reason: PersistReason,
-    id?: number,
+    /** Where a new row was drawn (its spine X), for its column (V3.4 T62). */
+    spineX?: number,
   ) => Promise<{ id: number } | void>;
   onInvalidate: () => void;
   onSelect: (id: number) => void;
@@ -267,7 +268,7 @@ export function useCanvasGestures(host: GestureHost) {
       host.clock,
     );
     try {
-      const created = await host.persist(span.startAbs, span.endAbs, "create");
+      const created = await host.persist(span.startAbs, span.endAbs, "create", fromSpineX);
       if (created) host.onCreated(created.id, fromSpineX);
     } catch (err) {
       console.error("Draw create failed", err);
@@ -306,9 +307,10 @@ export function useCanvasGestures(host: GestureHost) {
 
     if (precision.value.phase === "holding_end" && precision.value.startAbs != null) {
       const startAbs = precision.value.startAbs;
+      const startSpineX = precision.value.startSpineX ?? spineX; // the column is the start's
       abortPrecision();
       try {
-        const created = await host.persist(startAbs, snapped, "create");
+        const created = await host.persist(startAbs, snapped, "create", startSpineX);
         if (created) host.onCreated(created.id, spineX);
       } catch (err) {
         console.error("Precision create failed", err);

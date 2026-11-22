@@ -16,6 +16,8 @@ export type YSettleState = {
   commitEndAbs: number;
   originStartAbs: number;
   originEndAbs: number;
+  /** Station columns from a sideways drop, saved with the span in one write (V3.4 T62). */
+  columns?: { startCol: number; endCol: number };
   /** Save is in flight; paint keeps the commit span until the row matches. */
   persisting: boolean;
 };
@@ -203,6 +205,7 @@ export function useCanvasMotion(host: CanvasMotionHost) {
     commitEndAbs: number;
     originStartAbs: number;
     originEndAbs: number;
+    columns?: { startCol: number; endCol: number };
   }) {
     ySettle = {
       id: args.id,
@@ -212,6 +215,7 @@ export function useCanvasMotion(host: CanvasMotionHost) {
       commitEndAbs: args.commitEndAbs,
       originStartAbs: args.originStartAbs,
       originEndAbs: args.originEndAbs,
+      columns: args.columns,
       persisting: false,
     };
     ySettle.startSpring.setTarget(args.commitStartAbs);

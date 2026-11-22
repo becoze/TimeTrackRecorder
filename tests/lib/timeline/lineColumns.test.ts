@@ -1,0 +1,184 @@
+// Station columns (V3.4 T62): unplaced rows are placed once. On the upgrade (every row unplaced)
+// the columns must equal what the old per-frame packing showed (ONE-2). Zone pinned to Sydney.
+import { describe, expect, test } from "vitest";
+import { nearestFreeColumn, placeActivities, placeMembers } from "../../../src/lib/timeline/lineColumns";
+import { assignLanes } from "../../../src/lib/timeline/laneLayout";
+import { segmentsForSpan, storedSpanAbs } from "../../../src/lib/timeline/dayIndex";
+import { DOING_END } from "../../../src/lib/timeline/doing";
+import type { ActivityObject, GroupTemplateMember } from "../../../src/lib/models/types";
+
+const NOW = new Date("2026-09-15T02:00:00.000Z"); // 12:00 in Sydney
+/** Local Sydney time (UTC+10 in September) → UTC instant. */
+const at = (date: string, minutes: number) =>
+  new Date(Date.parse(`${date}T00:00:00.000Z`) + (minutes - 600) * 60_000).toISOString();
+const hm = (s: string) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3));
+
+let nextId = 1;
+function ao(start: string, end: string, cols: [number | null, number | null] = [null, null]): ActivityObject {
+  const id = nextId++;
+  return {
+    id,
+    uuid: `u${id}`,
+    topic: `t${id}`,
+    colour: null,
+    start_at: start,
+    end_at: end,
+    note: null,
+    parent_id: null,
+    start_col: cols[0],
+    end_col: cols[1],
+    turn_min: null,
+    category_ids: [],
+    created_at: start,
+    updated_at: start,
+    deleted_at: null,
+  };
+}
+const day = (d: string, from: string, to: string, cols?: [number | null, number | null]) =>
+  ao(at(d, hm(from)), at(d, hm(to)), cols);
+const sortStore = (rows: ActivityObject[]) =>
+  [...rows].sort((a, b) => (a.start_at === b.start_at ? a.id - b.id : a.start_at.localeCompare(b.start_at)));
+const noPrefs = () => undefined;
+
+/**
+ * The old per-frame packing, as `useCanvasShell` ran it before T62 (`laneInputs` / `packedLane`):
+ * per calendar day, preferred lane from the saved order, a continuing part pinned to the lane
+ * of its start day. Returns each row's lane on its start day.
+ */
+function oldLayout(rows: ActivityObject[], prefOf: (uuid: string) => number | undefined): Map<number, number> {
+  const origin = "2026-09-01";
+  const byDay = new Map<string, { row: ActivityObject; startMinutes: number; endMinutes: number; openTop: boolean }[]>();
+  const startDay = new Map<number, string>();
+  for (const row of rows) {
+    const s = storedSpanAbs(row, origin, NOW);
+    for (const seg of segmentsForSpan(origin, Math.min(s.startAbs, s.endAbs), Math.max(s.startAbs, s.endAbs))) {
+      byDay.set(seg.date, [...(byDay.get(seg.date) ?? []), { row, startMinutes: seg.startMinutes, endMinutes: seg.endMinutes, openTop: seg.openTop }]);
+      if (!seg.openTop) startDay.set(row.id, seg.date);
+    }
+  }
+  const memo = new Map<string, Map<number, number>>();
+  const lanesOfDay = (d: string): Map<number, number> => {
+    const hit = memo.get(d);
+    if (hit) return hit;
+    const parts = byDay.get(d) ?? [];
+    const lanes = assignLanes(
+      parts.map((p) => ({
+        id: p.row.id,
+        startMinutes: p.startMinutes,
+        endMinutes: p.endMinutes,
+        preferredLane: prefOf(p.row.uuid),
+        fixedLane: p.openTop ? (lanesOfDay(startDay.get(p.row.id) ?? d).get(p.row.id) ?? 0) : undefined,
+      })),
+    );
+    const map = new Map(lanes.map((l) => [Number(l.id), l.lane]));
+    memo.set(d, map);
+    return map;
+  };
+  return new Map(rows.map((r) => [r.id, lanesOfDay(startDay.get(r.id) ?? "") .get(r.id) ?? 0]));
+}
+
+/** Small seeded generator (mulberry32), so a failure can be replayed. */
+function rng(seed: number) {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function randomDay(seed: number): { rows: ActivityObject[]; prefs: Map<string, number> } {
+  const r = rng(seed);
+  const rows: ActivityObject[] = [];
+  const days = ["2026-09-13", "2026-09-14"];
+  const count = 3 + Math.floor(r() * 10);
+  for (let i = 0; i < count; i++) {
+    const d = days[Math.floor(r() * days.length)];
+    // Starts on a 30-minute grid so touching ends and same-time starts happen often.
+    const start = Math.floor(r() * 47) * 30;
+    const kind = r();
+    const length = kind < 0.2 ? 0 : Math.floor(r() * 20) * 30; // Dots, Lines, some overnight
+    rows.push(ao(at(d, start), at(d, start + length)));
+  }
+  if (r() < 0.3) rows.push(ao(at("2026-09-15", 9 * 60), DOING_END)); // a Doing row ends at now
+  const prefs = new Map<string, number>();
+  for (const row of rows) if (r() < 0.4) prefs.set(row.uuid, Math.floor(r() * 4));
+  return { rows: sortStore(rows), prefs };
+}
+
+describe("placeActivities: the upgrade keeps the old layout (ONE-2)", () => {
+  test("300 random days: every activity gets the column it showed", () => {
+    for (let seed = 1; seed <= 300; seed++) {
+      const { rows, prefs } = randomDay(seed);
+      const prefOf = (uuid: string) => prefs.get(uuid);
+      expect({ seed, columns: placeActivities(rows, prefOf, NOW) }).toEqual({ seed, columns: oldLayout(rows, prefOf) });
+    }
+  });
+
+  test("saved order wins among overlaps; touching ends share; an overnight row keeps its start day's column", () => {
+    const a = day("2026-09-14", "09:00", "11:00");
+    const b = day("2026-09-14", "09:30", "10:30");
+    const c = day("2026-09-14", "11:00", "12:00"); // touches a's end
+    const night = ao(at("2026-09-14", hm("22:00")), at("2026-09-15", hm("02:00")));
+    const early = day("2026-09-15", "01:00", "03:00"); // overlaps night's continuation
+    const rows = sortStore([a, b, c, night, early]);
+    const prefs = new Map([[b.uuid, 0], [a.uuid, 1]]);
+    const cols = placeActivities(rows, (u) => prefs.get(u), NOW);
+    expect([cols.get(a.id), cols.get(b.id), cols.get(c.id), cols.get(night.id), cols.get(early.id)]).toEqual([1, 0, 0, 0, 1]);
+  });
+
+  test("later rows: placed ones stay pinned, unplaced ones take the leftmost free column at their time", () => {
+    const placed = day("2026-09-14", "09:00", "11:00", [0, 0]);
+    const right = day("2026-09-14", "09:00", "10:00", [3, 3]);
+    const fresh = day("2026-09-14", "09:30", "10:30"); // column 0 and 3 taken → 1
+    const later = day("2026-09-14", "12:00", "13:00"); // nothing then → 0
+    const cols = placeActivities(sortStore([placed, right, fresh, later]), noPrefs, NOW);
+    expect(Object.fromEntries(cols)).toEqual({ [fresh.id]: 1, [later.id]: 0 });
+  });
+
+  test("a turned placed row blocks its end column on the day it continues into", () => {
+    const night = ao(at("2026-09-14", hm("22:00")), at("2026-09-15", hm("02:00")), [2, 0]);
+    const fresh = day("2026-09-15", "01:00", "01:30");
+    expect(placeActivities(sortStore([night, fresh]), noPrefs, NOW).get(fresh.id)).toBe(1);
+  });
+});
+
+describe("placeMembers", () => {
+  const member = (id: number, group_id: number, offset_min: number, duration_min: number, col: number | null = null): GroupTemplateMember => ({
+    id,
+    uuid: `m${id}`,
+    group_id,
+    topic: "x",
+    colour: "#123456",
+    note: null,
+    offset_min,
+    duration_min,
+    start_col: col,
+    end_col: col,
+    turn_min: null,
+    sort_order: id,
+    updated_at: "2026-01-01T00:00:00.000Z",
+    deleted_at: null,
+    category_ids: [],
+  });
+
+  test("each group packs on its own; saved order first; placed members stay", () => {
+    const rows = [member(1, 1, 0, 60), member(2, 1, 30, 60), member(3, 2, 0, 60), member(4, 1, 0, 30, 5)];
+    const prefs = new Map([["m2", 0]]);
+    const cols = placeMembers(rows, (u) => prefs.get(u));
+    expect(Object.fromEntries(cols)).toEqual({ 1: 1, 2: 0, 3: 0 });
+  });
+});
+
+describe("nearestFreeColumn", () => {
+  const span = { start: 600, end: 660 };
+  test("the drawn column when free; else the nearest free, left on a tie; touching ends don't block", () => {
+    expect(nearestFreeColumn(2, span, [])).toBe(2);
+    expect(nearestFreeColumn(2, span, [{ start: 630, end: 700, columns: [2] }])).toBe(1);
+    expect(nearestFreeColumn(2, span, [{ start: 630, end: 700, columns: [2, 1] }])).toBe(3);
+    expect(nearestFreeColumn(0, span, [{ start: 500, end: 700, columns: [0] }])).toBe(1);
+    expect(nearestFreeColumn(1, span, [{ start: 660, end: 700, columns: [1] }])).toBe(1);
+    expect(nearestFreeColumn(-3.4, span, [])).toBe(0);
+  });
+});

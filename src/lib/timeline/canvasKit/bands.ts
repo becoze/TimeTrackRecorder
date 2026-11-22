@@ -25,6 +25,10 @@ export interface CanvasEntry<R> {
   startAbs: number;
   endAbs: number;
   seg: BandSegment;
+  /** Stored station columns and bend (V3.4 T62); null = not placed yet / the middle. */
+  startCol: number | null;
+  endCol: number | null;
+  turnMin: number | null;
   /** Endpoint hit radius at the end disc (Home's Doing arrowhead is larger). */
   endHitR: number;
 }

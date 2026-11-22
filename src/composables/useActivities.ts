@@ -12,6 +12,7 @@ import type { ActivityObject } from "../lib/models/types";
 import { withoutTags } from "../lib/categories/usage";
 import { DOING_END, canStartDoing, hasStarted } from "../lib/timeline/doing";
 import { errorText, listStore } from "./listStore";
+import { activityOccupants, epochSpan, nearestFreeColumn } from "../lib/timeline/lineColumns";
 
 function isDiscardable(ao: ActivityObject): boolean {
   const topic = (ao.topic ?? "").trim().toLowerCase();
@@ -86,9 +87,15 @@ async function select(id: number | null) {
   selectedId.value = id;
 }
 
+/**
+ * A new activity is straight in the column it asks for (the one it was drawn in), nudged to the
+ * nearest free one; with none asked, the leftmost free (V3.4 T62 Q15).
+ */
 async function create(input: CreateActivityInput): Promise<ActivityObject> {
   await leaveSelection();
-  const row = await createActivity(input);
+  const span = epochSpan(input.start_at, input.end_at);
+  const column = nearestFreeColumn(input.start_col ?? 0, span, activityOccupants(activities.value));
+  const row = await createActivity({ ...input, start_col: column, end_col: column });
   activities.value = sortActivities([...activities.value, row]);
   justCreatedId.value = row.id;
   selectedId.value = row.id;
