@@ -1,5 +1,5 @@
 // The upgrade's placement on the database (V3.4 T62): rows without station columns are placed in
-// the order this device showed, without stamping them; the old lane keys stay until T62's close.
+// the order this device showed, without stamping them; the old lane keys are then deleted.
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { freshDb } from "../support/db";
 import { callsOf } from "../support/ipcLog";
@@ -23,7 +23,7 @@ afterEach(() => vi.unstubAllGlobals());
 const T = (hh: string) => `2026-09-14T${hh}:00.000Z`;
 
 describe("placeUnplacedLines", () => {
-  test("places activities and members in the saved order, stamps nothing, keeps the keys", async () => {
+  test("places activities and members in the saved order, stamps nothing, deletes the keys", async () => {
     const a = await createActivity({ start_at: T("00:00"), end_at: T("02:00") });
     const b = await createActivity({ start_at: T("01:00"), end_at: T("03:00") });
     const g = await createGroup();
@@ -46,7 +46,7 @@ describe("placeUnplacedLines", () => {
       [m1.id, 1, 1],
       [m2.id, 0, 0],
     ]);
-    expect([...store.keys()].sort()).toEqual([GROUP_LANES_KEY, HOME_LANES_KEY].sort());
+    expect([...store.keys()]).toEqual([]);
   });
 
   test("placed rows stay; a later unplaced row takes the leftmost free column", async () => {
@@ -55,6 +55,13 @@ describe("placeUnplacedLines", () => {
     const late = await createActivity({ start_at: T("01:00"), end_at: T("01:30") });
     expect(await placeUnplacedLines()).toBe(1);
     expect((await listActivities()).find((r) => r.id === late.id)).toMatchObject({ start_col: 1, end_col: 1 });
+  });
+
+  test("placing costs five round trips: two counts, the two lists, one batch (PERF-2)", async () => {
+    await createActivity({ start_at: T("00:00"), end_at: T("02:00") });
+    const g = await createGroup();
+    await insertMember(g.id, { topic: "Run", colour: "#123456", note: null, category_ids: [], offset_min: 0, duration_min: 60 });
+    expect(await callsOf(placeUnplacedLines)).toEqual(["select", "select", "select", "select", "db_batch"]);
   });
 
   test("with every row placed it only counts: two reads, no write", async () => {

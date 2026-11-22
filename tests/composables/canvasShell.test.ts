@@ -358,22 +358,6 @@ describe("useCanvasShell", () => {
     for (let i = 1; i <= firstSmall; i++) expect(after[i]).toBeLessThanOrEqual(after[i - 1]); // …never growing back first
   });
 
-  test("TEMP (T62 B7b): in dev builds a frame over 50 ms is logged with what ran in it", () => {
-    let t = 1000;
-    vi.spyOn(performance, "now").mockImplementation(() => t);
-    const s = mountShell([{ id: 1, start: 300, end: 360, topic: "A" }]);
-    s.shell.startLoop();
-    runFrames(1);
-    const warn = vi.mocked(console.warn);
-    warn.mockClear(); // mounting outside a component warns too
-    t += 16;
-    runFrames(1);
-    expect(warn).not.toHaveBeenCalled();
-    t += 120;
-    runFrames(1);
-    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^\[canvas\] long frame 120 ms: paint .* outside the canvas about \d+ ms$/));
-  });
-
   /** A and B in one column; B is dragged by its body. Timed frames, motion on; `ring()` paints one frame. */
   function joinRig() {
     const rows: Row[] = [

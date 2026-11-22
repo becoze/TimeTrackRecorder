@@ -39,11 +39,7 @@ export function useCanvasMotion(host: CanvasMotionHost) {
     return false;
   }
 
-  /** TEMP (V3.4 T62 B7b, removed at T62's close): how long the last motion step took, ms. */
-  let lastTickMs = 0;
-
   function tickMotion(now: number) {
-    const started = performance.now();
     const dt = Math.min(lastMotionTs ? (now - lastMotionTs) / 1000 : 1 / 60, MAX_STEP_S);
     lastMotionTs = now;
     let moving = coords.step(dt);
@@ -51,7 +47,6 @@ export function useCanvasMotion(host: CanvasMotionHost) {
       if (s.step(dt)) moving = true;
     }
     host.onInvalidate();
-    lastTickMs = performance.now() - started;
     if (moving || anyMotionActive()) {
       motionRaf = requestAnimationFrame(tickMotion);
     } else {
@@ -110,7 +105,6 @@ export function useCanvasMotion(host: CanvasMotionHost) {
     stopMotionLoop,
     joinScaleForNode,
     pruneAfterPaint,
-    lastTickMs: () => lastTickMs,
     clearSprings,
   };
 }

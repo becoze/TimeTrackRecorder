@@ -1,6 +1,6 @@
 /**
  * The old per-device lane order (localStorage). Since V3.4 T62 columns live in the database; these
- * keys are read to place rows the way they showed; they are deleted at T62's close.
+ * keys are read once, to place rows the way they showed, then deleted.
  */
 /** Home canvas lanes by activity uuid. */
 export const HOME_LANES_KEY = "ttr.v21.lanePrefs";
@@ -22,4 +22,14 @@ export function loadLanePrefs(key: string): Map<string, number> {
     /* ignore */
   }
   return map;
+}
+
+/** Deletes both keys once their order is in the database (V3.4 T62). */
+export function clearLanePrefs(): void {
+  try {
+    localStorage.removeItem(HOME_LANES_KEY);
+    localStorage.removeItem(GROUP_LANES_KEY);
+  } catch {
+    /* ignore */
+  }
 }

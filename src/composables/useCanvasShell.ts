@@ -417,15 +417,6 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   }
 
   async function commitManip(m: ManipState) {
-    const started = performance.now();
-    try {
-      commitManipNow(m);
-    } finally {
-      lastCommitMs = performance.now() - started;
-    }
-  }
-
-  function commitManipNow(m: ManipState) {
     const unchanged =
       !m.moved && !m.laneMoved && m.previewStartAbs === m.originStartAbs && m.previewEndAbs === m.originEndAbs;
     if (!unchanged) {
@@ -611,31 +602,9 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     return true;
   }
 
-  // TEMP (V3.4 T62 B7b, removed at T62's close): in dev builds, a frame over 50 ms is logged with
-  // what ran in it, to find what stalls a drop's glide on the developer's machine.
-  let lastLoopTs = 0;
-  let lastPaintMs = 0;
-  let lastCommitMs = 0;
-  function noteLongFrame(ts: number) {
-    const gap = ts - lastLoopTs;
-    if (lastLoopTs && gap > 50) {
-      const motionMs = motion.lastTickMs();
-      const outside = gap - lastPaintMs - motionMs - lastCommitMs;
-      console.warn(
-        `[canvas] long frame ${Math.round(gap)} ms: paint ${lastPaintMs.toFixed(1)} ms, motion step ${motionMs.toFixed(1)} ms, ` +
-          `drop commit ${lastCommitMs.toFixed(1)} ms, outside the canvas about ${Math.round(outside)} ms`,
-      );
-    }
-    lastLoopTs = ts;
-    lastCommitMs = 0;
-  }
-
-  function loop(ts: number) {
-    if (import.meta.env.DEV) noteLongFrame(ts);
+  function loop() {
     if (loadIn.isActive() || opts.keepDrawing?.()) needsDraw = true;
-    const started = performance.now();
     if (needsDraw) needsDraw = !paint();
-    lastPaintMs = performance.now() - started;
     rafId = requestAnimationFrame(loop);
   }
 
