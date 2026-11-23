@@ -19,6 +19,7 @@ import { usePlans } from "../composables/usePlans";
 import { useGroupMembers } from "../composables/useGroupMembers";
 import { errorText } from "../composables/listStore";
 import { placeUnplacedLines } from "../composables/linePlacement";
+import { clearAllHistories } from "../composables/canvasHistory";
 import { useToasts } from "../composables/useToasts";
 import { exportToast, importToast, transferFailedToast, type Reload } from "../composables/transferToasts";
 import { vGridBlock } from "../composables/gridPlacement";
@@ -72,6 +73,7 @@ function onRightClickExitChange(e: Event) {
  */
 async function reloadAfterImport(): Promise<Reload[]> {
   await select(null);
+  clearAllHistories(); // the import wrote around the stores, so no step still holds (V3.4 T63 Q7)
   // An old (version 3) file brings rows without station columns; place them before the re-read (V3.4 T62).
   await placeUnplacedLines().catch((e: unknown) => console.error("Placing imported lines failed", e));
   const [, , , , , members] = await Promise.all([

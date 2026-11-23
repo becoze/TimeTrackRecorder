@@ -13,6 +13,7 @@ import { withoutTags } from "../lib/categories/usage";
 import { DOING_END, canStartDoing, hasStarted } from "../lib/timeline/doing";
 import { errorText, listStore } from "./listStore";
 import { activityOccupants, epochSpan, nearestFreeColumn } from "../lib/timeline/lineColumns";
+import { HOME_HISTORY, forgetDraw, recordStep } from "./canvasHistory";
 
 function isDiscardable(ao: ActivityObject): boolean {
   const topic = (ao.topic ?? "").trim().toLowerCase();
@@ -44,6 +45,11 @@ const selected = computed(
   () => activities.value.find((a) => a.id === selectedId.value) ?? null,
 );
 
+/** One activity's write as a Home history step (V3.4 T63); `mergeKey` makes it part of a burst. */
+function recordRow(id: number, before: ActivityObject | null, after: ActivityObject | null, mergeKey: string | null = null) {
+  recordStep(HOME_HISTORY, { rows: [{ table: "activity", id, before, after }], plans: [], hint: null }, mergeKey);
+}
+
 /** For the component that caught a failed activity write: show it once, log it once. */
 function showSaveError(e: unknown, what: string) {
   saveError.value = errorText(e);
@@ -69,6 +75,7 @@ async function leaveSelection() {
     try {
       await hardDeleteActivity(id);
       activities.value = activities.value.filter((a) => a.id !== id);
+      forgetDraw(HOME_HISTORY, "activity", id); // never intentionally made, so nothing to undo (T63 Q3)
     } catch (e) {
       // Logged only, by rule (QA-N20, like gesture creates in CQ-2.5): nothing is selected to show
       // it on, and the empty "untitled" row stays on the canvas, where it can be deleted.
@@ -97,16 +104,26 @@ async function create(input: CreateActivityInput): Promise<ActivityObject> {
   const column = nearestFreeColumn(input.start_col ?? 0, span, activityOccupants(activities.value));
   const row = await createActivity({ ...input, start_col: column, end_col: column });
   activities.value = sortActivities([...activities.value, row]);
+  recordRow(row.id, null, row);
   justCreatedId.value = row.id;
   selectedId.value = row.id;
   return row;
 }
 
+/** How a write enters the history: not at all (Doing, T63 Q1), or merged by key into a burst (Q5). */
+export interface RecordOptions {
+  record?: boolean;
+  mergeKey?: string;
+}
+
 async function update(
   id: number,
   patch: UpdateActivityInput,
+  opts: RecordOptions = {},
 ): Promise<ActivityObject> {
+  const before = activities.value.find((a) => a.id === id) ?? null;
   const row = await updateActivity(id, patch);
+  if (opts.record !== false && before) recordRow(id, before, row, opts.mergeKey ?? null);
   activities.value = sortActivities(
     activities.value.map((a) => (a.id === id ? row : a)),
   );
@@ -130,14 +147,14 @@ async function startDoing(id: number, opts: { inPlan: boolean }): Promise<Activi
     ao && ao.start_col != null && ao.end_col != null && ao.start_col !== ao.end_col && ao.turn_min == null
       ? { turn_min: Math.round((Date.parse(ao.end_at) - Date.parse(ao.start_at)) / 120_000) }
       : {};
-  return update(id, { end_at: DOING_END, ...keepBend });
+  return update(id, { end_at: DOING_END, ...keepBend }, { record: false });
 }
 
 /** Stop Doing: the activity ends now; one that hasn't started yet becomes a Dot at its start. */
 function stopDoing(id: number): Promise<ActivityObject> {
   const ao = activities.value.find((a) => a.id === id);
   const end = ao && !hasStarted(ao.start_at) ? ao.start_at : new Date().toISOString();
-  return update(id, { end_at: end });
+  return update(id, { end_at: end }, { record: false });
 }
 
 /** A category delete stripped `ids` in the DB (stamped `stamp`); mirror it without a reload. */
@@ -162,8 +179,10 @@ function dropRows(ids: number[]) {
 
 /** Confirmed delete — soft tombstone + drop from list + clear selection. */
 async function remove(id: number): Promise<void> {
+  const before = activities.value.find((a) => a.id === id) ?? null;
   await softDeleteActivity(id);
   dropRows([id]);
+  if (before) recordRow(id, before, null);
 }
 
 export function useActivities() {

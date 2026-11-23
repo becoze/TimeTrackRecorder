@@ -381,6 +381,46 @@ export async function updateMember(
   return withTags([row])[0];
 }
 
+/**
+ * Sets the given fields of a live member (tags too, when given) and stamps it: an undo or redo
+ * writing a step's values back (V3.4 T63). The caller stamps the group (`touchGroupStatement`).
+ */
+export function memberPatchStatements(
+  id: number,
+  patch: Parameters<typeof updateMember>[1],
+  stamp: string,
+): Statement[] {
+  const keys = MEMBER_PATCHABLE.filter((k) => patch[k] !== undefined);
+  return [
+    ...(keys.length > 0 ? [patchStatement("group_template_members", MEMBER_PATCHABLE, id, { ...patch }, stamp)] : []),
+    ...(patch.category_ids === undefined ? [] : tagStatements(MEMBER_TAGS, id, patch.category_ids, stamp)),
+  ];
+}
+
+/** Tombstones a live member (an undone draw, a redone delete; V3.4 T63). */
+export function tombstoneMemberStatement(id: number, stamp: string): Statement {
+  return {
+    sql: `UPDATE group_template_members SET deleted_at = $1, updated_at = $1 WHERE id = $2 AND deleted_at IS NULL`,
+    args: [stamp, id],
+  };
+}
+
+/** Brings a tombstoned member back (V3.4 T63 Q3, Q4). */
+export function restoreMemberStatement(id: number, stamp: string): Statement {
+  return {
+    sql: `UPDATE group_template_members SET deleted_at = NULL, updated_at = $1 WHERE id = $2 AND deleted_at IS NOT NULL`,
+    args: [stamp, id],
+  };
+}
+
+/** Stamps a live group by id (its members changed through the undo history, V3.4 T63). */
+export function touchGroupStatement(groupId: number, stamp: string): Statement {
+  return {
+    sql: `UPDATE group_templates SET updated_at = $1 WHERE id = $2 AND deleted_at IS NULL`,
+    args: [stamp, groupId],
+  };
+}
+
 /** Tombstone a live member and stamp its group, in one transaction; returns the stamp. */
 export async function softDeleteMember(id: number): Promise<string> {
   const now = new Date().toISOString();

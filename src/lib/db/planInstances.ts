@@ -147,6 +147,31 @@ export async function ungroupAndDeleteMember(
   ]);
 }
 
+/** Dissolves one live plan (stamped `stamp`): an undone Insert plan, a redone Ungroup (V3.4 T63). */
+export function dissolvePlanStatements(instanceId: number, stamp: string): Statement[] {
+  return dissolveStatements("$2", [stamp, instanceId]);
+}
+
+/** Moves a live plan's origin (an undone or redone plan shift; its members are patched apart). */
+export function planOriginStatement(instanceId: number, originAt: string, stamp: string): Statement {
+  return {
+    sql: `UPDATE plan_instances SET origin_at = $1, updated_at = $2 WHERE id = $3 AND deleted_at IS NULL`,
+    args: [originAt, stamp, instanceId],
+  };
+}
+
+/** Brings a dissolved plan back with its member links in order (V3.4 T63 Q4). */
+export function restorePlanStatements(plan: LivePlan, stamp: string): Statement[] {
+  return replacePlanStatements({
+    uuid: plan.uuid,
+    name: plan.name,
+    origin_at: plan.origin_at,
+    updated_at: stamp,
+    deleted_at: null,
+    members: plan.member_ids,
+  });
+}
+
 /** Soft-delete every live member and dissolve the plan. One transaction. */
 export async function deleteWholePlanInstance(instanceId: number): Promise<void> {
   const now = new Date().toISOString();

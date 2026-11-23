@@ -11,6 +11,7 @@ import { groupSpanMinutes } from "../lib/timeline/planMath";
 import { formatRelStamp } from "../lib/timeline/relAxis";
 import { listStore } from "./listStore";
 import { withOrder } from "../lib/layout/listOrder";
+import { clearHistory, groupHistory } from "./canvasHistory";
 
 const {
   rows: groups,
@@ -36,6 +37,7 @@ export function useGroupTemplates() {
   async function remove(id: number): Promise<void> {
     await softDeleteGroup(id);
     groups.value = groups.value.filter((g) => g.id !== id);
+    clearHistory(groupHistory(id)); // its sandbox's undo history goes with it (V3.4 T63 Q7)
   }
 
   /** The Library's new order (V3.4 T55): one write, mirrored without a reload. */

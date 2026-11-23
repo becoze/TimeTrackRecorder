@@ -17,6 +17,8 @@ import { pickFirstPlaced, planOffsets } from "../lib/timeline/insertPlan";
 import { shiftedRow, snapNowIso } from "../lib/timeline/planMath";
 import { listStore } from "./listStore";
 import { useActivities } from "./useActivities";
+import { HOME_HISTORY, recordStep } from "./canvasHistory";
+import type { RowChange } from "../lib/history/step";
 
 /** Live plans (inserted groups on Home) and their members; every plan write goes through here. */
 const { rows: plans, error, refresh, load } = listStore(listLivePlans, "plans");
@@ -51,39 +53,64 @@ function dropPlan(planId: number) {
   plans.value = plans.value.filter((p) => p.id !== planId);
 }
 
+/** Rows deleted by a plan write, as history changes. */
+function deletedRows(rows: ActivityObject[]): RowChange[] {
+  return rows.map((r) => ({ table: "activity", id: r.id, before: r, after: null }));
+}
+
+/** An undo or redo wrote these plans (V3.4 T63): replace by id or add, and drop the dissolved. */
+function mirror(upserts: LivePlan[], dropIds: number[]) {
+  const gone = new Set([...dropIds, ...upserts.map((p) => p.id)]);
+  plans.value = [...plans.value.filter((p) => !gone.has(p.id)), ...upserts].sort((a, b) => a.id - b.id);
+}
+
 /** Move the whole plan by `ms`: one write; memory mirrors what the DB did. */
 async function shift(planId: number, ms: number): Promise<void> {
   const stamp = await shiftPlanInstance(planId, ms);
   const plan = plans.value.find((p) => p.id === planId);
   if (stamp == null || !plan) return;
-  plans.value = plans.value.map((p) =>
-    p.id === planId
-      ? { ...p, origin_at: new Date(Date.parse(p.origin_at) + ms).toISOString(), updated_at: stamp }
-      : p,
-  );
-  useActivities().upsertRows(membersOf(planId).map((a) => shiftedRow(a, ms, stamp)));
+  const moved = { ...plan, origin_at: new Date(Date.parse(plan.origin_at) + ms).toISOString(), updated_at: stamp };
+  plans.value = plans.value.map((p) => (p.id === planId ? moved : p));
+  const before = membersOf(planId);
+  const after = before.map((a) => shiftedRow(a, ms, stamp));
+  useActivities().upsertRows(after);
+  recordStep(HOME_HISTORY, {
+    rows: before.map((a, i) => ({ table: "activity", id: a.id, before: a, after: after[i] })),
+    plans: [{ id: planId, before: plan, after: moved }],
+    hint: null,
+  });
 }
 
 /** One-way dissolve; the activities stay. */
 async function ungroup(planId: number): Promise<void> {
+  const plan = plans.value.find((p) => p.id === planId) ?? null;
   await ungroupPlanInstance(planId);
   dropPlan(planId);
+  if (plan) recordStep(HOME_HISTORY, { rows: [], plans: [{ id: planId, before: plan, after: null }], hint: null });
 }
 
 /** Dissolve the activity's plan and delete only that activity. */
 async function deleteOne(activityId: number): Promise<void> {
-  const planId = linkOf(activityId);
+  const plan = planOf(activityId);
+  const row = useActivities().activities.value.find((a) => a.id === activityId);
   await ungroupAndDeleteMember(activityId);
-  if (planId != null) dropPlan(planId);
+  if (plan) dropPlan(plan.id);
   useActivities().dropRows([activityId]);
+  recordStep(HOME_HISTORY, {
+    rows: row ? deletedRows([row]) : [],
+    plans: plan ? [{ id: plan.id, before: plan, after: null }] : [],
+    hint: null,
+  });
 }
 
 /** Delete every member and dissolve the plan. */
 async function deleteAll(planId: number): Promise<void> {
-  const memberIds = plans.value.find((p) => p.id === planId)?.member_ids ?? [];
+  const plan = plans.value.find((p) => p.id === planId) ?? null;
+  const rows = membersOf(planId);
   await deleteWholePlanInstance(planId);
   dropPlan(planId);
-  useActivities().dropRows(memberIds);
+  useActivities().dropRows(plan?.member_ids ?? []);
+  if (plan) recordStep(HOME_HISTORY, { rows: deletedRows(rows), plans: [{ id: planId, before: plan, after: null }], hint: null });
 }
 
 /**
@@ -131,10 +158,13 @@ async function insertGroup(groupId: number): Promise<ActivityObject> {
   const { planId, rows } = await listPlanActivities(planUuid);
   if (planId == null) throw new Error("Inserted plan missing");
   useActivities().upsertRows(rows);
-  plans.value = [
-    ...plans.value,
-    { id: planId, uuid: planUuid, name, origin_at: origin, updated_at: now, deleted_at: null, member_ids: rows.map((r) => r.id) },
-  ];
+  const plan: LivePlan = { id: planId, uuid: planUuid, name, origin_at: origin, updated_at: now, deleted_at: null, member_ids: rows.map((r) => r.id) };
+  plans.value = [...plans.value, plan];
+  recordStep(HOME_HISTORY, {
+    rows: rows.map((r) => ({ table: "activity", id: r.id, before: null, after: r })),
+    plans: [{ id: planId, before: null, after: plan }],
+    hint: null,
+  });
 
   const firstUuid = pickFirstPlaced(
     placed.map((p) => ({
@@ -163,5 +193,6 @@ export function usePlans() {
     deleteOne,
     deleteAll,
     insertGroup,
+    mirror,
   };
 }

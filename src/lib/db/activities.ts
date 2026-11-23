@@ -117,6 +117,26 @@ export async function updateActivity(
   return withTags([row])[0];
 }
 
+/**
+ * Sets the given fields of a live activity (tags too, when given) and stamps it: an undo or redo
+ * writing a step's values back (V3.4 T63).
+ */
+export function activityPatchStatements(id: number, patch: UpdateActivityInput, stamp: string): Statement[] {
+  const keys = PATCHABLE.filter((k) => patch[k] !== undefined);
+  return [
+    ...(keys.length > 0 ? [patchStatement("activity_objects", PATCHABLE, id, { ...patch }, stamp)] : []),
+    ...(patch.category_ids === undefined ? [] : tagStatements(ACTIVITY_TAGS, id, patch.category_ids, stamp)),
+  ];
+}
+
+/** Brings a tombstoned activity back (an undone delete, a redone draw; V3.4 T63 Q3, Q4). */
+export function restoreActivityStatement(id: number, stamp: string): Statement {
+  return {
+    sql: `UPDATE activity_objects SET deleted_at = NULL, updated_at = $1 WHERE id = $2 AND deleted_at IS NOT NULL`,
+    args: [stamp, id],
+  };
+}
+
 /** Soft-delete (tombstone) for sync-ready discard / confirmed delete of saved AOs. */
 export async function softDeleteActivity(id: number): Promise<void> {
   await runBatch([tombstoneActivity(id, new Date().toISOString())]);

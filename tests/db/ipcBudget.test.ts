@@ -10,12 +10,18 @@ import { createGroup, insertMember, reorderGroups, softDeleteMember, updateMembe
 import { deleteWholePlanInstance, shiftPlanInstance } from "../../src/lib/db/planInstances";
 import { createPlan } from "../support/plans";
 import { usePlans } from "../../src/composables/usePlans";
+import { useActivities } from "../../src/composables/useActivities";
+import { HOME_HISTORY, clearAllHistories } from "../../src/composables/canvasHistory";
+import { useCanvasHistory } from "../../src/composables/useCanvasHistory";
 import { buildExportBundle } from "../../src/lib/sync/exportImport";
 
 const S = "2026-01-01T00:00:00.000Z";
 const E = "2026-01-01T01:00:00.000Z";
 
-beforeEach(freshDb);
+beforeEach(async () => {
+  await freshDb();
+  clearAllHistories();
+});
 
 async function member(groupId: number, tags: number[] = []) {
   return insertMember(groupId, { topic: "Run", colour: "#123456", note: null, category_ids: tags, offset_min: 0, duration_min: 30 });
@@ -98,6 +104,17 @@ describe("set-based writes", () => {
     await member(g.id, [tag.id]);
     await member(g.id);
     expect.soft(await callsOf(() => usePlans().insertGroup(g.id))).toEqual(["select", "select", "db_batch", "select"]);
+  });
+
+  test("undo, redo, and a jump over both steps of a plan (V3.4 T63 Q18)", async () => {
+    const p = await plan();
+    await Promise.all([useActivities().refresh(), usePlans().refresh()]);
+    await usePlans().shift(p.id, 15 * 60_000);
+    await usePlans().deleteAll(p.id);
+    const h = useCanvasHistory();
+    expect.soft(await callsOf(() => h.undo(HOME_HISTORY))).toEqual(["db_batch"]);
+    expect.soft(await callsOf(() => h.redo(HOME_HISTORY))).toEqual(["db_batch"]);
+    expect.soft(await callsOf(() => h.moveTo(HOME_HISTORY, 0))).toEqual(["db_batch"]);
   });
 });
 

@@ -15,6 +15,8 @@ import { errorText } from "./listStore";
 import { memberOccupants, nearestFreeColumn } from "../lib/timeline/lineColumns";
 import { useGroupTemplates } from "./useGroupTemplates";
 import { useTemplates } from "./useTemplates";
+import { groupHistory, recordStep } from "./canvasHistory";
+import type { RecordOptions } from "./useActivities";
 
 type NewMember = MemberFields & { category_ids: number[] };
 type MemberPatch = Parameters<typeof updateMember>[1];
@@ -42,6 +44,22 @@ function upsert(list: GroupTemplateMember[]) {
   const next = new Map(list.map((r) => [r.id, r]));
   rows.value = sortRows([...rows.value.filter((r) => !next.has(r.id)), ...next.values()]);
   if (list.length > 0) stampOwner(list[0].updated_at);
+}
+
+/** Member writes as one step of the open group's history (V3.4 T63). */
+function recordRows(changes: { id: number; before: GroupTemplateMember | null; after: GroupTemplateMember | null }[], mergeKey: string | null = null) {
+  if (groupId.value == null || changes.length === 0) return;
+  recordStep(groupHistory(groupId.value), { rows: changes.map((c) => ({ table: "member" as const, ...c })), plans: [], hint: null }, mergeKey);
+}
+
+/** An undo or redo wrote these members (stamped `stamp`, the group too): mirror it (V3.4 T63). */
+function mirror(upserts: GroupTemplateMember[], dropIds: number[], stamp: string) {
+  const gone = new Set(dropIds);
+  rows.value = sortRows([
+    ...rows.value.filter((r) => !gone.has(r.id) && !upserts.some((u) => u.id === r.id)),
+    ...upserts,
+  ]);
+  stampOwner(stamp);
 }
 
 function currentGroup(): number {
@@ -92,6 +110,7 @@ function placed<T extends Placeable>(list: T[]): (T & { start_col: number; end_c
 async function create(span: Placeable): Promise<GroupTemplateMember> {
   const row = await createMember(currentGroup(), placed([span])[0]);
   upsert([row]);
+  recordRows([{ id: row.id, before: null, after: row }]);
   return row;
 }
 
@@ -99,6 +118,7 @@ async function create(span: Placeable): Promise<GroupTemplateMember> {
 async function insert(fields: NewMember): Promise<GroupTemplateMember> {
   const row = await insertMember(currentGroup(), placed([fields])[0]);
   upsert([row]);
+  recordRows([{ id: row.id, before: null, after: row }]);
   return row;
 }
 
@@ -106,19 +126,24 @@ async function insert(fields: NewMember): Promise<GroupTemplateMember> {
 async function addPomodoro(list: NewMember[]): Promise<GroupTemplateMember[]> {
   const added = await insertMembers(currentGroup(), placed(list));
   upsert(added);
+  recordRows(added.map((r) => ({ id: r.id, before: null, after: r })));
   return added;
 }
 
-async function update(id: number, patch: MemberPatch): Promise<GroupTemplateMember> {
+async function update(id: number, patch: MemberPatch, opts: RecordOptions = {}): Promise<GroupTemplateMember> {
+  const before = rows.value.find((r) => r.id === id) ?? null;
   const row = await updateMember(id, patch);
   upsert([row]);
+  if (opts.record !== false && before) recordRows([{ id, before, after: row }], opts.mergeKey ?? null);
   return row;
 }
 
 async function remove(id: number): Promise<void> {
+  const before = rows.value.find((r) => r.id === id) ?? null;
   const stamp = await softDeleteMember(id);
   rows.value = rows.value.filter((r) => r.id !== id);
   stampOwner(stamp);
+  if (before) recordRows([{ id, before, after: null }]);
 }
 
 /** Save a member's fields as a new template (the bank). */
@@ -162,5 +187,6 @@ export function useGroupMembers() {
     remove,
     saveAsTemplate,
     dropTags,
+    mirror,
   };
 }
