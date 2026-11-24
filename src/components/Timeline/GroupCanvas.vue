@@ -4,6 +4,8 @@ import CanvasViewport from "./CanvasViewport.vue";
 import { useCanvasShell } from "../../composables/useCanvasShell";
 import { useGroupCreateMethod } from "../../composables/useGroupCreateMethod";
 import { useGroupMembers } from "../../composables/useGroupMembers";
+import { asOneStep, groupHistory } from "../../composables/canvasHistory";
+import { useCanvasHistory } from "../../composables/useCanvasHistory";
 import { useGroupSandboxCamera } from "../../composables/useGroupSandboxCamera";
 import { AXIS_WIDTH, DOT_RADIUS } from "../../lib/timeline/canvasKit/metrics";
 import type { GridDay } from "../../lib/timeline/canvasKit/axisLoadIn";
@@ -187,8 +189,11 @@ const shell = useCanvasShell<GroupTemplateMember>({
     }
   },
   persistSettle: async (settled) => {
+    const partner = settled.joinedTo == null ? undefined : props.members.find((m) => m.id === settled.joinedTo);
     try {
-      await persistSpan(settled.id, settled.commitStartAbs, settled.commitEndAbs, settled.columns);
+      await asOneStep(groupHistory(props.groupId), partner ? { verb: "join", partner } : null, () =>
+        persistSpan(settled.id, settled.commitStartAbs, settled.commitEndAbs, settled.columns),
+      );
     } catch (err) {
       // The store row is unchanged, so the settle falls back to the stored span.
       showSaveError(err, "Group manip save failed");
@@ -218,8 +223,24 @@ onMounted(() => {
   shell.reveal();
 });
 
+/** After an undo, redo or jump: when no changed member shows, move to the first one (V3.4 T63 Q20). */
+function revealChanged(ids: number[]) {
+  const rows = ids.flatMap((id) => props.members.find((m) => m.id === id) ?? []);
+  const el = scrollEl.value;
+  if (rows.length === 0 || !el) return;
+  const top = el.scrollTop;
+  const bottom = top + el.clientHeight;
+  const shows = rows.some((m) => yAtAbs(m.offset_min + m.duration_min) >= top && yAtAbs(m.offset_min) <= bottom);
+  if (!shows) camera.animateJumpToAbs(rows[0].offset_min);
+}
+
+const stopHistoryReveal = useCanvasHistory().onApplied((key, ids) => {
+  if (key === groupHistory(props.groupId)) revealChanged(ids.member);
+});
+
 onUnmounted(() => {
   resetSession();
+  stopHistoryReveal();
 });
 
 defineExpose({ abortIncompleteCreate: shell.abortIncompleteCreate });

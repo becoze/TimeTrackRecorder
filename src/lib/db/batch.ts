@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { DB_URL, getDb } from "./client";
+import { DB_URL, getDb, tracked } from "./client";
 
 /** One SQL write; `args` bind to `$1…$n` (as with `getDb().execute`). */
 export interface Statement {
@@ -26,7 +26,7 @@ export function idOf(table: string, ref: RowRef, param: string): string {
  */
 export async function runBatch(statements: Statement[]): Promise<void> {
   if (statements.length === 0) return;
-  await invoke("db_batch", { db: DB_URL, statements });
+  await tracked(invoke("db_batch", { db: DB_URL, statements }));
 }
 
 /**

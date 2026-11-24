@@ -97,7 +97,7 @@ export interface WorkingSet {
 export type HistoryOp =
   | { kind: "patch"; table: RowTable; id: number; fields: Record<string, unknown>; groupId: number | null }
   | { kind: "tombstone"; table: RowTable; id: number; groupId: number | null }
-  | { kind: "restore"; table: RowTable; id: number; fields: Record<string, unknown>; groupId: number | null }
+  | { kind: "restore"; table: RowTable; id: number; fields: Record<string, unknown>; row: AnyRow; groupId: number | null }
   | { kind: "planOrigin"; id: number; originAt: string }
   | { kind: "planDissolve"; id: number }
   | { kind: "planRestore"; plan: LivePlan };
@@ -123,28 +123,43 @@ function groupOf(row: AnyRow | null | undefined): number | null {
   return row && "group_id" in row ? row.group_id : null;
 }
 
-/** True when the store's row is what the step left (`from`): the same live-ness and field values. */
-function rowMatches(table: RowTable, current: AnyRow | undefined, from: AnyRow | null): boolean {
+/**
+ * The fields a change is about: those it changed (first before vs last after), or the whole row
+ * for a create or delete (T63 check CHK-1).
+ */
+function touchedFields(c: RowChange): readonly string[] {
+  return c.before && c.after ? changedFields(c.table, c.before, c.after) : fieldsOf(c.table);
+}
+
+/**
+ * True when the store's row is what the step left (`from`) on the fields the step touched: the
+ * same live-ness, and those values. Fields it didn't touch may have moved since (a Doing started,
+ * a tag stripped) and don't block it (Q2).
+ */
+function rowMatches(current: AnyRow | undefined, from: AnyRow | null, fields: readonly string[]): boolean {
   if (from == null || current == null) return from == null && current == null;
-  return changedFields(table, current, from).length === 0;
+  const cur = current as unknown as Record<string, unknown>;
+  const was = from as unknown as Record<string, unknown>;
+  return fields.every((f) => same(cur[f], was[f]));
 }
 
 /** One row moved from `from` to `to`, or skipped; returns false when skipped. */
 function playRow(work: WorkingSet, c: RowChange, from: AnyRow | null, to: AnyRow | null, ops: HistoryOp[]): boolean {
   const rows = rowsOf(work, c.table);
   const current = rows.get(c.id);
-  if (!rowMatches(c.table, current, from)) return false;
+  const touched = touchedFields(c);
+  if (!rowMatches(current, from, touched)) return false;
   const groupId = groupOf(current ?? to);
   if (to == null) {
     ops.push({ kind: "tombstone", table: c.table, id: c.id, groupId });
     rows.delete(c.id);
   } else if (current == null) {
-    ops.push({ kind: "restore", table: c.table, id: c.id, fields: pick(to, fieldsOf(c.table)), groupId });
+    ops.push({ kind: "restore", table: c.table, id: c.id, fields: pick(to, fieldsOf(c.table)), row: to, groupId });
     rows.set(c.id, to);
   } else {
-    const fields = changedFields(c.table, current, to);
-    ops.push({ kind: "patch", table: c.table, id: c.id, fields: pick(to, fields), groupId });
-    rows.set(c.id, { ...current, ...pick(to, fields) } as AnyRow);
+    // Only what the step changed is written back; the rest of the row stays as it is now.
+    ops.push({ kind: "patch", table: c.table, id: c.id, fields: pick(to, touched), groupId });
+    rows.set(c.id, { ...current, ...pick(to, touched) } as AnyRow);
   }
   return true;
 }
@@ -187,6 +202,70 @@ export function planApply(start: WorkingSet, steps: Step[], direction: "undo" | 
     return miss;
   });
   return { ops, skipped, work };
+}
+
+/** What an apply wrote to one row, for the stores to mirror onto the row they hold then. */
+export interface RowMirror {
+  table: RowTable;
+  id: number;
+  /** Tombstoned by the apply: the stores drop it. */
+  gone: boolean;
+  /** Brought back by the apply: its whole row (before `fields`). */
+  restored: AnyRow | null;
+  /** Field values written on top. */
+  fields: Record<string, unknown>;
+}
+
+export interface PlanMirror {
+  id: number;
+  gone: boolean;
+  restored: LivePlan | null;
+  originAt: string | null;
+}
+
+/**
+ * The writes of an apply folded per row and plan, in order (T63 check CHK-2): the stores lay only
+ * these onto the rows they hold when it lands, never a copy read before it.
+ */
+export function mirrorOf(ops: HistoryOp[]): { rows: RowMirror[]; plans: PlanMirror[] } {
+  const rows = new Map<string, RowMirror>();
+  const plans = new Map<number, PlanMirror>();
+  const rowOf = (table: RowTable, id: number) => {
+    const key = `${table}:${id}`;
+    const m = rows.get(key) ?? { table, id, gone: false, restored: null, fields: {} };
+    rows.set(key, m);
+    return m;
+  };
+  const planOf = (id: number) => {
+    const m = plans.get(id) ?? { id, gone: false, restored: null, originAt: null };
+    plans.set(id, m);
+    return m;
+  };
+  for (const op of ops) {
+    switch (op.kind) {
+      case "tombstone":
+        Object.assign(rowOf(op.table, op.id), { gone: true, restored: null, fields: {} });
+        break;
+      case "restore":
+        Object.assign(rowOf(op.table, op.id), { gone: false, restored: op.row, fields: {} });
+        break;
+      case "patch": {
+        const m = rowOf(op.table, op.id);
+        m.fields = { ...m.fields, ...op.fields };
+        break;
+      }
+      case "planDissolve":
+        Object.assign(planOf(op.id), { gone: true, restored: null, originAt: null });
+        break;
+      case "planRestore":
+        Object.assign(planOf(op.plan.id), { gone: false, restored: op.plan, originAt: null });
+        break;
+      case "planOrigin":
+        planOf(op.id).originAt = op.originAt;
+        break;
+    }
+  }
+  return { rows: [...rows.values()], plans: [...plans.values()] };
 }
 
 /** The ids a step touches, per table (the canvas pans to them, the editor re-reads them). */

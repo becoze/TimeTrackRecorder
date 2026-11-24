@@ -32,6 +32,9 @@ import type { ListOption } from "../ui/ListPicker.vue";
 import { useCategories } from "../../composables/useCategories";
 import { useTemplates } from "../../composables/useTemplates";
 import { usePlans } from "../../composables/usePlans";
+import { HOME_HISTORY, asOneStep, closeHistoryBurst } from "../../composables/canvasHistory";
+import { useCanvasHistory } from "../../composables/useCanvasHistory";
+import type { StepHint } from "../../lib/history/step";
 import { blankPatch, newColour, templatePatch } from "../../lib/timeline/templateApply";
 import { showDeleted } from "../../composables/deleteToast";
 import { useMinuteClock } from "../../composables/useMinuteClock";
@@ -218,6 +221,7 @@ async function hydrateFromSelected() {
 watch(
   () => selected.value?.id,
   (id) => {
+    closeHistoryBurst(HOME_HISTORY); // a field's burst ends with its activity (V3.4 T63 Q5)
     if (id == null) return;
     clearTimers();
     confirmUngroup.value = false;
@@ -237,17 +241,61 @@ watch(
   { deep: true },
 );
 
-async function persist(patch: {
-  topic?: string;
-  note?: string | null;
-  colour?: string | null;
-  category_ids?: number[];
-  start_at?: string;
-  end_at?: string;
-}) {
+/** The last save in flight, so a field's burst closes after it lands (V3.4 T63 Q5). */
+let lastSave: Promise<unknown> = Promise.resolve();
+
+async function persist(
+  patch: {
+    topic?: string;
+    note?: string | null;
+    colour?: string | null;
+    category_ids?: number[];
+    start_at?: string;
+    end_at?: string;
+  },
+  mergeKey?: string,
+) {
   const ao = selected.value;
   if (!ao) return;
-  await saving(update(ao.id, patch));
+  lastSave = saving(update(ao.id, patch, { mergeKey }));
+  await lastSave;
+}
+
+function saveTopic() {
+  const id = selected.value?.id;
+  return persist({ topic: topic.value.trim() || "untitled" }, `topic:${id}`);
+}
+
+function saveNote() {
+  const id = selected.value?.id;
+  return persist({ note: note.value }, `note:${id}`);
+}
+
+/**
+ * Focus left the editor: what is still waiting is saved now and the typing burst ends, so the
+ * next edit of that field is a new step (V3.4 T63 Q5).
+ */
+async function endBurst() {
+  const pending: Promise<unknown>[] = [lastSave];
+  if (topicTimer) pending.push(saveTopic());
+  if (noteTimer) pending.push(saveNote());
+  clearTimers();
+  await Promise.all(pending);
+  closeHistoryBurst(HOME_HISTORY);
+}
+
+function onFocusOut() {
+  void endBurst();
+}
+
+// An undo, redo or jump may have changed the open activity: show it as stored (V3.4 T63 Q9).
+watch(useCanvasHistory().revision, () => {
+  void hydrateFromSelected();
+});
+
+/** Template or Blank: topic, colour and tags in one write, named for the history (Q24). */
+function applyNamed(patch: Parameters<typeof persist>[0], hint: StepHint) {
+  return asOneStep(HOME_HISTORY, hint, () => persist(patch));
 }
 
 /** Runs an activity write; a failure shows in the error line. */
@@ -357,8 +405,8 @@ function onTopicInput() {
   if (syncing || !selected.value || plan.value) return;
   if (topicTimer) clearTimeout(topicTimer);
   topicTimer = setTimeout(() => {
-    const value = topic.value.trim() || "untitled";
-    void persist({ topic: value });
+    topicTimer = null;
+    void saveTopic();
   }, 200);
 }
 
@@ -373,7 +421,8 @@ function onNoteMarkdown(md: string) {
   if (syncing || !selected.value) return;
   if (noteTimer) clearTimeout(noteTimer);
   noteTimer = setTimeout(() => {
-    void persist({ note: md });
+    noteTimer = null;
+    void saveNote();
   }, 200);
 }
 
@@ -415,12 +464,13 @@ async function onTemplateApply(key: string) {
   if (plan.value || !selected.value) return;
   const patch = key === BLANK_KEY ? blankPatch(newColour(activities.value)) : pickedTemplate(key);
   if (!patch) return;
+  const name = templates.value.find((t) => t.uuid === key)?.topic ?? "";
   syncing = true;
   topic.value = patch.topic;
   colour.value = patch.colour;
   categoryIds.value = patch.category_ids;
   syncing = false;
-  await persist(patch);
+  await applyNamed(patch, key === BLANK_KEY ? { verb: "blank" } : { verb: "template", name });
 }
 
 function normalizeTime(raw: string): string | null {
@@ -675,7 +725,12 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <aside class="property-editor" aria-label="Activity properties" :style="{ '--band-h': `${bandHeight}px`, ...motion }">
+  <aside
+    class="property-editor"
+    aria-label="Activity properties"
+    :style="{ '--band-h': `${bandHeight}px`, ...motion }"
+    @focusout="onFocusOut"
+  >
     <ActivityBand
       ref="bandRef"
       class="band-over"

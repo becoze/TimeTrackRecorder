@@ -8,6 +8,9 @@ import { useCanvasShell, type DropCommit, type ShellHooks } from "../../composab
 import { useCreateMethod } from "../../composables/useCreateMethod";
 import { useNowCluster } from "../../composables/useNowCluster";
 import { usePlans } from "../../composables/usePlans";
+import { HOME_HISTORY, asOneStep } from "../../composables/canvasHistory";
+import { useCanvasHistory } from "../../composables/useCanvasHistory";
+import { utcIsoToLocalParts } from "../../lib/timeline/aoInterval";
 import { TOTAL_DAYS, useTimelineViewport } from "../../composables/useTimelineViewport";
 import {
   AXIS_WIDTH,
@@ -509,14 +512,20 @@ const shell = useCanvasShell<ActivityObject>({
   persistSettle: async (settled) => {
     const instanceId = linkOf(settled.id);
     if (instanceId != null) {
-      await shiftPlanBy(instanceId, settled);
-      // A plan moves as a whole; a member's own columns are its second write (rare: both at once).
-      const cols = settled.columns;
-      if (cols) await update(settled.id, { start_col: cols.startCol, end_col: cols.endCol }).catch((e) => showSaveError(e, "Column save failed"));
+      // A plan moves as a whole; a member's own columns are its second write (rare: both at once,
+      // MF-73), so both are one history step (V3.4 T63).
+      await asOneStep(HOME_HISTORY, null, async () => {
+        await shiftPlanBy(instanceId, settled);
+        const cols = settled.columns;
+        if (cols) await update(settled.id, { start_col: cols.startCol, end_col: cols.endCol }).catch((e) => showSaveError(e, "Column save failed"));
+      });
       return;
     }
+    const partner = settled.joinedTo == null ? undefined : activities.value.find((a) => a.id === settled.joinedTo);
     try {
-      await persistSpan(settled.id, settled.commitStartAbs, settled.commitEndAbs, settled.columns);
+      await asOneStep(HOME_HISTORY, partner ? { verb: "join", partner } : null, () =>
+        persistSpan(settled.id, settled.commitStartAbs, settled.commitEndAbs, settled.columns),
+      );
     } catch (err) {
       showSaveError(err, "Direct manip save failed");
     }
@@ -582,9 +591,33 @@ onMounted(async () => {
   shell.startLoop();
 });
 
+/**
+ * After an undo, redo or jump: when none of the changed activities shows, the camera moves to the
+ * first one still there (V3.4 T63 Q20).
+ */
+function revealChanged(ids: number[]) {
+  const rows = ids.flatMap((id) => activityIndex.value.byId.get(id) ?? []);
+  if (rows.length === 0) return;
+  const dayH = dayHeightPx(zoomPercent.value, Math.max(1, viewportHeight.value));
+  const top = scrollTop.value;
+  const bottom = top + viewportHeight.value;
+  const shows = rows.some((ao) => {
+    const { startAbs, endAbs } = storedSpanAbs(ao);
+    return (endAbs / MINUTES_PER_DAY) * dayH >= top && (startAbs / MINUTES_PER_DAY) * dayH <= bottom;
+  });
+  if (shows) return;
+  const { date, minutes } = utcIsoToLocalParts(rows[0].start_at);
+  viewport.animateJumpToDate(date, minutes);
+}
+
+const stopHistoryReveal = useCanvasHistory().onApplied((key, ids) => {
+  if (key === HOME_HISTORY) revealChanged(ids.activity);
+});
+
 onUnmounted(() => {
   clearCanvasAtNow();
   stopNowTicks();
+  stopHistoryReveal();
 });
 </script>
 

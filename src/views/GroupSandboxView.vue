@@ -4,10 +4,12 @@ import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
 import GroupCanvas from "../components/Timeline/GroupCanvas.vue";
 import DayRail from "../components/Timeline/DayRail.vue";
 import CanvasRailRow from "../components/Timeline/CanvasRailRow.vue";
+import HistoryControls from "../components/Timeline/HistoryControls.vue";
 import SegmentControl from "../components/ui/SegmentControl.vue";
 import Chevron from "../components/ui/Chevron.vue";
 import DeleteButton from "../components/ui/DeleteButton.vue";
 import { showDeleted } from "../composables/deleteToast";
+import { asOneStep, groupHistory } from "../composables/canvasHistory";
 import { deleteMotionCssVars } from "../lib/motion/deleteMotion";
 import { prefersReducedMotion } from "../lib/timeline/spring";
 import SplitPane from "../components/ui/SplitPane.vue";
@@ -80,6 +82,11 @@ let pruned = false;
 const selectedMember = computed(
   () => members.value.find((m) => m.id === selectedId.value) ?? null,
 );
+
+// An undo can take the selected member away; the selection goes with it (V3.4 T63 Q9).
+watch(selectedMember, (m) => {
+  if (m == null && selectedId.value != null) selectedId.value = null;
+});
 
 function peelDayPick(): boolean {
   if (!dayPickActive.value) return false;
@@ -220,16 +227,15 @@ async function onPomodoroCreate(draft: PomodoroDraft) {
   builderFail.value = null;
   const rows = buildPomodoroRows(draft, appendAt.value);
   try {
-    const [first] = await addPomodoro(
-      rows.map((row) => ({
-        topic: row.topic,
-        colour: row.colour,
-        note: null,
-        category_ids: [],
-        offset_min: row.offset_min,
-        duration_min: row.duration_min,
-      })),
-    );
+    const list = rows.map((row) => ({
+      topic: row.topic,
+      colour: row.colour,
+      note: null,
+      category_ids: [],
+      offset_min: row.offset_min,
+      duration_min: row.duration_min,
+    }));
+    const [first] = await asOneStep(groupHistory(group.value.id), { verb: "pomodoro" }, () => addPomodoro(list));
     closeBuilder();
     if (first) {
       selectedId.value = first.id;
@@ -250,14 +256,16 @@ async function onImportPick(templateId: number) {
   stampError.value = null;
   try {
     const offset = importStampOffset(members.value);
-    const row = await insertMember({
-      topic: tpl.topic,
-      colour: tpl.colour,
-      note: tpl.note,
-      category_ids: tpl.category_ids,
-      offset_min: offset,
-      duration_min: GROUP_IMPORT_DURATION_MIN,
-    });
+    const row = await asOneStep(groupHistory(group.value.id), { verb: "import", name: tpl.topic }, () =>
+      insertMember({
+        topic: tpl.topic,
+        colour: tpl.colour,
+        note: tpl.note,
+        category_ids: tpl.category_ids,
+        offset_min: offset,
+        duration_min: GROUP_IMPORT_DURATION_MIN,
+      }),
+    );
     selectedId.value = row.id;
     jumpToAbs(row.offset_min);
   } catch (e) {
@@ -316,6 +324,7 @@ onUnmounted(() => {
         @blur="flushName"
       />
       <DeleteButton label="Delete group" align="end" @confirm="deleteGroup" @open="onDeleteOpen" />
+      <HistoryControls :history-key="groupHistory(group.id)" />
       <SegmentControl
         :model-value="createMethod"
         :options="CREATE_METHOD_OPTIONS"

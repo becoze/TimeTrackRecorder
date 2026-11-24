@@ -120,6 +120,19 @@ describe("steps", () => {
     expect([redo.skipped, redo.ops, redo.work.activity.get(1)]).toEqual([[1], [], doing]);
   });
 
+  test("only the fields a step changed are checked and written (Q2, check CHK-1)", () => {
+    const a = row({});
+    const recoloured = row({ colour: "#000000" });
+    const step = edit(a, recoloured);
+    const doing = row({ colour: "#000000", end_at: "open", category_ids: [] });
+    const undone = planApply(work(doing), [step], "undo");
+    expect([undone.skipped, undone.ops]).toEqual([[0], [{ kind: "patch", table: "activity", id: 1, fields: { colour: "#123456" }, groupId: null }]]);
+    expect(undone.work.activity.get(1)).toEqual({ ...doing, colour: "#123456" });
+    const tagged = edit(a, row({ category_ids: [7] }));
+    const stripped = row({ category_ids: [] });
+    expect(planApply(work(stripped), [tagged], "undo").skipped).toEqual([1]);
+  });
+
   test("undo of a draw tombstones, redo restores with every field", () => {
     const made = row({});
     const step: Step = { rows: [{ table: "activity", id: 1, before: null, after: made }], plans: [], hint: null };

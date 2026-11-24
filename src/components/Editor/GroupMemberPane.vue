@@ -9,6 +9,8 @@ import { COLOUR_CYCLE } from "../../lib/timeline/colourCycle";
 import { formatRelStamp } from "../../lib/timeline/relAxis";
 import { useGroupMembers } from "../../composables/useGroupMembers";
 import { showDeleted } from "../../composables/deleteToast";
+import { closeHistoryBurst, groupHistory } from "../../composables/canvasHistory";
+import { useCanvasHistory } from "../../composables/useCanvasHistory";
 import type { GroupTemplateMember } from "../../lib/models/types";
 
 const props = defineProps<{
@@ -65,6 +67,7 @@ function hydrate() {
 watch(
   () => props.member.id,
   () => {
+    closeHistoryBurst(groupHistory(props.member.group_id)); // a field's burst ends with its member (V3.4 T63 Q5)
     clearTimers();
     hydrate();
   },
@@ -85,15 +88,28 @@ async function flushPending() {
   if (topicTimer) {
     clearTimeout(topicTimer);
     topicTimer = null;
-    await persist({ topic: topic.value.trim() || "untitled" });
+    await persist({ topic: topic.value.trim() || "untitled" }, `topic:${props.member.id}`);
   }
   if (noteTimer) {
     clearTimeout(noteTimer);
     noteTimer = null;
     const md = note.value;
-    await persist({ note: md.trim() ? md : null });
+    await persist({ note: md.trim() ? md : null }, `note:${props.member.id}`);
   }
 }
+
+/** The last save in flight, so a field's burst closes after it lands (V3.4 T63 Q5). */
+let lastSave: Promise<unknown> = Promise.resolve();
+
+/** Focus left the pane: save what waits, then end the typing burst (V3.4 T63 Q5). */
+async function onFocusOut() {
+  const group = props.member.group_id;
+  await Promise.all([lastSave, flushPending()]);
+  closeHistoryBurst(groupHistory(group));
+}
+
+// An undo, redo or jump may have changed this member: show it as stored (V3.4 T63 Q9).
+watch(useCanvasHistory().revision, () => hydrate());
 
 async function onSaveToBank() {
   await flushPending();
@@ -105,27 +121,35 @@ async function onSaveToBank() {
   }
 }
 
-async function persist(patch: {
-  topic?: string;
-  colour?: string;
-  note?: string | null;
-  offset_min?: number;
-  duration_min?: number;
-  category_ids?: number[];
-}) {
-  try {
-    saveError.value = null;
-    await updateMember(props.member.id, patch);
-  } catch (e) {
-    showSaveError(e, "Member save failed");
-  }
+async function persist(
+  patch: {
+    topic?: string;
+    colour?: string;
+    note?: string | null;
+    offset_min?: number;
+    duration_min?: number;
+    category_ids?: number[];
+  },
+  mergeKey?: string,
+) {
+  const write = (async () => {
+    try {
+      saveError.value = null;
+      await updateMember(props.member.id, patch, { mergeKey });
+    } catch (e) {
+      showSaveError(e, "Member save failed");
+    }
+  })();
+  lastSave = write;
+  await write;
 }
 
 function onTopicInput() {
   if (syncing) return;
   if (topicTimer) clearTimeout(topicTimer);
   topicTimer = setTimeout(() => {
-    void persist({ topic: topic.value.trim() || "untitled" });
+    topicTimer = null;
+    void persist({ topic: topic.value.trim() || "untitled" }, `topic:${props.member.id}`);
   }, 200);
 }
 
@@ -134,7 +158,8 @@ function onNoteMarkdown(md: string) {
   if (syncing) return;
   if (noteTimer) clearTimeout(noteTimer);
   noteTimer = setTimeout(() => {
-    void persist({ note: md.trim() ? md : null });
+    noteTimer = null;
+    void persist({ note: md.trim() ? md : null }, `note:${props.member.id}`);
   }, 200);
 }
 
@@ -196,7 +221,7 @@ async function confirmDeleteAction() {
 </script>
 
 <template>
-  <aside class="member-pane" aria-label="Member properties">
+  <aside class="member-pane" aria-label="Member properties" @focusout="onFocusOut">
     <header class="editor-head">
       <div class="editor-title">
         <span class="eyebrow">Member</span>

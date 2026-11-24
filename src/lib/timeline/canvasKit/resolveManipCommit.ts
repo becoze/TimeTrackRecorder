@@ -40,6 +40,12 @@ function pullOntoPartner(
   return { startAbs: snapAbs < startAbs ? snapAbs : startAbs, endAbs: snapAbs };
 }
 
+/** The activity a drop's soft join pulls onto, if any (its history step is a Join, V3.4 T63 Q24). */
+export function softJoinPartner(m: ManipState, spans: JunctionSpanInput[]): number | null {
+  const soft = softJoinContextFromManip(m);
+  return soft ? (findJoinSnapTarget(spans, soft)?.partnerId ?? null) : null;
+}
+
 /**
  * Soft-join pull + a snap to `step` minutes (the zoom's unit, T60). `spans` are minutes relative
  * to `joinDayStartAbs` (Home: that midnight; sandbox: 0).

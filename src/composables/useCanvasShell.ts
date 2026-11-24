@@ -26,7 +26,7 @@ import {
   type PaintFrame,
 } from "../lib/timeline/canvasKit/paintPasses";
 import { snapAbsMinutes } from "../lib/timeline/canvasKit/clock";
-import { applySoftJoinSnap, softJoinContextFromManip } from "../lib/timeline/canvasKit/resolveManipCommit";
+import { applySoftJoinSnap, softJoinContextFromManip, softJoinPartner } from "../lib/timeline/canvasKit/resolveManipCommit";
 import type { Clock, HitResult, HitSpan, ManipState } from "../lib/timeline/canvasKit/types";
 import { createScrollCoast, wheelDeltaPixels } from "../lib/timeline/inertialCoast";
 import { nearestFreeColumn, packBand } from "../lib/timeline/lineColumns";
@@ -72,6 +72,8 @@ export interface DropCommit {
   originStartAbs: number;
   originEndAbs: number;
   columns?: { startCol: number; endCol: number };
+  /** The activity the soft join pulled this drop onto (V3.4 T63: its step is a Join). */
+  joinedTo?: number;
 }
 
 /** Paint points a canvas may add to, on top of the body hooks. */
@@ -341,7 +343,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   }
 
   /** A drop's span (with any new columns) saved at release, in one write; shown as pending until mirrored. */
-  function saveDrop(m: ManipState, commit: { startAbs: number; endAbs: number }, columns: { startCol: number; endCol: number } | null) {
+  function saveDrop(m: ManipState, commit: { startAbs: number; endAbs: number; partnerId?: number }, columns: { startCol: number; endCol: number } | null) {
     pendingSpans.set(m.id, { startAbs: Math.min(commit.startAbs, commit.endAbs), endAbs: Math.max(commit.startAbs, commit.endAbs) });
     const held = softJoinContextFromManip(m);
     settleJoin = held ? { ...held, aiming: false } : null;
@@ -352,6 +354,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
       originStartAbs: m.originStartAbs,
       originEndAbs: m.originEndAbs,
       columns: columns ?? undefined,
+      ...(commit.partnerId == null ? {} : { joinedTo: commit.partnerId }),
     };
     void opts.persistSettle(drop).finally(() => {
       pendingSpans.delete(m.id);
@@ -413,7 +416,8 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
       colour: en.colour || "#888",
       lane: lanes.get(en.id) ?? 0,
     }));
-    return applySoftJoinSnap(m, band.dayStartAbs, spans, step);
+    const partner = softJoinPartner(m, spans);
+    return { ...applySoftJoinSnap(m, band.dayStartAbs, spans, step), ...(partner == null ? {} : { partnerId: partner }) };
   }
 
   async function commitManip(m: ManipState) {

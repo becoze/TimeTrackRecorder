@@ -1,0 +1,17 @@
+/* The toast card's motion (V3.2 T50 Q12, sonner's; toastMotion.ts): in from one height above, fading;
+   out one height up; the rest glide. Shared by the toast stack and the undo history's rows (V3.4 T63).
+   Included scoped on a `<TransitionGroup name="toast">`; the host sets the `--toast-card-*` variables. */
+
+.toast-enter-active,
+.toast-leave-active,
+.toast-move {
+  transition:
+    opacity var(--toast-card-ms) var(--toast-card-ease),
+    transform var(--toast-card-ms) var(--toast-card-ease);
+}
+
+.toast-enter-from,
+.toast-leave-to {
+  opacity: 0;
+  transform: translateY(-100%);
+}

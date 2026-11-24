@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted } from "vue";
 import { useRoute } from "vue-router";
+import HistoryControls from "../components/Timeline/HistoryControls.vue";
+import { HOME_HISTORY } from "../composables/canvasHistory";
 import Icon from "../components/ui/Icon.vue";
 import ToastHost from "../components/ui/ToastHost.vue";
 import { useTimelineViewport } from "../composables/useTimelineViewport";
@@ -129,6 +131,7 @@ function onZoomReset() {
       </div>
 
       <div class="toolbar-right">
+        <HistoryControls v-if="isHome" class="history" :history-key="HOME_HISTORY" />
         <button
           type="button"
           class="btn btn-icon"
@@ -221,6 +224,11 @@ function onZoomReset() {
 
 .toolbar-right {
   justify-content: flex-end;
+}
+
+/* Undo, Redo and the history toggle, a group apart from zoom (V3.4 T63 Q11). */
+.history {
+  margin-right: var(--u-1);
 }
 
 .toolbar-center {

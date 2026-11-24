@@ -1,16 +1,18 @@
-// Undo, redo and jumps on a canvas's history (V3.4 T63). Each one is a single `runBatch` (Q18): the
-// steps are played on a copy of what the stores hold, a row changed some other way since is skipped
-// (Q2, Q19), then the stores mirror the result (no re-read). The canvases listen to pan to the change
-// (Q20); the editor re-reads on `revision` (Q9).
+// Undo, redo and jumps on a canvas's history (V3.4 T63). Each one waits for the writes before it,
+// then is a single `runBatch` (Q18): the steps are played on a copy of what the stores hold, a row
+// changed some other way since is skipped (Q2, Q19), and the stores lay what was written onto the
+// rows they hold then (no re-read; check CHK-2). The canvases listen to pan to the change (Q20); the
+// editor re-reads on `revision` (Q9).
 import { ref, shallowReactive } from "vue";
 import { runBatch } from "../lib/db/batch";
+import { whenIdle } from "../lib/db/client";
 import type { LivePlan } from "../lib/db/planInstances";
 import { canRedo, canUndo, moveCursor, pathTo, redoEntry, undoEntry } from "../lib/history/history";
-import { planApply, touchedIds, type WorkingSet } from "../lib/history/step";
+import { mirrorOf, planApply, touchedIds, type HistoryOp, type RowMirror, type WorkingSet } from "../lib/history/step";
 import { nameText } from "../lib/history/stepName";
 import { historyStatements } from "../lib/history/writes";
 import type { ActivityObject, GroupTemplateMember } from "../lib/models/types";
-import { HOME_HISTORY, historyOf, setHistory, setTagNamer } from "./canvasHistory";
+import { HOME_HISTORY, historyOf, holdSteps, releaseSteps, setHistory, setTagNamer } from "./canvasHistory";
 import { errorText } from "./listStore";
 import { useActivities } from "./useActivities";
 import { useCategories } from "./useCategories";
@@ -56,28 +58,43 @@ function workingSet(key: string): WorkingSet | null {
   return { activity: new Map(), member: new Map(members.rows.value.map((m) => [m.id, m])), plan: new Map() };
 }
 
-/** Rows that differ between two working maps: changed or restored ones stamped, the rest dropped. */
-function diff<R extends { id: number; updated_at: string; deleted_at: string | null }>(
-  start: Map<number, R>,
-  end: Map<number, R>,
-  stamp: string,
-): { upserts: R[]; drops: number[] } {
-  const upserts = [...end.values()].filter((r) => start.get(r.id) !== r).map((r) => ({ ...r, updated_at: stamp, deleted_at: null }));
-  const drops = [...start.keys()].filter((id) => !end.has(id));
+/** What was written to one table, laid onto the rows its store holds now, stamped. */
+function laid<R extends { id: number }>(mirrors: RowMirror[], held: R[], stamp: string): { upserts: R[]; drops: number[] } {
+  const byId = new Map(held.map((r) => [r.id, r]));
+  const upserts: R[] = [];
+  const drops: number[] = [];
+  for (const m of mirrors) {
+    if (m.gone) drops.push(m.id);
+    const base = (m.restored as R | null) ?? byId.get(m.id);
+    if (!m.gone && base) upserts.push({ ...base, ...m.fields, updated_at: stamp, deleted_at: null });
+  }
   return { upserts, drops };
 }
 
-function mirror(key: string, start: WorkingSet, end: WorkingSet, stamp: string) {
+function mirrorPlans(ops: ReturnType<typeof mirrorOf>["plans"], stamp: string) {
+  const byId = new Map(usePlans().plans.value.map((p) => [p.id, p]));
+  const upserts: LivePlan[] = [];
+  const drops = ops.filter((m) => m.gone).map((m) => m.id);
+  for (const m of ops) {
+    const base = m.restored ?? byId.get(m.id);
+    if (!m.gone && base) upserts.push({ ...base, ...(m.originAt ? { origin_at: m.originAt } : {}), updated_at: stamp, deleted_at: null });
+  }
+  if (upserts.length + drops.length > 0) usePlans().mirror(upserts, drops);
+}
+
+function mirror(key: string, ops: HistoryOp[], stamp: string) {
+  const written = mirrorOf(ops);
   if (key === HOME_HISTORY) {
-    const rows = diff<ActivityObject>(start.activity, end.activity, stamp);
-    if (rows.upserts.length > 0) useActivities().upsertRows(rows.upserts);
-    if (rows.drops.length > 0) useActivities().dropRows(rows.drops);
-    const plans = diff<LivePlan>(start.plan, end.plan, stamp);
-    if (plans.upserts.length + plans.drops.length > 0) usePlans().mirror(plans.upserts, plans.drops);
+    const acts = useActivities();
+    const rows = laid<ActivityObject>(written.rows.filter((m) => m.table === "activity"), acts.activities.value, stamp);
+    if (rows.upserts.length > 0) acts.upsertRows(rows.upserts);
+    if (rows.drops.length > 0) acts.dropRows(rows.drops);
+    mirrorPlans(written.plans, stamp);
     return;
   }
-  const members = diff<GroupTemplateMember>(start.member, end.member, stamp);
-  if (members.upserts.length + members.drops.length > 0) useGroupMembers().mirror(members.upserts, members.drops, stamp);
+  const members = useGroupMembers();
+  const rows = laid<GroupTemplateMember>(written.rows.filter((m) => m.table === "member"), members.rows.value, stamp);
+  if (rows.upserts.length + rows.drops.length > 0) members.mirror(rows.upserts, rows.drops, stamp);
 }
 
 function report(key: string, message: string | null) {
@@ -86,26 +103,39 @@ function report(key: string, message: string | null) {
   if (message != null && !panelOpen.has(key)) unseen.add(key);
 }
 
-/** Moves the history's cursor to `target` (0 = Start), writing every step in between at once. */
-async function moveTo(key: string, target: number): Promise<void> {
+/**
+ * Moves the history's cursor to `target` (0 = Start; or worked out from the cursor once the writes
+ * before it have landed), writing every step in between at once. A save still in flight (the
+ * editor's, as focus leaves it for the Undo button) lands and records first (check CHK-2).
+ */
+async function moveTo(key: string, target: number | ((cursor: number) => number)): Promise<void> {
   if (applying.value) return;
+  applying.value = true;
+  try {
+    await whenIdle();
+    await play(key, typeof target === "number" ? target : target(historyOf(key).cursor));
+  } finally {
+    releaseSteps(key);
+    applying.value = false;
+  }
+}
+
+async function play(key: string, target: number) {
   const path = pathTo(historyOf(key), target);
   const start = workingSet(key);
   if (path.entries.length === 0 || !start) return;
   const plan = planApply(start, path.entries.map((e) => e.value.step), path.direction);
   const stamp = new Date().toISOString();
-  applying.value = true;
+  holdSteps(key);
   try {
     if (plan.ops.length > 0) await runBatch(historyStatements(plan.ops, stamp));
   } catch (e) {
     console.error("Undo history write failed", e);
     report(key, errorText(e));
     return;
-  } finally {
-    applying.value = false;
   }
   report(key, null);
-  mirror(key, start, plan.work, stamp);
+  mirror(key, plan.ops, stamp);
   setHistory(key, moveCursor(historyOf(key), target));
   path.entries.forEach((e, i) => (plan.skipped[i] > 0 ? skipped.set(e.id, plan.skipped[i]) : skipped.delete(e.id)));
   if (plan.skipped.some((n) => n > 0) && !panelOpen.has(key)) unseen.add(key);
@@ -119,11 +149,11 @@ async function moveTo(key: string, target: number): Promise<void> {
 }
 
 function undo(key: string): Promise<void> {
-  return moveTo(key, historyOf(key).cursor - 1);
+  return moveTo(key, (cursor) => cursor - 1);
 }
 
 function redo(key: string): Promise<void> {
-  return moveTo(key, historyOf(key).cursor + 1);
+  return moveTo(key, (cursor) => cursor + 1);
 }
 
 /** What the buttons show: whether each works and the step it would act on (Q11). */

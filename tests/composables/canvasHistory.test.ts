@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, test } from "vitest";
 import { freshDb } from "../support/db";
 import { callsOf } from "../support/ipcLog";
 import { failNextBatchAt } from "../support/tauriCore";
+import { holdNextSelect } from "../support/sqlPlugin";
 import { createPlan } from "../support/plans";
 import { createActivity, listActivities } from "../../src/lib/db/activities";
 import { createCategory } from "../../src/lib/db/categories";
@@ -301,5 +302,48 @@ describe("buttons, panel and failures", () => {
     await asOneStep(HOME_HISTORY, { verb: "blank" }, () => useActivities().update(b.id, { topic: "untitled", colour: "#000000" }));
     await asOneStep(HOME_HISTORY, { verb: "import", name: "Deep" }, () => useActivities().create({ start_at: S, end_at: S }));
     expect(names()).toEqual(['Join "B" to "A"', 'Blank for "untitled"', "Import Deep"]);
+  });
+});
+
+describe("check CHK-1, CHK-2", () => {
+  test("a colour undoes after Doing starts, and the Doing keeps running (CHK-1)", async () => {
+    const a = await createActivity({ start_at: S, end_at: E, topic: "R" });
+    await syncHome();
+    await useActivities().update(a.id, { colour: "#000000" });
+    await useActivities().startDoing(a.id, { inPlan: false });
+    await H.undo(HOME_HISTORY);
+    const [row] = await listActivities();
+    expect([row.colour, row.end_at]).toEqual([a.colour, "open"]);
+    expect(H.skipped.size).toBe(0);
+    await homeMatchesDb();
+  });
+
+  test("an undo pressed while a save is in flight undoes that save, after it lands (CHK-2)", async () => {
+    const a = await createActivity({ start_at: S, end_at: E, topic: "R" });
+    await syncHome();
+    await useActivities().update(a.id, { colour: "#000000" });
+    const release = holdNextSelect();
+    const saving = useActivities().update(a.id, { topic: "Typed" }, { mergeKey: `topic:${a.id}` });
+    const undoing = H.undo(HOME_HISTORY);
+    release();
+    await Promise.all([saving, undoing]);
+    const [row] = await listActivities();
+    expect([row.topic, row.colour]).toEqual(["R", "#000000"]);
+    expect(names()).toEqual(['Colour for "R"', 'Rename to "Typed" for "R"']);
+    expect(H.historyOf(HOME_HISTORY).cursor).toBe(1);
+    await homeMatchesDb();
+  });
+
+  test("a step recorded while an undo writes goes in after it", async () => {
+    const a = await createActivity({ start_at: S, end_at: E, topic: "R" });
+    await syncHome();
+    await useActivities().update(a.id, { colour: "#000000" });
+    const undoing = H.undo(HOME_HISTORY);
+    await new Promise((r) => setTimeout(r, 0)); // the undo is past its wait, writing
+    await useActivities().update(a.id, { note: "n" });
+    await undoing;
+    expect(names()).toEqual(['Note for "R"']);
+    expect(H.historyOf(HOME_HISTORY).cursor).toBe(1);
+    await homeMatchesDb();
   });
 });

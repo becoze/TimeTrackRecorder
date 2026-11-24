@@ -150,21 +150,7 @@ function holdPlace(el: Element) {
   height: var(--control-h);
 }
 
-/* The card (sonner's motion): in from one card-height above, out one card-height up; the rest glide. */
-.toast-enter-active,
-.toast-leave-active,
-.toast-move {
-  transition:
-    opacity var(--toast-card-ms) var(--toast-card-ease),
-    transform var(--toast-card-ms) var(--toast-card-ease);
-}
-
-.toast-enter-from,
-.toast-leave-to {
-  opacity: 0;
-  transform: translateY(-100%);
-}
-
+/* The card's motion is styles/shared/toast-card.css; a leaving card stops taking room. */
 .toast-leave-active {
   position: absolute;
 }
@@ -183,3 +169,4 @@ function holdPlace(el: Element) {
 </style>
 
 <style scoped src="../../styles/shared/icon-button.css"></style>
+<style scoped src="../../styles/shared/toast-card.css"></style>

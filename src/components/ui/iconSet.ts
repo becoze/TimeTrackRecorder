@@ -4,7 +4,9 @@
 // icon-sheet.html, 2026-11-02; alert, info and success 2026-11-03, V3.2 T50) and copied as they are;
 // a new glyph is drawn there first. Pen, type and scroll: V3.4 T52's sheet (TTR-Design/V3/tracks/
 // V3.4-polish/refs/TimePicker/glyph-sheet.html, 2026-11-07). Morph pairs share their path commands
-// (pen ⇄ success, type ⇄ scroll), so `<Icon morph>` can blend one into the other.
+// (pen ⇄ success, type ⇄ scroll), so `<Icon morph>` can blend one into the other. Undo, redo and
+// history: V3.4 T63's sheet (TTR-Design/V3/tracks/V3.4-polish/refs/UndoHistory/glyph-sheet.html,
+// U1 and L1 picked 2026-11-24).
 
 export type IconName =
   | "chevron"
@@ -21,7 +23,10 @@ export type IconName =
   | "success"
   | "pen"
   | "type"
-  | "scroll";
+  | "scroll"
+  | "undo"
+  | "redo"
+  | "history";
 
 type Glyph = {
   d: string;
@@ -61,4 +66,7 @@ export const ICONS: Record<IconName, Glyph> = {
   pen: { d: "M2 14 L3.121 10.878 L7.54 6.459 L11.96 2.039 L13.961 4.04 L5.122 12.879 Z" },
   type: { d: "M5 1 L11 1 L11 3 L5 3 Z M7 3 L9 3 L9 13 L7 13 Z M5 13 L11 13 L11 15 L5 15 Z" },
   scroll: { d: "M5 3 L11 3 L11 5 L5 5 Z M14 7 L14 9 L2 9 L2 7 Z M5 11 L11 11 L11 13 L5 13 Z" },
+  undo: { d: "M1 5 L6 0.5 V4 H10 A5.5 5.5 0 0 1 10 15 H6 V13 H10 A3.5 3.5 0 0 0 10 6 H6 V9.5 Z" },
+  redo: { d: "M15 5 L10 0.5 V4 H6 A5.5 5.5 0 0 0 6 15 H10 V13 H6 A3.5 3.5 0 0 1 6 6 H10 V9.5 Z" },
+  history: { d: "M2 2h2v2H2Z M6 2h8v2H6Z M1 6h4v4H1Z M6 7h8v2H6Z M2 12h2v2H2Z M6 12h8v2H6Z" },
 };

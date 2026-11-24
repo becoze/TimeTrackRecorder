@@ -6,7 +6,7 @@ import { clampGhostSpineX, laneOriginX, laneSpineX } from "../../../src/lib/time
 import { finishDrawSpan, manipModeFromZone } from "../../../src/lib/timeline/canvasKit/finishSpan";
 import { hitTestSpans } from "../../../src/lib/timeline/canvasKit/hitTest";
 import { columnAtSpineX } from "../../../src/lib/timeline/canvasKit/laneSnap";
-import { applySoftJoinSnap, softJoinContextFromManip } from "../../../src/lib/timeline/canvasKit/resolveManipCommit";
+import { applySoftJoinSnap, softJoinContextFromManip, softJoinPartner } from "../../../src/lib/timeline/canvasKit/resolveManipCommit";
 import { applyManipPreview } from "../../../src/lib/timeline/canvasKit/manipPreview";
 import type { Clock, HitSpan, ManipState } from "../../../src/lib/timeline/canvasKit/types";
 
@@ -189,6 +189,14 @@ describe("manip preview and commit", () => {
       startAbs: 660,
       endAbs: 705,
     });
+  });
+
+  test("the partner a soft join pulls onto names the history step (V3.4 T63 Q24)", () => {
+    const partner = { id: 2, start: 662, end: 720, colour: "#2", lane: 0 };
+    const self = { id: 1, start: 600, end: 660, colour: "#1", lane: 0 };
+    expect(softJoinPartner(manip({ mode: "resize-end", previewEndAbs: 660 }), [self, partner])).toBe(2);
+    expect(softJoinPartner(manip({ mode: "resize-end", previewEndAbs: 660 }), [self])).toBeNull();
+    expect(softJoinPartner(manip({ moved: false }), [self, partner])).toBeNull();
   });
 
   test("commit at the fine unit (T60): 1-minute snap; the soft join still pulls within 5 min", () => {

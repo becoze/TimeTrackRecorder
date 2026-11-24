@@ -391,6 +391,30 @@ async function scene(page, dir, name, run) {
   if (cleanup) await cleanup();
 }
 
+/**
+ * The undo history (V3.4 T63): two drops of the same activity, the second undone with Ctrl+Z, then the
+ * panel opened: Start, an applied step (current) and an undone one. The cleanup jumps to Start, so
+ * the fixture's values are as before for the scenes after it, and closes the panel.
+ */
+async function showHistory(page, from, to1, to2) {
+  for (const to of [to1, to2]) {
+    await holdAndDrag(page, from, to);
+    await page.mouse.up();
+    await sleep(600);
+    from = to;
+  }
+  await page.mouse.move(from.x + 200, from.y);
+  await page.keyboard.press("Control+z");
+  await sleep(600);
+  await page.locator("button[aria-label='Undo history']").click();
+  await page.locator(".history-panel").waitFor();
+  return async () => {
+    await page.locator(".history-panel .row").first().click();
+    await sleep(600);
+    await page.locator("button[aria-label='Undo history']").click();
+  };
+}
+
 /** Hold the left button on a rail's centre and drag it `dy` px (day-pick). */
 async function holdOnRail(page, label, dy) {
   const box = await page.locator(`nav[aria-label='${label}']`).boundingBox();
@@ -548,6 +572,10 @@ async function homeScenes(page, manifest, dir) {
     await open();
     await openCalendar(page);
   });
+  await scene(page, dir, "home-history", async () => {
+    const c = await openPointer();
+    return showHistory(page, { x: c.x(0), y: c.y(hm("09:00")) }, { x: c.x(0), y: c.y(hm("09:30")) }, { x: c.x(0), y: c.y(hm("10:00")) });
+  });
   await scene(page, dir, "home-calendar-pick", async () => {
     await open();
     await openCalendar(page);
@@ -614,6 +642,11 @@ async function groupScenes(page, manifest, dir) {
     await open();
     await pickCreateMethod(page, "Draw");
   }
+
+  await scene(page, dir, "sandbox-history", async () => {
+    const c = await at50();
+    return showHistory(page, { x: c.x(0), y: c.y(hm("07:30")) }, { x: c.x(0), y: c.y(hm("08:00")) }, { x: c.x(0), y: c.y(hm("08:30")) });
+  });
 
   // Day rail and camera (T42).
   await scene(page, dir, "sandbox-rail-click", async () => {

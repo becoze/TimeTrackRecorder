@@ -31,6 +31,8 @@ function capOf(key: string): number {
 const histories = shallowReactive(new Map<string, HistoryState<HistoryItem>>());
 /** Writes being gathered into one step (`asOneStep`), per history. */
 const gathering = new Map<string, { step: Step | null }>();
+/** Steps recorded while an undo, redo or jump writes, kept until its cursor has moved (T63 CHK-2). */
+const held = new Map<string, [Step, string | null][]>();
 /** A tag's name for step names; the categories store is wired in by `useCanvasHistory`. */
 let tagName: (id: number) => string = () => "tag";
 
@@ -51,6 +53,11 @@ function named(step: Step): HistoryItem {
 }
 
 function commit(key: string, raw: Step, mergeKey: string | null) {
+  const waiting = held.get(key);
+  if (waiting) {
+    waiting.push([raw, mergeKey]);
+    return;
+  }
   const step = trimStep(raw);
   if (!step) return;
   setHistory(key, record(historyOf(key), named(step), mergeKey, (a, b) => named(mergeSteps(a.step, b.step))));
@@ -77,6 +84,18 @@ export async function asOneStep<T>(key: string, hint: StepHint | null, run: () =
     gathering.delete(key);
     if (open.step) commit(key, { ...open.step, hint: hint ?? open.step.hint }, null);
   }
+}
+
+/** An undo, redo or jump starts writing: steps recorded meanwhile wait (`releaseSteps`). */
+export function holdSteps(key: string) {
+  if (!held.has(key)) held.set(key, []);
+}
+
+/** Its cursor has moved: the steps that waited go in, in order, after it. */
+export function releaseSteps(key: string) {
+  const waiting = held.get(key) ?? [];
+  held.delete(key);
+  for (const [step, mergeKey] of waiting) commit(key, step, mergeKey);
 }
 
 /** Ends the open burst: the next step with the same key is a new step (a field lost focus). */
