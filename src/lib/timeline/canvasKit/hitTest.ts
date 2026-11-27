@@ -9,9 +9,11 @@ export function hitTestSpans(
   spans: HitSpan[],
   opts: {
     showExpand: (id: number) => boolean;
+    /** The selected activity: on a junction, its own station wins (V3.4 T65 Q3). */
+    selectedId?: number | null;
   },
 ): HitResult | null {
-  const junction = hitTestJunction(contentX, contentY, spans);
+  const junction = hitTestJunction(contentX, contentY, spans, opts.selectedId ?? null);
   if (junction) return junction;
 
   for (let i = spans.length - 1; i >= 0; i--) {
@@ -171,15 +173,13 @@ function bridgeTouches(contentX: number, contentY: number, touches: Touch[]): To
   return near;
 }
 
-/** Above the join's centre prefer the ending AO, below it the starting one. */
-function pickJunctionTouch(group: Touch[], contentY: number): HitResult {
-  const cy = group.reduce((s, t) => s + t.y, 0) / group.length;
-  const preferEnd = contentY < cy;
-  const ending = group.find((t) => t.role === "end");
-  const starting = group.find((t) => t.role === "start" || t.role === "dot");
-  if (preferEnd && ending) return { id: ending.id, zone: "endpoint-end" };
-  if (!preferEnd && starting) return { id: starting.id, zone: ZONE_OF[starting.role] };
-  const pick = (preferEnd ? ending : starting) ?? group[0];
+/**
+ * A press on a junction (V3.4 T65 Q3): the already-selected activity's station when it is one of
+ * the two, else the later start (painted on top).
+ */
+function pickJunctionTouch(group: Touch[], selectedId: number | null): HitResult {
+  const own = group.find((t) => t.id === selectedId);
+  const pick = own ?? group.find((t) => t.role === "start" || t.role === "dot") ?? group[0];
   return { id: pick.id, zone: ZONE_OF[pick.role] };
 }
 
@@ -187,6 +187,7 @@ function hitTestJunction(
   contentX: number,
   contentY: number,
   spans: HitSpan[],
+  selectedId: number | null,
 ): HitResult | null {
   const touches = touchesOf(spans);
   const near = touches.filter((t) => {
@@ -206,5 +207,5 @@ function hitTestJunction(
   const minutes = near[0].minutes;
   const group = near.filter((t) => Math.abs(t.minutes - minutes) < JUNCTION_EPS);
   if (new Set(group.map((t) => t.id)).size < 2) return null;
-  return pickJunctionTouch(group, contentY);
+  return pickJunctionTouch(group, selectedId);
 }

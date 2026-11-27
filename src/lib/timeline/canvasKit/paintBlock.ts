@@ -20,6 +20,8 @@ export type PaintAoBlockOpts = {
   startLabel: string;
   endLabel: string;
   selected: boolean;
+  /** Which station of the selected row wears the Red ring (V3.4 T65 Q2); null or absent = both. */
+  selectedStation?: "start" | "end" | "dot" | null;
   ghost?: boolean;
   omitStartDisc?: boolean;
   omitEndDisc?: boolean;
@@ -110,7 +112,11 @@ function paintLineRail(
   if (opts.selected) {
     ctx.strokeStyle = opts.c.select;
     ctx.lineWidth = 2;
-    const rings = [opts.openStart ? null : y0, opts.openEnd ? null : y1];
+    const only = opts.selectedStation;
+    const rings = [
+      opts.openStart || only === "end" ? null : y0,
+      opts.openEnd || only === "start" ? null : y1,
+    ];
     for (const yy of rings) {
       if (yy == null) continue;
       ctx.beginPath();

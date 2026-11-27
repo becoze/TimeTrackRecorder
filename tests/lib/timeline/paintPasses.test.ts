@@ -184,6 +184,7 @@ const manip = (patch: Partial<ManipState>): ManipState => ({
   id: 1,
   mode: "move",
   keepDoing: false,
+  timeLocked: false,
   originStartAbs: 600,
   originEndAbs: 660,
   pointerOriginAbs: 620,

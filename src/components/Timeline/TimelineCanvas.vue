@@ -54,6 +54,7 @@ import {
 } from "../../lib/timeline/timeMath";
 import type { ActivityObject } from "../../lib/models/types";
 import type { StepHint } from "../../lib/history/step";
+import { stationFields } from "../../lib/timeline/stationMoves";
 import {
   buildDayIndex,
   dayEntriesFrom,
@@ -188,19 +189,20 @@ function storedSpanAbs(ao: ActivityObject): AbsSpan {
  * A settled move or resize, with the columns of a sideways drop, held in the activity's position
  * session (V3.4 T62; T68): saved once when the user stops moving it.
  */
-function holdSpan(id: number, startAbs: number, endAbs: number, columns: DropCommit["columns"], hint: StepHint | null) {
-  const encoded = encodeAbsSpan(startAbs, endAbs);
-  const live = activities.value.find((a) => a.id === id);
+function holdSpan(settled: DropCommit, hint: StepHint | null) {
+  const encoded = encodeAbsSpan(settled.commitStartAbs, settled.commitEndAbs);
+  const live = activities.value.find((a) => a.id === settled.id);
   hold(
-    id,
+    settled.id,
     {
       start_at: encoded.start_at,
       end_at: live && isDoingEnd(live.end_at) ? DOING_END : encoded.end_at,
-      ...(columns ? { start_col: columns.startCol, end_col: columns.endCol } : {}),
+      ...stationFields(settled),
     },
     hint,
   );
 }
+
 
 /** Activities by the days they touch, rebuilt when the rows or the origin change (T40). */
 const activityIndex = computed(() => buildDayIndex(activities.value, originDate.value));
@@ -492,7 +494,7 @@ const shell = useCanvasShell<ActivityObject>({
     const ao = activityIndex.value.byId.get(id); // read every frame by the motion core: a lookup, not a scan
     if (!ao) return null;
     const { startAbs, endAbs } = storedSpanAbs(ao);
-    return { startAbs, endAbs, uuid: ao.uuid, keepDoing: isDoingEnd(ao.end_at), startCol: ao.start_col, endCol: ao.end_col };
+    return { startAbs, endAbs, uuid: ao.uuid, keepDoing: isDoingEnd(ao.end_at), startCol: ao.start_col, endCol: ao.end_col, turnMin: ao.turn_min };
   },
   persistCreate: async (startAbs, endAbs, column) => {
     const created = await create({ ...encodeAbsSpan(startAbs, endAbs), start_col: column });
@@ -507,13 +509,14 @@ const shell = useCanvasShell<ActivityObject>({
       // A plan moves as a whole, by the delta `planDragCommit` snapped; a member's own columns join
       // the same session, so both save in one batch (V3.4 T68; was MF-73).
       holdShift(instanceId, Math.round(settled.commitStartAbs - settled.originStartAbs) * 60_000, settled.id);
-      if (settled.columns) hold(settled.id, { start_col: settled.columns.startCol, end_col: settled.columns.endCol });
+      const own = stationFields(settled); // a station's columns and bend (its time is the plan's, T65 Q26)
+      if (Object.keys(own).length > 0) hold(settled.id, own);
       return;
     }
     const partner = settled.joinedTo == null ? undefined : activities.value.find((a) => a.id === settled.joinedTo);
-    holdSpan(settled.id, settled.commitStartAbs, settled.commitEndAbs, settled.columns, partner ? { verb: "join", partner } : null);
+    holdSpan(settled, partner ? { verb: "join", partner } : null);
   },
-  // A plan member moves the whole plan: snapped delta, no soft join; its ends don't resize.
+  // A plan member moves the whole plan: snapped delta, no soft join; its stations move only sideways (T65 Q26).
   commitSnap: (m, step) => (linkOf(m.id) == null ? null : planDragCommit(m, step)),
   onSelect: (id) => {
     void select(id);
@@ -542,11 +545,10 @@ const shell = useCanvasShell<ActivityObject>({
     return true;
   },
   blockEndDrag: (id) => {
-    if (linkOf(id) != null) return true;
     const ao = activities.value.find((a) => a.id === id);
     return !!(ao && isDoingEnd(ao.end_at));
   },
-  blockStartDrag: (id) => linkOf(id) != null,
+  lockStationTime: (id) => linkOf(id) != null,
   keepDrawing: () => chargeLive(chargeCandidates()),
   hooks: homeHooks,
 });

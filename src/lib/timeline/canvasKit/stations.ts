@@ -9,8 +9,11 @@ export interface Stations {
   lane: number;
   startCol: number;
   endCol: number;
-  /** A column's X as the row is shown now. */
-  xOf: (col: number) => number;
+  /** Each station's X as the motion core shows it now (they differ while one station is dragged). */
+  startX: number;
+  endX: number;
+  /** A column's X as the row is shown now; `end` asks for the end station when both share a column. */
+  xOf: (col: number, end?: boolean) => number;
 }
 
 /** A row's station columns as the canvas shows them now (stored, or a sideways drop's not yet saved). */
@@ -34,21 +37,26 @@ export function stationsOf<R>(
   const endCol = columns.endCol ?? startCol;
   const startX = shown?.startX ?? laneSpineX(startCol);
   const endX = shown?.endX ?? laneSpineX(endCol);
-  const xOf = (col: number) => {
+  const xOf = (col: number, end = false) => {
+    if (end && col === endCol) return endX;
     if (col === startCol) return startX;
     if (col === endCol) return endX;
     return startX + laneSpineX(col) - laneSpineX(startCol);
   };
-  return { lane, startCol, endCol, xOf };
+  return { lane, startCol, endCol, startX, endX, xOf };
 }
 
-/** A turned Line's whole path (start station to end station) in the band's coordinates; undefined when straight or a Dot. */
+/**
+ * A turned Line's whole path (start station to end station) in the band's coordinates; undefined when
+ * straight or a Dot. Turned by where its stations are shown, not only by their columns, so a station
+ * dragged out of its column bends the Line at once and the other station stays put (V3.4 T65).
+ */
 export function railOf<R>(band: LaneBand<R>, en: CanvasEntry<R>, st: Stations): Pt[] | undefined {
-  if (en.seg.isDot || st.startCol === st.endCol) return undefined;
+  if (en.seg.isDot || (st.startCol === st.endCol && Math.abs(st.startX - st.endX) < 0.5)) return undefined;
   const y0 = band.yAt(en.startAbs - band.dayStartAbs);
   const y1 = band.yAt(en.endAbs - band.dayStartAbs);
   const turnY = bendCentreY(y0, y1, en.turnMin, en.endAbs - en.startAbs);
-  return linePath({ x: st.xOf(st.startCol), y: y0 }, { x: st.xOf(st.endCol), y: y1 }, turnY).points;
+  return linePath({ x: st.startX, y: y0 }, { x: st.endX, y: y1 }, turnY).points;
 }
 
 /** How far a Line's label (topic and time range) reaches below its top, px. */

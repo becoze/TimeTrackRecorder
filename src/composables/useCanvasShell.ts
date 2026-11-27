@@ -2,7 +2,7 @@
 // used to clone: colours, axis load-in, stored columns, release settle, cursor, rAF loop, scroll and
 // wheel, hit test, commit and the paint order. A canvas differs only by its options: its lane
 // bands, grid style, clock, stores and the paint hooks for its own chrome.
-import { onUnmounted, watch, type Ref } from "vue";
+import { onUnmounted, ref, watch, type Ref } from "vue";
 import { useCanvasGestures, type GestureHost } from "./useCanvasGestures";
 import { useCanvasMotion } from "./useCanvasMotion";
 import { endSession } from "./positionSession";
@@ -37,6 +37,7 @@ import { laneSpineX } from "../lib/timeline/canvasKit/laneGeometry";
 import { prefersReducedMotion } from "../lib/timeline/spring";
 import { dayHeightPx, hourHeightPx, hourLabelStep, showHalfHourTicks, snapStepFor } from "../lib/timeline/timeMath";
 import { registerCreateAbort } from "../lib/desktop/homeBack";
+import { placeStation, stationOfZone, stationPart, type StationKey, type StationSpan } from "../lib/timeline/stationMoves";
 
 /** The camera a canvas scrolls and zooms with (Home: date axis; Group: relative days). */
 export interface CanvasCamera {
@@ -63,6 +64,14 @@ export interface StoredSpan {
   /** Stored station columns (V3.4 T62); null = not placed yet. */
   startCol: number | null;
   endCol: number | null;
+  /** The bend, minutes after the start (null = the middle). */
+  turnMin: number | null;
+}
+
+/** The selected station (V3.4 T65 Q2): a Line's start or end, or a Dot. */
+export interface SelectedStation {
+  id: number;
+  station: StationKey;
 }
 
 /** A drop, handed over the moment it is released (V3.4 T62 A13.4), with a sideways drop's columns. */
@@ -75,6 +84,8 @@ export interface DropCommit {
   columns?: { startCol: number; endCol: number };
   /** The activity the soft join pulled this drop onto (V3.4 T63: its step is a Join). */
   joinedTo?: number;
+  /** A station drop's new bend (V3.4 T65 Q6, Q7); absent = unchanged. */
+  turnMin?: number | null;
 }
 
 /** Paint points a canvas may add to, on top of the body hooks. */
@@ -124,6 +135,7 @@ export interface CanvasShellOptions<R> {
   onSpecialHit?: GestureHost["onSpecialHit"];
   blockEndDrag?: GestureHost["blockEndDrag"];
   blockStartDrag?: GestureHost["blockStartDrag"];
+  lockStationTime?: GestureHost["lockStationTime"];
   rejectCreateAt?: GestureHost["rejectCreateAt"];
   /** Keep painting every frame (Home: a Doing charge is live). */
   keepDrawing?: () => boolean;
@@ -158,6 +170,34 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
    * the column spring heads for the new column from the first frame (V3.4 T62).
    */
   const pendingColumns = new Map<number, { startCol: number; endCol: number }>();
+
+  // ── The selected station (V3.4 T65 Q2) ─────────────────────────────────────
+
+  /** The station last pressed; it counts only while its activity is the selected one. */
+  const picked = ref<SelectedStation | null>(null);
+
+  function isDotNow(id: number): boolean {
+    const s = opts.storedSpan(id);
+    return !!s && Math.abs(s.endAbs - s.startAbs) < 0.01;
+  }
+
+  /** The selected activity's station: the one pressed, else its end (a Dot itself). */
+  function selectedStation(): SelectedStation | null {
+    const id = opts.selectedId();
+    if (id == null) return null;
+    if (isDotNow(id)) return { id, station: "dot" };
+    const p = picked.value;
+    // A station picked on this row (a Dot that has since spread counts as its end).
+    if (p?.id === id && p.station !== "dot") return { id, station: p.station };
+    return { id, station: "end" };
+  }
+
+  /** A press on an activity picks its station, then selects it. */
+  function onSelectHit(id: number, zone: string) {
+    if (zone !== "menu") picked.value = { id, station: stationOfZone(zone, isDotNow(id)) };
+    opts.onSelect(id);
+    invalidate();
+  }
 
   // ── Motion: one core, every activity's station coordinates (V3.4 T62 A13) ────────
 
@@ -206,8 +246,14 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     let startX = laneSpineX(startCol);
     let endX = laneSpineX(cols.endCol ?? startCol);
     if (m?.previewSpineX != null) {
-      endX = m.previewSpineX + endX - startX;
-      startX = m.previewSpineX;
+      // A station follows the pointer sideways only once it has left its column's press (T65); a
+      // time-only drag keeps it on its spine. Its column is decided at the drop, never mid-drag.
+      if (m.mode === "resize-start") startX = m.laneMoved ? m.previewSpineX : startX;
+      else if (m.mode === "resize-end") endX = m.laneMoved ? m.previewSpineX : endX;
+      else {
+        endX = m.previewSpineX + endX - startX;
+        startX = m.previewSpineX;
+      }
     }
     return {
       target: { startX, endX, startAbs: Math.min(span.startAbs, span.endAbs), endAbs: Math.max(span.startAbs, span.endAbs) },
@@ -247,7 +293,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     invalidate();
   }
 
-  /** A row's stored columns, with a pending drop's on top. */
+  /** A row's stored columns, with a pending drop's on top. A drag never changes them; its drop does. */
   function columnsOf(en: CanvasEntry<R>): { startCol: number | null; endCol: number | null } {
     return pendingColumns.get(en.id) ?? { startCol: en.startCol, endCol: en.endCol };
   }
@@ -321,7 +367,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
       const lane = lanes.get(en.id);
       return lane === undefined ? [] : [hitSpan(band, en, lane)];
     });
-    return hitTestSpans(contentX, contentY, spans, { showExpand: showHandles });
+    return hitTestSpans(contentX, contentY, spans, { showExpand: showHandles, selectedId: opts.selectedId() });
   }
 
   function getSpan(id: number) {
@@ -347,7 +393,12 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   }
 
   /** A drop's span (with any new columns) saved at release, in one write; shown as pending until mirrored. */
-  function saveDrop(m: ManipState, commit: { startAbs: number; endAbs: number; partnerId?: number }, columns: { startCol: number; endCol: number } | null) {
+  function saveDrop(
+    m: ManipState,
+    commit: { startAbs: number; endAbs: number; partnerId?: number },
+    columns: { startCol: number; endCol: number } | null,
+    turnMin?: number | null,
+  ) {
     pendingSpans.set(m.id, { startAbs: Math.min(commit.startAbs, commit.endAbs), endAbs: Math.max(commit.startAbs, commit.endAbs) });
     const held = softJoinContextFromManip(m);
     settleJoin = held ? { ...held, aiming: false } : null;
@@ -359,6 +410,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
       originEndAbs: m.originEndAbs,
       columns: columns ?? undefined,
       ...(commit.partnerId == null ? {} : { joinedTo: commit.partnerId }),
+      ...(turnMin === undefined ? {} : { turnMin }),
     };
     void opts.persistSettle(drop).finally(() => {
       pendingSpans.delete(m.id);
@@ -409,6 +461,65 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     return next;
   }
 
+  /** The column a dropped station lands in: the pointer's, or the soft join partner's touching station. */
+  function stationAim(m: ManipState, station: "start" | "end", own: number, partnerId: number | undefined, band: LaneBand<R>) {
+    const partner = partnerId == null ? undefined : band.entries.find((en) => en.id === partnerId);
+    if (partner) {
+      const c = columnsOf(partner);
+      const lane = lanesOf(band.entries).get(partner.id) ?? 0;
+      return station === "start" ? (c.endCol ?? c.startCol ?? lane) : (c.startCol ?? lane);
+    }
+    return m.laneMoved && m.previewSpineX != null ? columnAtSpineX(m.previewSpineX) : own;
+  }
+
+  /**
+   * A dropped station (V3.4 T65 Q4–Q7): the nearest column free over the part it holds (start to bend,
+   * or bend to end) at the drop, aimed at the pointer or the soft join's partner; the bend kept,
+   * reset or cleared; with the span before it (columns resolved). Null for a row the shell can't place.
+   */
+  function dropStation(
+    m: ManipState,
+    committed: { startAbs: number; endAbs: number },
+    partnerId?: number,
+  ): { before: StationSpan; after: StationSpan } | null {
+    const station = m.mode === "resize-start" ? "start" : "end";
+    const stored = opts.storedSpan(m.id);
+    const abs = station === "start" ? committed.startAbs : committed.endAbs;
+    const band = opts.bands.bandAtAbs(abs);
+    if (!stored) return null;
+    const lane = lanesOf(band.entries).get(m.id) ?? 0;
+    const startCol = stored.startCol ?? lane;
+    const before: StationSpan = { startAbs: m.originStartAbs, endAbs: m.originEndAbs, startCol, endCol: stored.endCol ?? startCol, turnMin: stored.turnMin };
+    const own = station === "start" ? before.startCol : before.endCol;
+    const aim = stationAim(m, station, own, partnerId, band);
+    if (aim === own && partnerId == null) return { before, after: placeStation(before, station, abs, own) };
+    const lanes = lanesOf(band.entries);
+    const others = band.entries
+      .filter((en) => en.id !== m.id)
+      .map((en) => {
+        const c = columnsOf(en);
+        const l = lanes.get(en.id) ?? 0;
+        return { start: en.startAbs, end: en.endAbs, columns: [c.startCol ?? l, c.endCol ?? c.startCol ?? l] };
+      });
+    const part = stationPart(placeStation(before, station, abs, aim), station);
+    return { before, after: placeStation(before, station, abs, nearestFreeColumn(aim, part, others)) };
+  }
+
+  /** A station's drop: its time through the soft join, its column and bend; saved once. */
+  function commitStation(m: ManipState, commit: { startAbs: number; endAbs: number; partnerId?: number } | "skip") {
+    const committed = commit === "skip" ? { startAbs: m.originStartAbs, endAbs: m.originEndAbs } : commit;
+    const drop = dropStation(m, committed, commit === "skip" ? undefined : commit.partnerId);
+    if (!drop) return;
+    const { before, after } = drop;
+    const columns = { startCol: after.startCol, endCol: after.endCol };
+    const colsChanged = columns.startCol !== before.startCol || columns.endCol !== before.endCol;
+    const bendChanged = after.turnMin !== before.turnMin;
+    const timeChanged = committed.startAbs !== m.originStartAbs || committed.endAbs !== m.originEndAbs;
+    if (!colsChanged && !bendChanged && !timeChanged) return;
+    if (colsChanged) pendingColumns.set(m.id, columns);
+    saveDrop(m, { ...committed, ...(commit === "skip" ? {} : { partnerId: commit.partnerId }) }, colsChanged ? columns : null, bendChanged ? after.turnMin : undefined);
+  }
+
   /** Default commit: soft-join pull + the zoom's snap against the band of the moved end. */
   function softJoinCommit(m: ManipState, step: number) {
     const band = opts.bands.bandAtAbs(m.mode === "resize-end" ? m.previewEndAbs : m.previewStartAbs);
@@ -430,6 +541,12 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     if (!unchanged) {
       const step = snapStep();
       const commit = opts.commitSnap?.(m, step) ?? softJoinCommit(m, step);
+      if (m.mode === "resize-start" || m.mode === "resize-end") {
+        settling.add(m.id);
+        commitStation(m, commit);
+        manip.value = null;
+        return;
+      }
       const sideways = m.laneMoved && (m.mode === "move" || m.mode === "dot");
       const committed = commit === "skip" ? { startAbs: m.previewStartAbs, endAbs: m.previewEndAbs } : commit;
       const columns = sideways && m.previewSpineX != null ? dropColumns(m, m.previewSpineX, committed) : null;
@@ -492,7 +609,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
       return opts.persistCreate(startAbs, endAbs, spineX == null ? 0 : columnAtSpineX(spineX));
     },
     onInvalidate: invalidate,
-    onSelect: opts.onSelect,
+    onSelect: onSelectHit,
     onEmptyDown: opts.onEmptyDown,
     rejectCreateAt: opts.rejectCreateAt,
     onCreated: opts.onCreated,
@@ -501,6 +618,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     onSpecialHit: opts.onSpecialHit,
     blockEndDrag: opts.blockEndDrag,
     blockStartDrag: opts.blockStartDrag,
+    lockStationTime: opts.lockStationTime,
     setHoverCursor,
     onEdgeScroll: () => {
       syncScroll();
@@ -564,6 +682,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
         joinScale: (node) => motion.joinScaleForNode(node),
         softJoin: liveSoftJoin(),
         selectedId: opts.selectedId(),
+        selectedStation: selectedStation()?.station ?? null,
         showHandles,
         stamp: opts.stamp,
         hooks,
@@ -580,7 +699,9 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     if (m?.moved) {
       // Column follows the chronological start day.
       const lane = lanesOf(opts.bands.bandAtAbs(Math.min(m.previewStartAbs, m.previewEndAbs)).entries).get(m.id);
-      paintManipIndicator(frame, m, displayedX(m.id)?.startX ?? laneSpineX(lane ?? 0), opts.stamp, step);
+      const shown = displayedX(m.id);
+      const heldX = m.mode === "resize-end" ? shown?.endX : shown?.startX;
+      paintManipIndicator(frame, m, heldX ?? laneSpineX(lane ?? 0), opts.stamp, step);
     }
     const p = precision.value;
     if (p.phase !== "idle") paintPrecision(frame, p, ghostPointerContentX.value, opts.stamp);
@@ -808,6 +929,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     forgetRows,
     movingIds: () => [...new Set([...motion.coords.movingIds(), ...pendingSpans.keys()])],
     displayedX,
+    selectedStation,
     abortIncompleteCreate,
     invalidate,
     packedLane,

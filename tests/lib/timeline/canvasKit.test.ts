@@ -6,6 +6,7 @@ import { clampGhostSpineX, laneOriginX, laneSpineX } from "../../../src/lib/time
 import { finishDrawSpan, manipModeFromZone } from "../../../src/lib/timeline/canvasKit/finishSpan";
 import { hitTestSpans } from "../../../src/lib/timeline/canvasKit/hitTest";
 import { columnAtSpineX } from "../../../src/lib/timeline/canvasKit/laneSnap";
+import { railOf, stationsOf } from "../../../src/lib/timeline/canvasKit/stations";
 import { applySoftJoinSnap, softJoinContextFromManip, softJoinPartner } from "../../../src/lib/timeline/canvasKit/resolveManipCommit";
 import { applyManipPreview } from "../../../src/lib/timeline/canvasKit/manipPreview";
 import type { Clock, HitSpan, ManipState } from "../../../src/lib/timeline/canvasKit/types";
@@ -22,6 +23,7 @@ const manip = (patch: Partial<ManipState>): ManipState => ({
   id: 1,
   mode: "move",
   keepDoing: false,
+  timeLocked: false,
   originStartAbs: 600,
   originEndAbs: 660,
   pointerOriginAbs: 620,
@@ -122,6 +124,14 @@ describe("hitTestSpans grid", () => {
       out[name] = hits;
     }
     expect(out).toMatchSnapshot();
+  });
+
+  test("a press on a junction picks the selected activity's own station, else the later start (V3.4 T65 Q3)", () => {
+    const spans = scenes["end meets start, same spine"];
+    expect(hitTestSpans(110, 195, spans, { showExpand: () => false })).toEqual({ id: 2, zone: "endpoint-start" });
+    expect(hitTestSpans(110, 205, spans, { showExpand: () => false, selectedId: 1 })).toEqual({ id: 1, zone: "endpoint-end" });
+    expect(hitTestSpans(110, 195, spans, { showExpand: () => false, selectedId: 2 })).toEqual({ id: 2, zone: "endpoint-start" });
+    expect(hitTestSpans(110, 200, spans, { showExpand: () => false, selectedId: 7 })).toEqual({ id: 2, zone: "endpoint-start" });
   });
 
   // V3.3 T43 Step 0: junction branches the grid above doesn't reach, pinned before the refactor.
@@ -242,5 +252,25 @@ describe("manip preview and commit", () => {
       applyManipPreview(m, clock, 620, 300, 2, 0, 0, 2, 800);
       expect({ moved: m.moved, laneMoved: m.laneMoved }).toEqual({ moved: false, laneMoved: false });
     }
+  });
+});
+
+describe("stations as shown (V3.4 T65)", () => {
+  // One row in column 0 from 300 to 420; the band maps a minute to its own Y.
+  const en = { id: 1, startAbs: 300, endAbs: 420, turnMin: null, startCol: 0, endCol: 0, seg: { isDot: false } };
+  const band = { dayStartAbs: 0, yAt: (m: number) => m };
+  const stationsAt = (shown: { startX: number; endX: number } | null) =>
+    stationsOf(en as never, 0, shown);
+
+  test("each station keeps its own X, also when both share a column", () => {
+    const st = stationsAt({ startX: 50, endX: 70 });
+    expect([st.xOf(0), st.xOf(0, true)]).toEqual([50, 70]);
+  });
+
+  test("a Line is turned by where its stations are shown, not only by their columns", () => {
+    expect(railOf(band as never, en as never, stationsAt(null))).toBeUndefined();
+    expect(railOf(band as never, en as never, stationsAt({ startX: 50, endX: 50.2 }))).toBeUndefined();
+    const rail = railOf(band as never, en as never, stationsAt({ startX: 50, endX: 90 }));
+    expect([rail?.[0], rail?.[(rail?.length ?? 0) - 1]]).toEqual([{ x: 50, y: 300 }, { x: 90, y: 420 }]);
   });
 });

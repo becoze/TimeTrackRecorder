@@ -196,6 +196,8 @@ export interface BodyContext<R> {
   joinScale: (node: JunctionNode) => number;
   softJoin: SoftJoinContext | null;
   selectedId: number | null;
+  /** The selected row's station (V3.4 T65 Q2): only it wears the Red ring. */
+  selectedStation?: "start" | "end" | "dot" | null;
   showHandles: (id: number) => boolean;
   /** Time stamp for absolute minutes (Home: wall clock; Group: relative). */
   stamp: (abs: number) => string;
@@ -239,7 +241,11 @@ function bandJunctions<R>(band: LaneBand<R>, bc: BodyContext<R>, accent: string)
   const layout = layoutJunctions(spans, (lane) => laneSpineX(lane), bc.softJoin);
   const nodes = layout.nodes.filter((n) => band.ownsJunction(n.minutes));
   const bridges = layout.bridges.filter((b) => band.ownsJunction(b.minutes));
-  for (const node of nodes) node.cx = stations.get(node.ownerId)?.xOf(node.lane) ?? laneSpineX(node.lane);
+  const endMinutes = new Map(spans.map((sp) => [sp.id, sp.end]));
+  for (const node of nodes) {
+    const atEnd = Math.abs((endMinutes.get(node.ownerId) ?? Number.NaN) - node.minutes) < JUNCTION_EPS;
+    node.cx = stations.get(node.ownerId)?.xOf(node.lane, atEnd) ?? laneSpineX(node.lane);
+  }
   for (const bridge of bridges) placeBridge(bridge, nodes);
   return { nodes, bridges };
 }
@@ -306,6 +312,7 @@ function paintBandEntry<R>(
     startLabel: bc.stamp(en.startAbs),
     endLabel: bc.stamp(en.endAbs),
     selected,
+    selectedStation: selected ? bc.selectedStation : null,
     omitStartDisc: omit.omitStart,
     omitEndDisc: omit.omitEnd,
     openStart: en.seg.openTop,

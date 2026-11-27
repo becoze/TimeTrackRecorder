@@ -1,0 +1,70 @@
+// How a station moves (V3.4 T65): where a dropped station lands, the part it holds, the bend.
+import { describe, expect, test } from "vitest";
+import {
+  bendAbs,
+  placeStation,
+  stationFields,
+  stationOfZone,
+  stationPart,
+  type StationSpan,
+} from "../../src/lib/timeline/stationMoves";
+
+const straight: StationSpan = { startAbs: 600, endAbs: 720, startCol: 0, endCol: 0, turnMin: null };
+const turned: StationSpan = { startAbs: 600, endAbs: 720, startCol: 0, endCol: 2, turnMin: 30 };
+
+describe("stationOfZone (Q2)", () => {
+  test("a ring selects its own station, a body the end, a Dot itself", () => {
+    expect(stationOfZone("endpoint-start", false)).toBe("start");
+    expect(stationOfZone("expand-start", false)).toBe("start");
+    expect(stationOfZone("endpoint-end", false)).toBe("end");
+    expect(stationOfZone("body", false)).toBe("end");
+    expect(stationOfZone("dot", false)).toBe("dot");
+    expect(stationOfZone("endpoint-start", true)).toBe("dot");
+  });
+});
+
+describe("placeStation (Q4, Q6, Q7)", () => {
+  test("a straight Line turning gets its bend in the middle", () => {
+    expect(placeStation(straight, "start", 590, 2)).toEqual({ startAbs: 590, endAbs: 720, startCol: 2, endCol: 0, turnMin: null });
+  });
+
+  test("a station back in the other's column straightens the Line and clears the bend", () => {
+    expect(placeStation(turned, "end", 730, 0)).toEqual({ startAbs: 600, endAbs: 730, startCol: 0, endCol: 0, turnMin: null });
+  });
+
+  test("a turned Line keeps a stored bend where it was on the clock", () => {
+    // The bend sits at 630; the start moves 10 minutes earlier, so it is 40 minutes after the start.
+    expect(placeStation(turned, "start", 590, 0).turnMin).toBe(40);
+    // The end moving keeps it 30 minutes after the start.
+    expect(placeStation(turned, "end", 700, 2).turnMin).toBe(30);
+  });
+
+  test("the bend stays inside the Line, and a station never crosses the other", () => {
+    expect(placeStation(turned, "start", 650, 0)).toEqual({ startAbs: 650, endAbs: 720, startCol: 0, endCol: 2, turnMin: 0 });
+    expect(placeStation(turned, "end", 620, 2)).toEqual({ startAbs: 600, endAbs: 620, startCol: 0, endCol: 2, turnMin: 20 });
+    expect(placeStation(turned, "start", 800, 0).startAbs).toBe(720);
+    expect(placeStation(turned, "end", 500, 2).endAbs).toBe(600);
+  });
+
+  test("a turned Line with its bend in the middle keeps it in the middle", () => {
+    expect(placeStation({ ...turned, turnMin: null }, "start", 590, 0).turnMin).toBeNull();
+  });
+});
+
+describe("stationPart and bendAbs (Q4)", () => {
+  test("a straight Line holds its whole span; a turned one splits at its bend", () => {
+    expect(stationPart(straight, "start")).toEqual({ start: 600, end: 720 });
+    expect(stationPart(turned, "start")).toEqual({ start: 600, end: 630 });
+    expect(stationPart(turned, "end")).toEqual({ start: 630, end: 720 });
+    expect(bendAbs({ ...turned, turnMin: null })).toBe(660);
+    expect(bendAbs({ ...turned, turnMin: 500 })).toBe(720);
+  });
+});
+
+describe("stationFields", () => {
+  test("a drop's columns and bend as row fields; absent ones stay out", () => {
+    expect(stationFields({})).toEqual({});
+    expect(stationFields({ columns: { startCol: 1, endCol: 2 }, turnMin: null })).toEqual({ start_col: 1, end_col: 2, turn_min: null });
+    expect(stationFields({ turnMin: 15 })).toEqual({ turn_min: 15 });
+  });
+});

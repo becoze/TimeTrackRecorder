@@ -48,7 +48,8 @@ export type GestureHost = {
     spineX?: number,
   ) => Promise<{ id: number } | void>;
   onInvalidate: () => void;
-  onSelect: (id: number) => void;
+  /** A press on an activity, with the zone it hit (a station, the body), V3.4 T65 Q2. */
+  onSelect: (id: number, zone: KitHitZone | "menu") => void;
   onEmptyDown: () => void;
   /** Sandbox spacer above 0h: no draw / precision. */
   rejectCreateAt?: (contentY: number) => boolean;
@@ -62,6 +63,8 @@ export type GestureHost = {
   blockEndDrag?: (id: number) => boolean;
   /** Locked plan member: do not start resize-start. */
   blockStartDrag?: (id: number) => boolean;
+  /** A plan member's station (V3.4 T65 Q26): its drag moves the column only, never the time. */
+  lockStationTime?: (id: number) => boolean;
   setHoverCursor: (zone: string | null) => void;
   /** After the session mutates scrollTop (edge auto-scroll). */
   onEdgeScroll?: () => void;
@@ -202,10 +205,12 @@ export function useCanvasGestures(host: GestureHost) {
     const span = host.getSpan(aoId);
     if (!span) return;
     const isDot = Math.abs(span.endAbs - span.startAbs) < 0.01;
+    const mode = manipModeFromZone(zone, isDot);
     manip.value = {
       id: aoId,
-      mode: manipModeFromZone(zone, isDot),
+      mode,
       keepDoing: !!span.keepDoing,
+      timeLocked: (mode === "resize-start" || mode === "resize-end") && !!host.lockStationTime?.(aoId),
       originStartAbs: span.startAbs,
       originEndAbs: span.endAbs,
       pointerOriginAbs: pointerAbs,
@@ -355,7 +360,7 @@ export function useCanvasGestures(host: GestureHost) {
     hit: HitResult | { id: number; zone: "menu" },
   ) {
     if (precision.value.phase !== "idle") abortPrecision();
-    host.onSelect(hit.id);
+    host.onSelect(hit.id, hit.zone);
     if (hit.zone === "menu") {
       host.onSpecialHit?.(hit.id, "menu");
       host.onInvalidate();

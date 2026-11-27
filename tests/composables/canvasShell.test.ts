@@ -176,7 +176,7 @@ function mountShell(rows: Row[], patch: Partial<CanvasShellOptions<Row>> = {}) {
     storedSpan: (id) => {
       const row = rows.find((r) => r.id === id);
       return row
-        ? { startAbs: row.start, endAbs: row.end, uuid: `u${id}`, keepDoing: false, startCol: row.col?.[0] ?? null, endCol: row.col?.[1] ?? null }
+        ? { startAbs: row.start, endAbs: row.end, uuid: `u${id}`, keepDoing: false, startCol: row.col?.[0] ?? null, endCol: row.col?.[1] ?? null, turnMin: null }
         : null;
     },
     persistCreate: async (start, end, column) => {
@@ -489,6 +489,68 @@ describe("useCanvasShell", () => {
     expect(both.settledColumns).toEqual([{ startCol: 2, endCol: 2 }]);
   });
 
+  describe("stations (V3.4 T65)", () => {
+    /** Press a station at (column, minute), drag to another, release; frames and saves run. */
+    async function dragStation(s: ReturnType<typeof mountShell>, from: [number, number], to: [number, number]) {
+      s.scroll.down(laneSpineX(from[0]), y(from[1]));
+      s.scroll.move(laneSpineX(to[0]), y(to[1]));
+      await s.scroll.up(laneSpineX(to[0]), y(to[1]));
+      runFrames(2);
+      await flush();
+    }
+    const turns: (number | null | undefined)[] = [];
+
+    test("a press picks the station; a body press the end; the selection clears it (Q2)", async () => {
+      let selected: number | null = null;
+      const s = mountShell([{ id: 1, start: 300, end: 420, topic: "A", col: [0, 0] }], {
+        selectedId: () => selected,
+        onSelect: (id) => (selected = id),
+      });
+      s.scroll.down(laneSpineX(0), y(300));
+      await s.scroll.up(laneSpineX(0), y(300));
+      expect(s.shell.selectedStation()).toEqual({ id: 1, station: "start" });
+      s.scroll.down(laneSpineX(0), y(360));
+      await s.scroll.up(laneSpineX(0), y(360));
+      expect(s.shell.selectedStation()).toEqual({ id: 1, station: "end" });
+      selected = null;
+      expect(s.shell.selectedStation()).toBeNull();
+    });
+
+    test("a station dragged sideways takes the column there: the Line turns, its time and bend stay (Q4, Q6)", async () => {
+      const s = mountShell([{ id: 1, start: 300, end: 420, topic: "A", col: [0, 0] }], {
+        persistSettle: async (settled) => {
+          s.persisted.push({ start: settled.commitStartAbs, end: settled.commitEndAbs });
+          s.settledColumns.push(settled.columns);
+          turns.push(settled.turnMin);
+        },
+      });
+      await dragStation(s, [0, 300], [2, 300]);
+      expect(s.persisted).toEqual([{ start: 300, end: 420 }]);
+      expect(s.settledColumns).toEqual([{ startCol: 2, endCol: 0 }]);
+      expect(turns).toEqual([undefined]); // the bend stays in the middle
+    });
+
+    test("a station dropped in a taken column takes the nearest free one over the part it holds (Q4)", async () => {
+      // B holds column 2 from 300 to 340: the start's part (300 to the bend at 360) is taken there.
+      const s = mountShell([
+        { id: 1, start: 300, end: 420, topic: "A", col: [0, 0] },
+        { id: 2, start: 300, end: 340, topic: "B", col: [2, 2] },
+      ]);
+      await dragStation(s, [0, 300], [2, 300]);
+      expect(s.settledColumns).toEqual([{ startCol: 1, endCol: 0 }]);
+    });
+
+    test("a plan member's station moves only sideways; its time stays (Q26)", async () => {
+      const s = mountShell([{ id: 1, start: 300, end: 420, topic: "A", col: [0, 0] }], {
+        lockStationTime: () => true,
+        commitSnap: (m, step) => planDragCommit(m, step),
+      });
+      await dragStation(s, [0, 420], [3, 450]);
+      expect(s.persisted).toEqual([{ start: 300, end: 420 }]);
+      expect(s.settledColumns).toEqual([{ startCol: 0, endCol: 3 }]);
+    });
+  });
+
   describe("the motion core in the shell (V3.4 T62 A13)", () => {
     let clock = 1000;
     beforeEach(() => {
@@ -620,6 +682,34 @@ describe("useCanvasShell", () => {
       await s.scroll.up(laneSpineX(1) + 15, y(330));
       frame(s);
       expect(s.shell.displayedX(1)?.startX).toBe(laneSpineX(1));
+    });
+
+    test("a held station follows the pointer freely; the other stays put; the columns wait for the drop (T65)", async () => {
+      const s = mountShell([{ id: 1, start: 300, end: 420, topic: "A", col: [0, 0] }]);
+      const rest = () => {
+        for (let i = 0; i < 30; i++) frame(s); // the follow spring comes to rest (~120 ms)
+        const d = s.shell.displayedX(1);
+        return d && { startX: Math.round(d.startX), endX: Math.round(d.endX) };
+      };
+      s.shell.startLoop();
+      frame(s);
+      s.scroll.down(laneSpineX(0), y(420));
+      s.scroll.move(laneSpineX(0) + 12, y(420)); // still in its own column: no pull to the column's centre
+      expect(rest()).toEqual({ startX: laneSpineX(0), endX: laneSpineX(0) + 12 });
+      s.scroll.move(laneSpineX(1) + 9, y(420)); // into the next column: the start does not follow, nor jump
+      expect(rest()).toEqual({ startX: laneSpineX(0), endX: laneSpineX(1) + 9 });
+      await s.scroll.up(laneSpineX(1) + 9, y(420));
+      expect(s.settledColumns).toEqual([{ startCol: 0, endCol: 1 }]);
+    });
+
+    test("a station dragged only in time stays on its spine", () => {
+      const s = mountShell([{ id: 1, start: 300, end: 420, topic: "A", col: [0, 0] }]);
+      s.shell.startLoop();
+      frame(s);
+      s.scroll.down(laneSpineX(0) + 4, y(420));
+      s.scroll.move(laneSpineX(0) + 4, y(440));
+      for (let i = 0; i < 30; i++) frame(s);
+      expect(s.shell.displayedX(1)).toEqual({ startX: laneSpineX(0), endX: laneSpineX(0) });
     });
   });
 });

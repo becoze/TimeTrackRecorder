@@ -16,6 +16,7 @@ import { formatRelHourLabel, formatRelStamp } from "../../lib/timeline/relAxis";
 import { MINUTES_PER_DAY } from "../../lib/timeline/timeMath";
 import type { GroupTemplateMember } from "../../lib/models/types";
 import type { StepHint } from "../../lib/history/step";
+import { stationFields } from "../../lib/timeline/stationMoves";
 
 const props = defineProps<{
   groupId: number;
@@ -128,20 +129,11 @@ const groupGrid: GridStyle = {
   beforeDays: paintOutsideWorkspace,
 };
 
-/** A settled move or resize, with the columns of a sideways drop in the same write (V3.4 T62). */
-/** A settled move or resize, held in the member's position session (V3.4 T68). */
-function holdSpan(id: number, startAbs: number, endAbs: number, columns: DropCommit["columns"], hint: StepHint | null) {
-  const start = clampAbs(Math.min(startAbs, endAbs));
-  const end = clampAbs(Math.max(startAbs, endAbs));
-  holdMember(
-    id,
-    {
-      offset_min: start,
-      duration_min: Math.max(0, end - start),
-      ...(columns ? { start_col: columns.startCol, end_col: columns.endCol } : {}),
-    },
-    hint,
-  );
+/** A settled move or resize, with a drop's columns and bend, held in the member's position session (V3.4 T68, T65). */
+function holdSpan(settled: DropCommit, hint: StepHint | null) {
+  const start = clampAbs(Math.min(settled.commitStartAbs, settled.commitEndAbs));
+  const end = clampAbs(Math.max(settled.commitStartAbs, settled.commitEndAbs));
+  holdMember(settled.id, { offset_min: start, duration_min: Math.max(0, end - start), ...stationFields(settled) }, hint);
 }
 
 const shell = useCanvasShell<GroupTemplateMember>({
@@ -175,6 +167,7 @@ const shell = useCanvasShell<GroupTemplateMember>({
       keepDoing: false,
       startCol: row.start_col,
       endCol: row.end_col,
+      turnMin: row.turn_min,
     };
   },
   persistCreate: async (startAbs, endAbs, column) => {
@@ -192,7 +185,7 @@ const shell = useCanvasShell<GroupTemplateMember>({
   },
   persistSettle: async (settled) => {
     const partner = settled.joinedTo == null ? undefined : props.members.find((m) => m.id === settled.joinedTo);
-    holdSpan(settled.id, settled.commitStartAbs, settled.commitEndAbs, settled.columns, partner ? { verb: "join", partner } : null);
+    holdSpan(settled, partner ? { verb: "join", partner } : null);
   },
   onSelect: (id) => emit("select", id),
   onEmptyDown: () => emit("empty"),

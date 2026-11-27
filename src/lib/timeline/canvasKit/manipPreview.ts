@@ -15,6 +15,11 @@ import type { Clock, ManipState } from "./types";
 
 /** The previewed range for the pointer at `curAbs`, per mode (written onto `manip`). */
 function previewRange(manip: ManipState, clock: Clock, curAbs: number): void {
+  if (manip.timeLocked) {
+    manip.previewStartAbs = manip.originStartAbs;
+    manip.previewEndAbs = manip.originEndAbs;
+    return;
+  }
   switch (manip.mode) {
     case "move": {
       // Keep the duration; stop at 0 and at the end of the axis.
@@ -49,7 +54,7 @@ function previewRange(manip: ManipState, clock: Clock, curAbs: number): void {
   }
 }
 
-/** A move or Dot drag follows the pointer's lane; a sideways drag past the threshold marks a lane move. */
+/** Every drag follows the pointer's lane (a station drag too, V3.4 T65 Q4); past the threshold it marks a lane move. */
 function previewLane(manip: ManipState, contentX: number, clientDx: number, cssW: number): void {
   manip.previewSpineX = spineXFromContentX(
     contentX,
@@ -90,7 +95,5 @@ export function applyManipPreview(
     manip.moved = true;
   }
   previewRange(manip, clock, curAbs);
-  if (manip.mode === "move" || manip.mode === "dot") {
-    previewLane(manip, contentX, clientX - originClientX, cssW);
-  }
+  previewLane(manip, contentX, clientX - originClientX, cssW);
 }

@@ -41,6 +41,8 @@ export type ManipState = {
   mode: ManipMode;
   /** Home Doing open-end: persist keeps the sentinel. Sandbox always false. */
   keepDoing: boolean;
+  /** A plan member's station (V3.4 T65 Q26): its time stays; only its column moves. */
+  timeLocked: boolean;
   originStartAbs: number;
   originEndAbs: number;
   pointerOriginAbs: number;
