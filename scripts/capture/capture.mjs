@@ -485,6 +485,18 @@ async function homeScenes(page, manifest, dir) {
     await page.mouse.click(c.x(0), c.y(hm("11:30")));
     await page.mouse.move(c.x(3), c.y(hm("13:00")));
   });
+  // Station menus (V3.4 T65): Deep work's end ring selected, both stations' menus (Auto), the label
+  // slid aside; the running Doing's start selected, its end showing pause alone.
+  await scene(page, dir, "home-station-menus", async () => {
+    const c = await openPointer();
+    await page.mouse.click(c.x(0), c.y(hm("10:30")));
+    await page.mouse.move(c.x(4), c.y(hm("13:00")));
+  });
+  await scene(page, dir, "home-station-doing", async () => {
+    const c = await openDoing();
+    await page.mouse.click(c.x(0), c.y(hm("11:00")));
+    await page.mouse.move(c.x(4), c.y(hm("13:00")));
+  });
   // The toast stack (V3.2 T50): one toast of each kind from the dev preview (Ctrl+Shift+T). The pointer
   // rests on the stack, which pauses the info and success timers; every toast is closed afterwards.
   await scene(page, dir, "toast-kinds", async () => {
@@ -646,6 +658,13 @@ async function groupScenes(page, manifest, dir) {
   await scene(page, dir, "sandbox-history", async () => {
     const c = await at50();
     return showHistory(page, { x: c.x(0), y: c.y(hm("07:30")) }, { x: c.x(0), y: c.y(hm("08:00")) }, { x: c.x(0), y: c.y(hm("08:30")) });
+  });
+
+  // Station menus (V3.4 T65): Wake's Dot selected: ▲ / ▼, and the grip and Spread (no Now or play here).
+  await scene(page, dir, "sandbox-station-menus", async () => {
+    const c = await at50();
+    await page.mouse.click(c.x(0), c.y(hm("06:00")));
+    await page.mouse.move(c.x(4), c.y(hm("09:00")));
   });
 
   // Day rail and camera (T42).

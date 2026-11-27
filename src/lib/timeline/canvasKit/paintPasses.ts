@@ -288,16 +288,18 @@ function paintBandEntry<R>(
 ) {
   const lane = bc.lanes.get(en.id);
   if (lane === undefined) return;
-  const st = stationsOf(en, lane, bc.displayedX(en.id), bc.columnsOf?.(en));
+  const shown = bc.displayedX(en.id);
+  const st = stationsOf(en, lane, shown, bc.columnsOf?.(en));
   const spine = st.xOf(st.lane);
   const x = spine - SPINE_X;
+  const slide = shown?.labelX ?? 0; // out while its station menus show (V3.4 T65)
   const full = { start: en.startAbs - band.dayStartAbs, end: en.endAbs - band.dayStartAbs };
   const rail = railOf(band, en, st);
   const omit = rail
     ? junctionOmitFlags(en.id, full.start, full.end, nodes, rail[0].x, rail[rail.length - 1].x)
     : junctionOmitFlags(en.id, full.start, full.end, nodes, spine);
   const { drawY0, drawY1 } = stretchToJoins(band, en, full, omit, nodes);
-  const labelSpine = labelSpineX(rail, spine, Math.min(drawY0, drawY1));
+  const labelSpine = labelSpineX(rail, spine, Math.min(drawY0, drawY1)) + slide;
   const isDot = en.seg.isDot;
   const selected = bc.selectedId === en.id;
   const fill = en.colour || frame.c.accent;
@@ -321,7 +323,7 @@ function paintBandEntry<R>(
     c: { select: c.select, text: c.text, muted: c.muted },
     paintDoing: bc.hooks.blockDoing?.(frame, en, selected),
     rail,
-    ...(rail ? { labelSpineX: labelSpine } : {}),
+    ...(rail || slide ? { labelSpineX: labelSpine } : {}),
   });
   bc.hooks.afterEntry?.(frame, en, {
     spine,

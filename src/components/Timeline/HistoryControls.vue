@@ -7,6 +7,7 @@ import { computed, onMounted, onUnmounted, ref } from "vue";
 import Icon from "../ui/Icon.vue";
 import HistoryPanel from "./HistoryPanel.vue";
 import { useCanvasHistory } from "../../composables/useCanvasHistory";
+import { overlayOwnsKeys } from "../../composables/keyGuard";
 import { useReduceMotion } from "../../composables/useReduceMotion";
 
 const props = defineProps<{ historyKey: string }>();
@@ -36,9 +37,9 @@ function isTyping(target: EventTarget | null): boolean {
   return !!el && (el.isContentEditable || el.closest?.("input, textarea, select") != null);
 }
 
-/** A dialog, an open picker or a delete confirm owns the keyboard for now (R6). */
+/** A held pointer, or a dialog, an open picker or a delete confirm, owns the keyboard for now (R6). */
 function busy(): boolean {
-  return pointerHeld || document.querySelector('[role="dialog"], .picker--raised, .del--open') != null;
+  return pointerHeld || overlayOwnsKeys();
 }
 
 function onKeydown(e: KeyboardEvent) {

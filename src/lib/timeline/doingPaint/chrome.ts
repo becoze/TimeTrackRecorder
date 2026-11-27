@@ -1,9 +1,9 @@
 import { canvasPaper } from "../canvasKit/font";
-import { addArrowPath, arrowVerts, roundedPolygon } from "./geometry";
+import { addArrowPath, arrowVerts } from "./geometry";
 import { paintThroughJoint } from "./joint";
 import { railOutline } from "./path";
 import { strokeRailBetween, xAtY } from "../linePath";
-import type { DoingChromeSpec, DoingMetrics, PlayHit } from "./types";
+import type { DoingChromeSpec } from "./types";
 
 /**
  * The selection mark's centre line (2px wide): 3.5px out from the start ring, 1.75px from the head.
@@ -141,37 +141,4 @@ export function paintDoingChrome(spec: DoingChromeSpec): void {
   // Handed to the caller to draw last, over the pulse and trucks (T51 F2); else drawn now.
   if (spec.deferSelection) spec.deferSelection((c) => paintDoingSelection(c, spec));
   else paintDoingSelection(ctx, spec);
-}
-
-/**
- * One mini-menu button left of the selected activity's end, in the activity colour:
- * play (start Doing) is a rounded triangle, pause (stop Doing) two rounded bars in the same box.
- */
-export function paintMenuButton(
-  ctx: CanvasRenderingContext2D,
-  item: "play" | "pause",
-  cx: number,
-  yEnd: number,
-  colour: string,
-  metrics: DoingMetrics,
-): PlayHit {
-  const px = cx - metrics.dotR - 14;
-  const shapes =
-    item === "play"
-      ? [{ pts: [{ x: px - 5, y: yEnd - 7 }, { x: px + 7, y: yEnd }, { x: px - 5, y: yEnd + 7 }], r: 7 }]
-      : [px - 5, px + 3].map((left) => ({
-          pts: [
-            { x: left, y: yEnd - 7 },
-            { x: left + 4, y: yEnd - 7 },
-            { x: left + 4, y: yEnd + 7 },
-            { x: left, y: yEnd + 7 },
-          ],
-          r: 2,
-        }));
-  ctx.fillStyle = colour;
-  for (const shape of shapes) {
-    roundedPolygon(ctx, shape.pts, shape.r * metrics.roundFrac);
-    ctx.fill();
-  }
-  return { x: px, y: yEnd, r: 12 };
 }

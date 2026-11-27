@@ -6,6 +6,8 @@ import { onUnmounted, ref, watch, type Ref } from "vue";
 import { useCanvasGestures, type GestureHost } from "./useCanvasGestures";
 import { useCanvasMotion } from "./useCanvasMotion";
 import { endSession } from "./positionSession";
+import { overlayOwnsKeys } from "./keyGuard";
+import { createStationMenus, type MenuAnchors } from "./stationMenus";
 import type { CreateMethod } from "./useCreateMethod";
 import { buildLoadInRoster, createAxisLoadIn } from "../lib/timeline/canvasKit/axisLoadIn";
 import type { BandSource, CanvasEntry, LaneBand } from "../lib/timeline/canvasKit/bands";
@@ -38,6 +40,7 @@ import { prefersReducedMotion } from "../lib/timeline/spring";
 import { dayHeightPx, hourHeightPx, hourLabelStep, showHalfHourTicks, snapStepFor } from "../lib/timeline/timeMath";
 import { registerCreateAbort } from "../lib/desktop/homeBack";
 import { placeStation, stationOfZone, stationPart, type StationKey, type StationSpan } from "../lib/timeline/stationMoves";
+import { MENU_LABEL_SHIFT_PX, type MenuAction } from "../lib/timeline/stationMenu";
 
 /** The camera a canvas scrolls and zooms with (Home: date axis; Group: relative days). */
 export interface CanvasCamera {
@@ -139,6 +142,12 @@ export interface CanvasShellOptions<R> {
   rejectCreateAt?: GestureHost["rejectCreateAt"];
   /** Keep painting every frame (Home: a Doing charge is live). */
   keepDrawing?: () => boolean;
+  /** Home's now, absolute minutes: the station menus' Now (V3.4 T65 Q10; the sandbox has none). */
+  nowAbs?: () => number;
+  /** Doing may start on this row (`canStartDoing`): its menus show play (Home). */
+  canPlay?: (id: number) => boolean;
+  /** Play or pause from a station menu (Home, T65 Q16). */
+  onDoing?: (id: number, action: "play" | "pause") => void;
   hooks?: ShellHooks<R>;
 }
 
@@ -192,6 +201,12 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     return { id, station: "end" };
   }
 
+  /** Makes a station the selected one (a menu click, Tab; T65 Q47, Q21). */
+  function pickStation(id: number, station: StationKey) {
+    picked.value = { id, station };
+    invalidate();
+  }
+
   /** A press on an activity picks its station, then selects it. */
   function onSelectHit(id: number, zone: string) {
     if (zone !== "menu") picked.value = { id, station: stationOfZone(zone, isDotNow(id)) };
@@ -231,6 +246,17 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   }
 
   /**
+   * A held row's stations on the pointer (G1). A station follows it sideways only once it has left
+   * its press (T65); a time-only drag keeps it on its spine. Its column is decided at the drop.
+   */
+  function heldX(m: ManipState | null, startX: number, endX: number): { startX: number; endX: number } {
+    if (m?.previewSpineX == null) return { startX, endX };
+    if (m.mode === "resize-start") return { startX: m.laneMoved ? m.previewSpineX : startX, endX };
+    if (m.mode === "resize-end") return { startX, endX: m.laneMoved ? m.previewSpineX : endX };
+    return { startX: m.previewSpineX, endX: m.previewSpineX + endX - startX };
+  }
+
+  /**
    * Where a row should be (A13.2): the drag preview while held (its rail on the pointer, G1); a
    * drop's pending span and columns until the store mirrors them; else its stored row. A running
    * Doing's end is now itself, never on a spring. A row not placed yet has no column to aim at
@@ -243,20 +269,10 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     const span = m ? { startAbs: m.previewStartAbs, endAbs: m.previewEndAbs } : (pendingSpans.get(id) ?? stored);
     const cols = pendingColumns.get(id) ?? { startCol: stored.startCol, endCol: stored.endCol };
     const startCol = cols.startCol ?? 0;
-    let startX = laneSpineX(startCol);
-    let endX = laneSpineX(cols.endCol ?? startCol);
-    if (m?.previewSpineX != null) {
-      // A station follows the pointer sideways only once it has left its column's press (T65); a
-      // time-only drag keeps it on its spine. Its column is decided at the drop, never mid-drag.
-      if (m.mode === "resize-start") startX = m.laneMoved ? m.previewSpineX : startX;
-      else if (m.mode === "resize-end") endX = m.laneMoved ? m.previewSpineX : endX;
-      else {
-        endX = m.previewSpineX + endX - startX;
-        startX = m.previewSpineX;
-      }
-    }
+    const { startX, endX } = heldX(m, laneSpineX(startCol), laneSpineX(cols.endCol ?? startCol));
+    const labelX = menusOn(id) ? MENU_LABEL_SHIFT_PX : 0; // the label makes room for the menus (T64 Q21)
     return {
-      target: { startX, endX, startAbs: Math.min(span.startAbs, span.endAbs), endAbs: Math.max(span.startAbs, span.endAbs) },
+      target: { startX, endX, startAbs: Math.min(span.startAbs, span.endAbs), endAbs: Math.max(span.startAbs, span.endAbs), labelX },
       exactEnd: stored.keepDoing && !m,
       placed: cols.startCol != null,
     };
@@ -274,11 +290,11 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     return shown;
   }
 
-  /** Where a row's two stations are shown now; null for a row not placed yet (drawn in its band's column). */
-  function displayedX(id: number): { startX: number; endX: number } | null {
+  /** Where a row's two stations are shown now, and its label's slide; null for a row not placed yet (drawn in its band's column). */
+  function displayedX(id: number): { startX: number; endX: number; labelX: number } | null {
     const shown = shownOf(id);
     if (!shown || targetOf(id)?.placed === false) return null;
-    return { startX: shown.startX, endX: shown.endX };
+    return { startX: shown.startX, endX: shown.endX, labelX: shown.labelX };
   }
 
   /** After a store change: re-aim the rows on screen, so a change grows or slides from where it was. */
@@ -334,7 +350,8 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
 
   function hitSpan(band: LaneBand<R>, en: CanvasEntry<R>, lane: number): HitSpan {
     const full = { start: en.startAbs - band.dayStartAbs, end: en.endAbs - band.dayStartAbs };
-    const st = stationsOf(en, lane, displayedX(en.id), columnsOf(en));
+    const shown = displayedX(en.id);
+    const st = stationsOf(en, lane, shown, columnsOf(en));
     const spineX = st.xOf(st.lane);
     const rail = railOf(band, en, st);
     return {
@@ -342,7 +359,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
       isDot: en.seg.isDot,
       spineX,
       rail,
-      labelSpineX: labelSpineX(rail, spineX, band.yAt(en.seg.startMinutes)),
+      labelSpineX: labelSpineX(rail, spineX, band.yAt(en.seg.startMinutes)) + (shown?.labelX ?? 0),
       y0: band.yAt(full.start),
       y1: band.yAt(full.end),
       bodyTop: band.yAt(en.seg.startMinutes),
@@ -591,6 +608,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     abortPrecision,
     abortIncompleteCreate,
     onPointerDown,
+    pressBody,
     onPointerMove,
     onPointerUp,
     onPointerCancel,
@@ -627,6 +645,97 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   });
 
   const motion = useCanvasMotion({ onInvalidate: invalidate });
+
+  // ── Station menus (V3.4 T65 Q28, CP-29) ─────────────────────────────────────
+
+  /** Menus hide while any drag runs (Q5), and in day-pick. */
+  function menusHidden(): boolean {
+    return manip.value != null || preview.value != null || precision.value.phase !== "idle" || camera.dayPickActive.value;
+  }
+
+  /** The selected row shows its station menus now. */
+  function menusOn(id: number): boolean {
+    return opts.selectedId() === id && !menusHidden();
+  }
+
+  /** A row's position now, columns resolved (a row not placed yet: its packed column). */
+  function stationSpanOf(id: number) {
+    const s = opts.storedSpan(id);
+    if (!s) return null;
+    const startCol = s.startCol ?? packedLane(id, s.startAbs);
+    return { startAbs: s.startAbs, endAbs: s.endAbs, startCol, endCol: s.endCol ?? startCol, turnMin: s.turnMin, running: s.keepDoing };
+  }
+
+  /** A station move from a menu or a key: one held move, as a drop (T68). */
+  function persistMove(id: number, before: StationSpan, after: StationSpan) {
+    const columnsMoved = after.startCol !== before.startCol || after.endCol !== before.endCol;
+    void opts.persistSettle({
+      id,
+      commitStartAbs: after.startAbs,
+      commitEndAbs: after.endAbs,
+      originStartAbs: before.startAbs,
+      originEndAbs: before.endAbs,
+      ...(columnsMoved ? { columns: { startCol: after.startCol, endCol: after.endCol } } : {}),
+      ...(after.turnMin === before.turnMin ? {} : { turnMin: after.turnMin }),
+    });
+    invalidate();
+  }
+
+  const stationMenus = createStationMenus({
+    selected: () => {
+      const s = selectedStation();
+      return s && { id: s.id, station: s.station };
+    },
+    pick: pickStation,
+    span: stationSpanOf,
+    timesLocked: (id) => !!opts.lockStationTime?.(id),
+    range: () => ({ min: 0, max: opts.clock.maxAbs() }),
+    nowAbs: opts.nowAbs,
+    canPlay: opts.canPlay,
+    onDoing: opts.onDoing,
+    persist: persistMove,
+  });
+
+  /** Where the selected row's stations are shown this frame (view px), or null while the menus hide. */
+  function menuAnchors(frame: PaintFrame): MenuAnchors {
+    const id = opts.selectedId();
+    if (id == null || menusHidden()) return null;
+    const shown = shownOf(id);
+    if (!shown) return null;
+    const x = displayedX(id) ?? { startX: laneSpineX(packedLane(id, shown.startAbs)), endX: laneSpineX(packedLane(id, shown.startAbs)) };
+    return { id, start: { x: x.startX, y: frame.yView(shown.startAbs) }, end: { x: x.endX, y: frame.yView(shown.endAbs) } };
+  }
+
+  /** The keys work with focus on the canvas or its menus (Q46): the canvas takes it on a press, no ring. */
+  function focusCanvas() {
+    scrollEl.value?.focus({ preventScroll: true });
+  }
+
+  /** A station menu button (Q47: its station becomes the selected one). */
+  function menuAct(station: StationKey, action: MenuAction, shift: boolean) {
+    const id = opts.selectedId();
+    if (id == null) return;
+    focusCanvas();
+    stationMenus.act(id, station, action, shift);
+  }
+
+  /** A press on a menu's grip drags the whole row, as its body does (Q8). */
+  function gripDown(e: PointerEvent, station: StationKey) {
+    const id = opts.selectedId();
+    const el = scrollEl.value;
+    const shown = id == null ? null : displayedX(id);
+    if (id == null || !el) return;
+    focusCanvas();
+    const pointerX = e.clientX - el.getBoundingClientRect().left;
+    pressBody(e, id, shown ? shown.startX - pointerX : 0);
+    pickStation(id, station);
+  }
+
+  /** ↑ / ↓ and Tab on the canvas or its menus (Q21, Q46); undo's guard, and nothing mid-drag. */
+  function onStationKey(e: KeyboardEvent) {
+    if (manip.value != null || overlayOwnsKeys()) return;
+    if (stationMenus.onKey(e)) invalidate();
+  }
 
   // ── Paint ──────────────────────────────────────────────────────────────────
 
@@ -728,6 +837,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     motion.pruneAfterPaint();
     hooks.afterBodies?.(frame);
     paintLiveChrome(frame);
+    stationMenus.update(menuAnchors(frame), frame.cssH);
     return true;
   }
 
@@ -805,6 +915,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
 
   function onCanvasPointerDown(e: PointerEvent) {
     scrollCoast.stop();
+    focusCanvas();
     onPointerDown(e);
   }
 
@@ -930,6 +1041,10 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     movingIds: () => [...new Set([...motion.coords.movingIds(), ...pendingSpans.keys()])],
     displayedX,
     selectedStation,
+    menus: stationMenus.view,
+    menuAct,
+    gripDown,
+    onStationKey,
     abortIncompleteCreate,
     invalidate,
     packedLane,

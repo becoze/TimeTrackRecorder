@@ -1,7 +1,9 @@
 <script setup lang="ts">
 // The host both timeline canvases paint into (V3.3 T46): a scroll box with a tall inner box and
 // a sticky canvas that stays in view. The canvas shell owns what happens inside — it reads the
-// two exposed elements. Overlays above the canvas (Home's now cluster) come in through the slot.
+// two exposed elements. Overlays above the canvas (Home's now cluster, the station menus) come in
+// through the slot. The scroll box takes focus on a press (no ring), so the station keys reach the
+// canvas's own keydown on the frame (V3.4 T65 Q46).
 import { ref } from "vue";
 
 defineProps<{
@@ -17,7 +19,7 @@ defineExpose({ scrollEl, canvasEl });
 
 <template>
   <div class="canvas-frame">
-    <div ref="scrollEl" class="canvas-scroll">
+    <div ref="scrollEl" class="canvas-scroll" tabindex="-1">
       <div class="canvas-inner" :style="{ height: `${contentHeight}px` }">
         <canvas ref="canvasEl" class="canvas-el" />
       </div>
@@ -43,6 +45,7 @@ defineExpose({ scrollEl, canvasEl });
   cursor: crosshair;
   touch-action: pan-y;
   scrollbar-width: none;
+  outline: none;
 }
 
 .canvas-scroll::-webkit-scrollbar {

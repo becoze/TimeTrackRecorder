@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import CanvasViewport from "./CanvasViewport.vue";
+import StationMenus from "./StationMenus.vue";
 import { useCanvasShell, type DropCommit } from "../../composables/useCanvasShell";
 import { useGroupCreateMethod } from "../../composables/useGroupCreateMethod";
 import { useGroupMembers } from "../../composables/useGroupMembers";
@@ -231,9 +232,20 @@ onUnmounted(() => {
   stopHistoryReveal();
 });
 
+/** The selected member, for its station menus' colour and name (no Now or play / pause here, T65 Q10). */
+const selectedRow = computed(() => props.members.find((m) => m.id === props.selectedId));
+
 defineExpose({ abortIncompleteCreate: shell.abortIncompleteCreate });
 </script>
 
 <template>
-  <CanvasViewport ref="host" :content-height="contentHeight" />
+  <CanvasViewport ref="host" :content-height="contentHeight" @keydown="shell.onStationKey">
+    <StationMenus
+      :view="shell.menus.value"
+      :colour="selectedRow?.colour ?? ''"
+      :topic="selectedRow?.topic || 'untitled'"
+      @act="shell.menuAct"
+      @grip="shell.gripDown"
+    />
+  </CanvasViewport>
 </template>

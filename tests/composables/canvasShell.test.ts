@@ -44,6 +44,7 @@ function fakeScrollEl() {
     removeEventListener() {},
     getBoundingClientRect: () => ({ left: 0, top: 0 }),
     setPointerCapture() {},
+    focus() {},
   };
   const pointer = (clientX: number, clientY: number) => ({ button: 0, pointerId: 1, clientX, clientY });
   return {
@@ -551,6 +552,142 @@ describe("useCanvasShell", () => {
     });
   });
 
+  describe("station menus (V3.4 T65)", () => {
+    beforeEach(() => vi.stubGlobal("document", { querySelector: () => null }));
+    const key = (k: string, shiftKey = false) =>
+      ({ key: k, shiftKey, altKey: false, ctrlKey: false, metaKey: false, preventDefault() {} }) as unknown as KeyboardEvent;
+    const press = (clientX: number, clientY: number) => ({ button: 0, pointerId: 1, clientX, clientY }) as PointerEvent;
+    const line: Row = { id: 1, start: 300, end: 420, topic: "A", col: [0, 0] };
+    /** A menu's Y as laid out: rounded to a tenth of a pixel. */
+    const menuY = (minutes: number) => Math.round(y(minutes) * 10) / 10;
+    const mount = (rows: Row[], patch: Partial<CanvasShellOptions<Row>> = {}) => {
+      const s = mountShell(rows, { selectedId: () => 1, ...patch });
+      s.shell.startLoop();
+      runFrames(1);
+      return s;
+    };
+
+    test("the selected Line shows both stations' menus where they are drawn (Q28)", () => {
+      const s = mount([line]);
+      expect(s.shell.menus.value).toEqual({
+        id: 1,
+        menus: [
+          { station: "start", x: laneSpineX(0), y: menuY(300), left: ["up", "down"], right: ["grip"] },
+          { station: "end", x: laneSpineX(0), y: menuY(420), left: ["up", "down"], right: ["grip"] },
+        ],
+      });
+    });
+
+    test("Auto: a short Line shows the selected station's menus alone; Home adds Now and play", () => {
+      const s = mount([{ ...line, end: 310 }], { nowAbs: () => 2000, canPlay: () => true });
+      expect(s.shell.menus.value?.menus).toEqual([
+        { station: "end", x: laneSpineX(0), y: menuY(310), left: ["up", "down", "play", "now"], right: ["grip"] },
+      ]);
+    });
+
+    test("menus hide while a drag runs, and the label slides out only while they show (T64 Q21)", () => {
+      const s = mount([line]);
+      expect(s.shell.displayedX(1)?.labelX).toBe(32);
+      s.scroll.down(laneSpineX(0), y(360));
+      s.scroll.move(laneSpineX(0), y(380));
+      runFrames(1);
+      expect(s.shell.menus.value).toBeNull();
+      expect(s.shell.displayedX(1)?.labelX).toBe(0);
+    });
+
+    test("▲ / ▼ hold one move of the station; a menu click selects its station (Q47)", () => {
+      const s = mount([line]);
+      s.shell.menuAct("start", "up", false);
+      s.shell.menuAct("end", "down", true);
+      expect(s.persisted).toEqual([
+        { start: 299, end: 420 },
+        { start: 300, end: 425 },
+      ]);
+      expect(s.shell.selectedStation()).toEqual({ id: 1, station: "end" });
+    });
+
+    test("a start pushed onto its end merges the Line into a Dot (Q19)", () => {
+      const s = mount([{ ...line, end: 301 }]);
+      s.shell.menuAct("start", "down", false);
+      expect(s.persisted).toEqual([{ start: 301, end: 301 }]);
+    });
+
+    test("keys: ↑ / ↓ move the selected station, Shift 5; Tab switches start and end (Q21)", () => {
+      const s = mount([line]);
+      s.shell.onStationKey(key("ArrowDown", true)); // a body selection: the end
+      s.shell.onStationKey(key("Tab"));
+      s.shell.onStationKey(key("ArrowUp"));
+      expect(s.persisted).toEqual([
+        { start: 300, end: 425 },
+        { start: 299, end: 420 },
+      ]);
+    });
+
+    test("a plan member: no left column, and the keys move nothing (Q26, Q53)", () => {
+      const s = mount([line], { lockStationTime: () => true });
+      s.shell.onStationKey(key("ArrowUp"));
+      expect(s.persisted).toEqual([]);
+      expect(s.shell.menus.value?.menus.map((m) => m.left)).toEqual([[], []]);
+    });
+
+    test("Now: the station to now; a running Doing's start a minute before now, never merging (Q13, Q19)", () => {
+      const s = mount([line], { nowAbs: () => 500.6 });
+      s.shell.menuAct("start", "now", false); // past the end: a Dot at now, in the end's column
+      expect(s.persisted).toEqual([{ start: 500, end: 500 }]);
+
+      scope.stop();
+      const running = mount([line], {
+        nowAbs: () => 400.4,
+        storedSpan: () => ({ startAbs: 300, endAbs: 400, uuid: "u1", keepDoing: true, startCol: 0, endCol: 0, turnMin: null }),
+      });
+      expect(running.shell.menus.value?.menus.map((m) => m.left)).toEqual([["up", "down", "now"], ["pause"]]);
+      running.shell.menuAct("start", "now", false);
+      expect(running.persisted).toEqual([{ start: 399, end: 400 }]);
+    });
+
+    test("play and pause go to the canvas; Spread turns a Dot into a 10-minute Line and selects its new station", () => {
+      const doing: string[] = [];
+      const s = mount([{ ...line, end: 300 }], { nowAbs: () => 2000, canPlay: () => true, onDoing: (id, a) => doing.push(`${a}:${id}`) });
+      expect(s.shell.menus.value?.menus).toEqual([
+        { station: "dot", x: laneSpineX(0), y: menuY(300), left: ["up", "down", "play", "now"], right: ["grip", "spread-up", "spread-down"] },
+      ]);
+      s.shell.menuAct("dot", "play", false);
+      s.shell.menuAct("dot", "spread-up", false);
+      s.shell.menuAct("dot", "spread-down", false);
+      expect(doing).toEqual(["play:1"]);
+      expect(s.persisted).toEqual([
+        { start: 290, end: 300 },
+        { start: 300, end: 310 },
+      ]);
+    });
+
+    test("a station off screen hides its menus; keys with Ctrl, or Tab on a Dot, are not the canvas's", () => {
+      const s = mount([{ ...line, end: 600 }]); // the end, at y(600), is below the 1000px view
+      expect(s.shell.menus.value?.menus.map((m) => m.station)).toEqual(["start"]);
+      s.shell.onStationKey({ ...key("ArrowUp"), ctrlKey: true } as KeyboardEvent);
+      s.shell.onStationKey(key("Enter"));
+      expect(s.persisted).toEqual([]);
+
+      scope.stop();
+      const dot = mount([{ ...line, end: 300 }]);
+      dot.shell.onStationKey(key("Tab"));
+      expect(dot.shell.selectedStation()).toEqual({ id: 1, station: "dot" });
+    });
+
+    test("the grip drags the whole row, keeping its offset from the pointer (Q8)", async () => {
+      const s = mount([line]);
+      const gripX = laneSpineX(0) + 28;
+      s.shell.gripDown(press(gripX, y(300)), "start");
+      s.scroll.move(gripX + 64, y(330)); // one column right, 30 minutes later
+      await s.scroll.up(gripX + 64, y(330));
+      runFrames(2);
+      await flush();
+      expect(s.persisted).toEqual([{ start: 330, end: 450 }]);
+      expect(s.settledColumns).toEqual([{ startCol: 1, endCol: 1 }]);
+      expect(s.shell.selectedStation()).toEqual({ id: 1, station: "start" });
+    });
+  });
+
   describe("the motion core in the shell (V3.4 T62 A13)", () => {
     let clock = 1000;
     beforeEach(() => {
@@ -709,7 +846,7 @@ describe("useCanvasShell", () => {
       s.scroll.down(laneSpineX(0) + 4, y(420));
       s.scroll.move(laneSpineX(0) + 4, y(440));
       for (let i = 0; i < 30; i++) frame(s);
-      expect(s.shell.displayedX(1)).toEqual({ startX: laneSpineX(0), endX: laneSpineX(0) });
+      expect(s.shell.displayedX(1)).toEqual({ startX: laneSpineX(0), endX: laneSpineX(0), labelX: 0 });
     });
   });
 });

@@ -73,7 +73,7 @@ function paintDotBlock(ctx: CanvasRenderingContext2D, opts: PaintAoBlockOpts, cx
     ctx.font = canvasFont(13, 700);
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText(truncate(ctx, opts.topic, opts.labelMaxW), cx + DOT_RADIUS + 8, y0);
+    ctx.fillText(truncate(ctx, opts.topic, opts.labelMaxW), (opts.labelSpineX ?? cx) + DOT_RADIUS + 8, y0);
   }
 }
 

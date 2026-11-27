@@ -19,8 +19,8 @@ export interface Stations {
 /** A row's station columns as the canvas shows them now (stored, or a sideways drop's not yet saved). */
 export type ColumnsOf<R> = (en: CanvasEntry<R>) => { startCol: number | null; endCol: number | null };
 
-/** Where a row's two stations are shown now (the motion core's values), or null: at their columns. */
-export type ShownX = { startX: number; endX: number } | null;
+/** Where a row's two stations are shown now (the motion core's values), or null: at their columns; `labelX` its label's slide. */
+export type ShownX = { startX: number; endX: number; labelX?: number } | null;
 
 /**
  * An entry's station columns (as shown: stored, or a drop's pending ones; a row not placed yet takes

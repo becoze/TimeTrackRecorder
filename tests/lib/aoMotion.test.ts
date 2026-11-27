@@ -2,7 +2,7 @@
 import { describe, expect, test } from "vitest";
 import { createAoMotion, type AoCoords } from "../../src/lib/motion/aoMotion";
 
-const at = (x: number, startAbs: number, endAbs: number): AoCoords => ({ startX: x, endX: x, startAbs, endAbs });
+const at = (x: number, startAbs: number, endAbs: number): AoCoords => ({ startX: x, endX: x, startAbs, endAbs, labelX: 0 });
 /** Steps `ms` of time in 16 ms frames. */
 const run = (core: ReturnType<typeof createAoMotion>, ms: number) => {
   for (let t = 0; t < ms; t += 16) core.step(0.016);

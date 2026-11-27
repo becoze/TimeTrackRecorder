@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import CanvasViewport from "./CanvasViewport.vue";
 import NowCluster from "./NowCluster.vue";
+import StationMenus from "./StationMenus.vue";
 import { useActivities } from "../../composables/useActivities";
 import { useCanvasShell, type DropCommit, type ShellHooks } from "../../composables/useCanvasShell";
 import { useCreateMethod } from "../../composables/useCreateMethod";
@@ -33,9 +34,9 @@ import {
   encodeChronologicalSpan,
   fromAbsoluteMinutes,
 } from "../../lib/timeline/aoInterval";
-import { DOING_END, doingMenu, isDoingEnd, type DoingMenuItem } from "../../lib/timeline/doing";
+import { DOING_END, canStartDoing, isDoingEnd } from "../../lib/timeline/doing";
 import { chargingIds, pruneDoingCharge } from "../../lib/timeline/doingPaint/charge";
-import { paintDoingChrome, paintMenuButton } from "../../lib/timeline/doingPaint/chrome";
+import { paintDoingChrome } from "../../lib/timeline/doingPaint/chrome";
 import type { DoingMetrics } from "../../lib/timeline/doingPaint/types";
 import { chargeLive, paintCharges } from "../../lib/timeline/doingPaint/charges";
 import { planDragCommit } from "../../lib/timeline/planMath";
@@ -129,15 +130,6 @@ const DOING_METRICS: DoingMetrics = {
   roundFrac: ROUND_CORNER_FRAC,
   lineW: LINE_STROKE_W,
   ringW: RING_STROKE_W,
-};
-
-/** The selected activity's mini menu button, as painted this frame (no separate armed state). */
-const menuHit: { x: number; y: number; r: number; id: number; item: DoingMenuItem | null } = {
-  x: 0,
-  y: 0,
-  r: 12,
-  id: 0,
-  item: null,
 };
 
 /** Axis day stamp, en-GB style (e.g. "31 Jul"). */
@@ -329,7 +321,7 @@ const homeGrid: GridStyle = {
   dayStamp: paintDayStamp,
 };
 
-// ── Home chrome: Doing, plan wash, mini menu, now line, charges ──────────────
+// ── Home chrome: Doing, plan wash, now line, charges ──────────────────────────
 
 let frameToday = "";
 let frameNowAbs = 0;
@@ -375,16 +367,6 @@ function doingBlock(frame: PaintFrame, en: CanvasEntry<ActivityObject>, selected
     });
 }
 
-/** Mini menu: shown with the selection, left of the end (play / pause per doingMenu). */
-function paintMenu(frame: PaintFrame, en: CanvasEntry<ActivityObject>, geom: EntryGeom, discAtEnd: boolean) {
-  if (selectedId.value !== en.id || !discAtEnd) return;
-  const [item] = doingMenu(en.row, { inPlan: linkOf(en.id) != null });
-  if (!item) return;
-  const y = geom.isDot ? geom.drawY0 : geom.drawY1;
-  const hit = paintMenuButton(frame.ctx, item, xOnEntry(geom, y), y, en.colour || frame.c.accent, DOING_METRICS);
-  Object.assign(menuHit, { x: hit.x, y: hit.y + frame.top, r: hit.r, id: en.id, item });
-}
-
 function paintEntryChrome(frame: PaintFrame, en: CanvasEntry<ActivityObject>, geom: EntryGeom) {
   if (!en.seg.openTop) chargeSpine.set(en.id, geom.spine);
   if (geom.rail) chargeRail.set(en.id, geom.rail);
@@ -417,7 +399,6 @@ function paintEntryChrome(frame: PaintFrame, en: CanvasEntry<ActivityObject>, ge
     if (wrap) addWrap(en.id, wrap);
     if (wrap?.wrapEnd) nowHeads.push(xOnEntry(geom, frame.yView(frameNowAbs)));
   }
-  paintMenu(frame, en, geom, discAtEnd);
 }
 
 function paintNowLineIn(frame: PaintFrame, band: LaneBand<ActivityObject>) {
@@ -449,7 +430,6 @@ function paintHomeCharges(frame: PaintFrame) {
 
 const homeHooks: ShellHooks<ActivityObject> = {
   beginFrame: () => {
-    menuHit.item = null;
     doingWraps = new Map();
     nowHeads = [];
     pendingSelections = [];
@@ -529,20 +509,18 @@ const shell = useCanvasShell<ActivityObject>({
     if (!ao) return;
     shell.settleAfterCreate(id, storedSpanAbs(ao).startAbs, fromSpineX);
   },
-  hitFirst: (contentX, contentY) => {
-    if (menuHit.item == null) return null;
-    const dx = contentX - menuHit.x;
-    const dy = contentY - menuHit.y;
-    return dx * dx + dy * dy <= menuHit.r * menuHit.r ? { id: menuHit.id, zone: "menu" } : null;
+  // The station menus (V3.4 T65): Now, and play / pause where Doing may start or runs (Q15, Q16).
+  nowAbs: () => absoluteMinutes(originDate.value, todayLocal(), minutesOfDay()),
+  canPlay: (id) => {
+    const ao = activityIndex.value.byId.get(id);
+    return !!ao && canStartDoing(ao, { inPlan: linkOf(id) != null });
   },
-  onSpecialHit: (id, zone) => {
-    if (zone !== "menu" || menuHit.item == null || id !== selectedId.value) return false;
-    if (menuHit.item === "play") {
+  onDoing: (id, action) => {
+    if (action === "play") {
       startDoing(id, { inPlan: linkOf(id) != null }).catch((e) => showSaveError(e, "Start Doing failed"));
     } else {
       stopDoing(id).catch((e) => showSaveError(e, "Stop Doing failed"));
     }
-    return true;
   },
   blockEndDrag: (id) => {
     const ao = activities.value.find((a) => a.id === id);
@@ -595,6 +573,9 @@ function revealChanged(ids: number[]) {
   viewport.animateJumpToDate(date, minutes);
 }
 
+/** The selected activity, for its station menus' colour and name. */
+const selectedRow = computed(() => (selectedId.value == null ? undefined : activityIndex.value.byId.get(selectedId.value)));
+
 const stopHistoryReveal = useCanvasHistory().onApplied((key, ids) => {
   if (key === HOME_HISTORY) revealChanged(ids.activity);
 });
@@ -607,7 +588,14 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <CanvasViewport ref="host" :content-height="contentHeight">
+  <CanvasViewport ref="host" :content-height="contentHeight" @keydown="shell.onStationKey">
+    <StationMenus
+      :view="shell.menus.value"
+      :colour="selectedRow?.colour ?? ''"
+      :topic="selectedRow?.topic || 'untitled'"
+      @act="shell.menuAct"
+      @grip="shell.gripDown"
+    />
     <NowCluster
       :viewport-y="nowViewportY"
       :visible="clockVisible"

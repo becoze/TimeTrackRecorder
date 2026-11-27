@@ -47,4 +47,3 @@ export type DoingChargeSpec = {
   rail?: PathPoint[];
 };
 
-export type PlayHit = { x: number; y: number; r: number };

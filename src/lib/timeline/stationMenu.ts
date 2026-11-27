@@ -1,0 +1,90 @@
+// The station menus (V3.4 T65): which buttons a station shows, where each action puts it, and when
+// both stations of the selected Line show theirs. Plain maths on one row's span; the shell turns the
+// results into a held move (T68), the component draws the buttons (T64's pick: A · Bare, Auto, centred).
+import { placeStation, type StationKey, type StationSpan } from "./stationMoves";
+
+/** A menu button, in the order it shows (T64 Q15). */
+export type MenuAction = "up" | "down" | "play" | "pause" | "now" | "grip" | "spread-up" | "spread-down";
+
+/** What a station's menus depend on. */
+export interface MenuFacts {
+  station: StationKey;
+  /** A plan member: its times are the plan's (Q26). */
+  timesLocked: boolean;
+  /** The row is a running Doing: its end is now (Q13). */
+  running: boolean;
+  /** Home: a clock for Now and Doing for play / pause; the sandbox has neither (Q10). */
+  clock: boolean;
+  /** Doing may start here (`canStartDoing`): no play on a future activity or a plan member (Q15). */
+  canPlay: boolean;
+}
+
+/** A station's two columns: left acts on the station, right on the Line (Q9, Q12, Q13, Q15, Q16). */
+export function menuColumns(f: MenuFacts): { left: MenuAction[]; right: MenuAction[] } {
+  // A Doing can always be stopped, a plan member's too (its times stay the plan's).
+  if (f.running && f.station === "end") return { left: ["pause"], right: ["grip"] };
+  if (f.timesLocked) return { left: [], right: ["grip"] };
+  const right: MenuAction[] = f.station === "dot" ? ["grip", "spread-up", "spread-down"] : ["grip"];
+  const left: MenuAction[] = ["up", "down"];
+  if (f.clock && f.station !== "start" && f.canPlay) left.push("play");
+  if (f.clock) left.push("now");
+  return { left, right };
+}
+
+/** ▲ / ▼ move 1 minute, with Shift 5, at any zoom (Q22). */
+export function nudgeMinutes(action: "up" | "down", shift: boolean): number {
+  return (action === "up" ? -1 : 1) * (shift ? 5 : 1);
+}
+
+/** How far a move may go: the canvas's clock, and a running Doing's start a minute before now (Q13). */
+export interface MoveLimits {
+  min: number;
+  max: number;
+  latestStart?: number;
+}
+
+/**
+ * One station to `abs` (Q13, Q19, Q20). A Dot moves whole. A station reaching or crossing the other
+ * merges the Line into a Dot there, in the column of the station that stayed; a running Doing's
+ * start stops a minute before now and never merges. Otherwise the bend rules of a drop (Q6, Q7).
+ */
+export function moveStation(span: StationSpan, station: StationKey, abs: number, limits: MoveLimits): StationSpan {
+  const t = Math.min(limits.max, Math.max(limits.min, abs));
+  if (station === "dot") return { ...span, startAbs: t, endAbs: t };
+  if (station === "start" && limits.latestStart != null) {
+    return placeStation(span, "start", Math.min(t, limits.latestStart), span.startCol);
+  }
+  const crossed = station === "start" ? t >= span.endAbs : t <= span.startAbs;
+  if (crossed) {
+    const col = station === "start" ? span.endCol : span.startCol;
+    return { startAbs: t, endAbs: t, startCol: col, endCol: col, turnMin: null };
+  }
+  return placeStation(span, station, t, station === "start" ? span.startCol : span.endCol);
+}
+
+/** Spread's length (Q29). */
+const SPREAD_MIN = 10;
+
+/** Spread (Q29): a Dot becomes a 10-minute Line ending (up) or starting (down) at it, in its column. */
+export function spreadDot(span: StationSpan, dir: "up" | "down", limits: MoveLimits): StationSpan {
+  const t = span.startAbs;
+  const other = Math.min(limits.max, Math.max(limits.min, dir === "up" ? t - SPREAD_MIN : t + SPREAD_MIN));
+  return dir === "up" ? { ...span, startAbs: other, endAbs: t, turnMin: null } : { ...span, startAbs: t, endAbs: other, turnMin: null };
+}
+
+/** A menu button's size and pitch, px (T64 Q13a). */
+export const MENU_BUTTON_PX = 24;
+/** From a station's centre to its columns' near edges: the ring (8px) and an 8px gap. */
+export const MENU_OFFSET_PX = 16;
+/** How far a Line's label slides right while its menus show: a column and its gap (T64 Q21). */
+export const MENU_LABEL_SHIFT_PX = MENU_BUTTON_PX + 8;
+
+/** A station's menu box height: its taller column. */
+export function menuHeight(cols: { left: unknown[]; right: unknown[] }): number {
+  return MENU_BUTTON_PX * Math.max(cols.left.length, cols.right.length);
+}
+
+/** Auto (T64 Q4, R2d): both stations' menus unless their boxes, each centred on its station, overlap vertically. */
+export function bothMenusFit(a: { y: number; h: number }, b: { y: number; h: number }): boolean {
+  return Math.abs(a.y - b.y) >= (a.h + b.h) / 2;
+}

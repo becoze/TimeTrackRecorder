@@ -1,6 +1,7 @@
 /**
- * The canvas's one motion core (V3.4 T62 A13, G1–G4). Every activity drawn has four coordinates:
- * its start and end station's X (px) and time (absolute minutes). Each has a target, and the value
+ * The canvas's one motion core (V3.4 T62 A13, G1–G4). Every activity drawn has five coordinates:
+ * its start and end station's X (px) and time (absolute minutes), and its label's slide (px) while
+ * its station menus show (T65). Each has a target, and the value
  * shown moves to it on a spring. Every change is "the target moved": a drag (follow), the recenter
  * onto the pointer, a drop's settle and column snap, a time edit, and later Sort, Curve, ▲ / ▼.
  *
@@ -13,10 +14,12 @@ export interface AoCoords {
   endX: number;
   startAbs: number;
   endAbs: number;
+  /** How far the label slides right, px: out while the row's station menus show (V3.4 T65, T64 Q21). */
+  labelX: number;
 }
 
 type Key = keyof AoCoords;
-const KEYS: Key[] = ["startX", "endX", "startAbs", "endAbs"];
+const KEYS: Key[] = ["startX", "endX", "startAbs", "endAbs", "labelX"];
 
 /**
  * - `follow`: a held drag, stiff and critically damped (95% of the way in about 120 ms).
@@ -26,7 +29,9 @@ const KEYS: Key[] = ["startX", "endX", "startAbs", "endAbs"];
 export type MotionKind = "follow" | "settle" | "change";
 
 const FOLLOW: SpringConfig = { stiffness: 1600, damping: 80, mass: 1 };
-const CHANGE: SpringConfig = { stiffness: 170, damping: 26, mass: 1 };
+/** The time-change spring; also the station menus' glide back (V3.4 T64 R2g). */
+export const CHANGE_SPRING: SpringConfig = { stiffness: 170, damping: 26, mass: 1 };
+const CHANGE = CHANGE_SPRING;
 const CONFIG: Record<MotionKind, { x: SpringConfig; time: SpringConfig }> = {
   follow: { x: FOLLOW, time: FOLLOW },
   settle: { x: SPRING_LANE, time: SPRING_DIRECT },
@@ -39,7 +44,7 @@ const MAX_STEP_S = 1 / 30;
 const REST_X = 0.35;
 const REST_TIME = 0.05;
 
-const isX = (k: Key) => k === "startX" || k === "endX";
+const isX = (k: Key) => k !== "startAbs" && k !== "endAbs";
 
 export interface AimOptions {
   /** Where a new activity starts showing (default: at its target, no motion), e.g. where it was drawn. */
@@ -87,7 +92,7 @@ export function createAoMotion() {
 
   function shown(item: Item): AoCoords {
     const s = item.springs;
-    return { startX: s.startX.value, endX: s.endX.value, startAbs: s.startAbs.value, endAbs: s.endAbs.value };
+    return { startX: s.startX.value, endX: s.endX.value, startAbs: s.startAbs.value, endAbs: s.endAbs.value, labelX: s.labelX.value };
   }
 
   /** Shows some coordinates somewhere else now, at rest there; their targets stay (a Line just drawn). */

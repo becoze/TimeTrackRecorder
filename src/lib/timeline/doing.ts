@@ -38,21 +38,6 @@ export function canStartDoing(
   return !opts.inPlan && hasStarted(ao.start_at, opts.now);
 }
 
-/** A button in the canvas mini menu next to the selected activity's end. */
-export type DoingMenuItem = "play" | "pause";
-
-/**
- * The selected activity's mini menu: pause for a Doing (always stoppable), play for one
- * that has started and isn't in a plan, otherwise nothing.
- */
-export function doingMenu(
-  ao: { start_at: string; end_at: string },
-  opts: { inPlan: boolean; now?: Date },
-): DoingMenuItem[] {
-  if (isDoingEnd(ao.end_at)) return ["pause"];
-  return canStartDoing(ao, opts) ? ["play"] : [];
-}
-
 /** Concrete end instant for paint / duration. `"open"` → now. */
 export function resolveEndAt(end_at: string, now: Date = new Date()): string {
   return isDoingEnd(end_at) ? now.toISOString() : end_at;

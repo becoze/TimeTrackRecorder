@@ -1,32 +1,5 @@
 import type { PathPoint } from "./types";
 
-function addRoundedPolygon(
-  ctx: CanvasRenderingContext2D,
-  pts: Array<{ x: number; y: number }>,
-  cornerR: number,
-) {
-  const n = pts.length;
-  if (n < 3) return;
-  const first = pts[0];
-  const last = pts[n - 1];
-  ctx.moveTo((last.x + first.x) / 2, (last.y + first.y) / 2);
-  for (let i = 0; i < n; i++) {
-    const curr = pts[i];
-    const next = pts[(i + 1) % n];
-    ctx.arcTo(curr.x, curr.y, next.x, next.y, cornerR);
-  }
-  ctx.closePath();
-}
-
-export function roundedPolygon(
-  ctx: CanvasRenderingContext2D,
-  pts: Array<{ x: number; y: number }>,
-  cornerR: number,
-) {
-  ctx.beginPath();
-  addRoundedPolygon(ctx, pts, cornerR);
-}
-
 /** The notch is 0.404 of `half` deep, the corners cut 0.5 of `half` (T26 D6: 2.02 of 5; T51 U2: 2.5 of 5). */
 const ARROW_NOTCH_FRAC = 0.404;
 const ARROW_CUT_FRAC = 0.5;

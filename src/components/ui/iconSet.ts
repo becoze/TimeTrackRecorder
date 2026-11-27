@@ -6,7 +6,9 @@
 // V3.4-polish/refs/TimePicker/glyph-sheet.html, 2026-11-07). Morph pairs share their path commands
 // (pen ⇄ success, type ⇄ scroll), so `<Icon morph>` can blend one into the other. Undo, redo and
 // history: V3.4 T63's sheet (TTR-Design/V3/tracks/V3.4-polish/refs/UndoHistory/glyph-sheet.html,
-// U1 and L1 picked 2026-11-24).
+// U1 and L1 picked 2026-11-24). The station menus' glyphs: V3.4 T64's playground
+// (TTR-Design/V3/tracks/V3.4-polish/scratch/demos/canvas-line/playground.html, picked 2026-11-24);
+// play and pause are its P1, the old canvas shapes with rounded corners.
 
 export type IconName =
   | "chevron"
@@ -26,7 +28,14 @@ export type IconName =
   | "scroll"
   | "undo"
   | "redo"
-  | "history";
+  | "history"
+  | "up"
+  | "down"
+  | "now"
+  | "spread-up"
+  | "spread-down"
+  | "play"
+  | "pause";
 
 type Glyph = {
   d: string;
@@ -69,4 +78,15 @@ export const ICONS: Record<IconName, Glyph> = {
   undo: { d: "M1 5 L6 0.5 V4 H10 A5.5 5.5 0 0 1 10 15 H6 V13 H10 A3.5 3.5 0 0 0 10 6 H6 V9.5 Z" },
   redo: { d: "M15 5 L10 0.5 V4 H6 A5.5 5.5 0 0 0 6 15 H10 V13 H6 A3.5 3.5 0 0 1 6 6 H10 V9.5 Z" },
   history: { d: "M2 2h2v2H2Z M6 2h8v2H6Z M1 6h4v4H1Z M6 7h8v2H6Z M2 12h2v2H2Z M6 12h8v2H6Z" },
+  up: { d: "M8 3L14 11H2Z" },
+  down: { d: "M8 13L2 5H14Z" },
+  now: { d: "M1 7h14v2H1Z M8 4a4 4 0 1 1 0 8a4 4 0 1 1 0-8Z" },
+  "spread-up": { d: "M8 1L13 7H3Z M8 9.5a3 3 0 1 1 0 6a3 3 0 1 1 0-6Z" },
+  "spread-down": { d: "M8 15L3 9H13Z M8 0.5a3 3 0 1 1 0 6a3 3 0 1 1 0-6Z" },
+  play: { d: "M3 2.96 Q3 1 4.693 1.988 L13.307 7.012 Q15 8 13.307 8.988 L4.693 14.012 Q3 15 3 13.04 Z" },
+  pause: {
+    d:
+      "M2 1.56 Q2 1 2.56 1 L5.44 1 Q6 1 6 1.56 L6 14.44 Q6 15 5.44 15 L2.56 15 Q2 15 2 14.44 Z " +
+      "M10 1.56 Q10 1 10.56 1 L13.44 1 Q14 1 14 1.56 L14 14.44 Q14 15 13.44 15 L10.56 15 Q10 15 10 14.44 Z",
+  },
 };

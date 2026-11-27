@@ -193,6 +193,7 @@ const manip = (patch: Partial<ManipState>): ManipState => ({
   originLane: 0,
   previewLane: 0,
   previewSpineX: null,
+  grabOffsetX: 0,
   moved: true,
   laneMoved: false,
   ...patch,

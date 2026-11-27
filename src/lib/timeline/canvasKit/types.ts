@@ -51,6 +51,8 @@ export type ManipState = {
   originLane: number;
   previewLane: number;
   previewSpineX: number | null;
+  /** From the pointer to the row's start spine at the press, px: 0 on the Line; the grip's offset (V3.4 T65 Q8). */
+  grabOffsetX: number;
   moved: boolean;
   laneMoved: boolean;
 };
