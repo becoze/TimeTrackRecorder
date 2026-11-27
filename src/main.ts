@@ -8,6 +8,8 @@ import { useCreateMethod } from "./composables/useCreateMethod";
 import { useGroupCreateMethod } from "./composables/useGroupCreateMethod";
 import { useCorners } from "./composables/useCorners";
 import { placeUnplacedLines } from "./composables/linePlacement";
+import { endSession, mayClose } from "./composables/positionSession";
+import { onCloseRequest } from "./lib/desktop/windowClose";
 import "./styles/tokens.css";
 import "./styles/base.css";
 
@@ -33,6 +35,9 @@ async function boot() {
   }
 
   createApp(App).use(router).mount("#app");
+  // Held canvas moves save when the user leaves the window, and before it closes (V3.4 T68 Q6, Q7).
+  window.addEventListener("blur", () => void endSession());
+  onCloseRequest(mayClose);
   // Grid overlay, Ctrl+Shift+G (V3.2 T25), toast preview, Ctrl+Shift+T (V3.2 T50), and the looks
   // page, Ctrl+Shift+L (V3.4 T59); dropped from the production build.
   if (import.meta.env.DEV) {

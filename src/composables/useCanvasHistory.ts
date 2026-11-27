@@ -14,6 +14,7 @@ import { historyStatements } from "../lib/history/writes";
 import type { ActivityObject, GroupTemplateMember } from "../lib/models/types";
 import { HOME_HISTORY, historyOf, holdSteps, releaseSteps, setHistory, setTagNamer } from "./canvasHistory";
 import { errorText } from "./listStore";
+import { endSession, sessionPending } from "./positionSession";
 import { useActivities } from "./useActivities";
 import { useCategories } from "./useCategories";
 import { useGroupMembers } from "./useGroupMembers";
@@ -112,6 +113,7 @@ async function moveTo(key: string, target: number | ((cursor: number) => number)
   if (applying.value) return;
   applying.value = true;
   try {
+    if (sessionPending()) await endSession(); // held moves save first, as the step this undoes (V3.4 T68 Q10)
     await whenIdle();
     await play(key, typeof target === "number" ? target : target(historyOf(key).cursor));
   } finally {

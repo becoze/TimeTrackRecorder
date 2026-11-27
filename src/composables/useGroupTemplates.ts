@@ -12,6 +12,7 @@ import { formatRelStamp } from "../lib/timeline/relAxis";
 import { listStore } from "./listStore";
 import { withOrder } from "../lib/layout/listOrder";
 import { clearHistory, groupHistory } from "./canvasHistory";
+import { endSession } from "./positionSession";
 
 const {
   rows: groups,
@@ -35,6 +36,7 @@ export function useGroupTemplates() {
   }
 
   async function remove(id: number): Promise<void> {
+    await endSession(); // a member's held moves save before their group goes (V3.4 T68 check CHK-1)
     await softDeleteGroup(id);
     groups.value = groups.value.filter((g) => g.id !== id);
     clearHistory(groupHistory(id)); // its sandbox's undo history goes with it (V3.4 T63 Q7)

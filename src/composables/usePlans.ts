@@ -18,7 +18,8 @@ import { shiftedRow, snapNowIso } from "../lib/timeline/planMath";
 import { listStore } from "./listStore";
 import { useActivities } from "./useActivities";
 import { HOME_HISTORY, recordStep } from "./canvasHistory";
-import type { RowChange } from "../lib/history/step";
+import { endSession, holdStep, registerPlanMirror } from "./positionSession";
+import type { RowChange, Step } from "../lib/history/step";
 
 /** Live plans (inserted groups on Home) and their members; every plan write goes through here. */
 const { rows: plans, error, refresh, load } = listStore(listLivePlans, "plans");
@@ -30,6 +31,13 @@ const planByActivity = computed(() => {
     for (const id of plan.member_ids) map.set(id, plan);
   }
   return map;
+});
+
+registerPlanMirror({
+  get: (id) => plans.value.find((p) => p.id === id),
+  lay: (id, fields) => {
+    plans.value = plans.value.map((p) => (p.id === id ? { ...p, ...fields } : p));
+  },
 });
 
 function linkOf(activityId: number): number | null {
@@ -66,23 +74,40 @@ function mirror(upserts: LivePlan[], dropIds: number[]) {
 
 /** Move the whole plan by `ms`: one write; memory mirrors what the DB did. */
 async function shift(planId: number, ms: number): Promise<void> {
+  await endSession();
   const stamp = await shiftPlanInstance(planId, ms);
   const plan = plans.value.find((p) => p.id === planId);
   if (stamp == null || !plan) return;
-  const moved = { ...plan, origin_at: new Date(Date.parse(plan.origin_at) + ms).toISOString(), updated_at: stamp };
-  plans.value = plans.value.map((p) => (p.id === planId ? moved : p));
-  const before = membersOf(planId);
-  const after = before.map((a) => shiftedRow(a, ms, stamp));
+  recordStep(HOME_HISTORY, shiftHere(plan, ms, stamp));
+}
+
+/** The plan and its members moved by `ms` in the stores, stamped `stamp` (or as they were), as a step. */
+function shiftHere(plan: LivePlan, ms: number, stamp: string | null): Step {
+  const moved = { ...plan, origin_at: new Date(Date.parse(plan.origin_at) + ms).toISOString(), updated_at: stamp ?? plan.updated_at };
+  plans.value = plans.value.map((p) => (p.id === plan.id ? moved : p));
+  const before = membersOf(plan.id);
+  const after = before.map((a) => shiftedRow(a, ms, stamp ?? a.updated_at));
   useActivities().upsertRows(after);
-  recordStep(HOME_HISTORY, {
+  return {
     rows: before.map((a, i) => ({ table: "activity", id: a.id, before: a, after: after[i] })),
-    plans: [{ id: planId, before: plan, after: moved }],
+    plans: [{ id: plan.id, before: plan, after: moved }],
     hint: null,
-  });
+  };
+}
+
+/**
+ * A plan member moved on the canvas (V3.4 T68): the whole plan shifts by `ms`, held. It is part of
+ * the position session of `ownerId`, the member the user moves, with any columns of its own.
+ */
+function holdShift(planId: number, ms: number, ownerId: number) {
+  const plan = plans.value.find((p) => p.id === planId);
+  if (!plan || ms === 0) return;
+  holdStep(HOME_HISTORY, `activity:${ownerId}`, shiftHere(plan, ms, null));
 }
 
 /** One-way dissolve; the activities stay. */
 async function ungroup(planId: number): Promise<void> {
+  await endSession();
   const plan = plans.value.find((p) => p.id === planId) ?? null;
   await ungroupPlanInstance(planId);
   dropPlan(planId);
@@ -91,6 +116,7 @@ async function ungroup(planId: number): Promise<void> {
 
 /** Dissolve the activity's plan and delete only that activity. */
 async function deleteOne(activityId: number): Promise<void> {
+  await endSession();
   const plan = planOf(activityId);
   const row = useActivities().activities.value.find((a) => a.id === activityId);
   await ungroupAndDeleteMember(activityId);
@@ -105,6 +131,7 @@ async function deleteOne(activityId: number): Promise<void> {
 
 /** Delete every member and dissolve the plan. */
 async function deleteAll(planId: number): Promise<void> {
+  await endSession();
   const plan = plans.value.find((p) => p.id === planId) ?? null;
   const rows = membersOf(planId);
   await deleteWholePlanInstance(planId);
@@ -118,6 +145,7 @@ async function deleteAll(planId: number): Promise<void> {
  * linking them, in one transaction; lanes follow the sandbox. Returns the activity to select.
  */
 async function insertGroup(groupId: number): Promise<ActivityObject> {
+  await endSession();
   const group = await getGroupById(groupId);
   if (!group || group.deleted_at) throw new Error("Group not found");
   const members = await listLiveMembers(groupId);
@@ -189,6 +217,7 @@ export function usePlans() {
     planOf,
     membersOf,
     shift,
+    holdShift,
     ungroup,
     deleteOne,
     deleteAll,

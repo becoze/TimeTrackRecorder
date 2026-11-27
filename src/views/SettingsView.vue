@@ -24,6 +24,7 @@ import { useToasts } from "../composables/useToasts";
 import { exportToast, importToast, transferFailedToast, type Reload } from "../composables/transferToasts";
 import { vGridBlock } from "../composables/gridPlacement";
 import { exportToFile, importFromFile } from "../lib/sync/fileDialogs";
+import { endSession } from "../composables/positionSession";
 import type { ImportMode } from "../lib/sync/types";
 
 const dbPath = useDatabase().path;
@@ -99,6 +100,7 @@ async function onExport() {
   if (busy.value) return;
   busy.value = true;
   try {
+    await endSession(); // held canvas moves reach the file (V3.4 T68 rule 8)
     show(exportToast(await exportToFile()));
   } catch (e) {
     show(transferFailedToast("Export", e));
@@ -111,6 +113,7 @@ async function runImport(mode: ImportMode) {
   if (busy.value) return;
   busy.value = true;
   try {
+    await endSession();
     const result = await importFromFile(mode);
     show(importToast(result, result ? await reloadAfterImport() : []));
   } catch (e) {

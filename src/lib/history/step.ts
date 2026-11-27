@@ -268,6 +268,35 @@ export function mirrorOf(ops: HistoryOp[]): { rows: RowMirror[]; plans: PlanMirr
   return { rows: [...rows.values()], plans: [...plans.values()] };
 }
 
+/**
+ * A held step's writes (V3.4 T68): what it changed, written forward. The stores already hold the
+ * "after" side, so nothing is checked; a create or a delete is never held.
+ */
+export function heldOps(step: Step): HistoryOp[] {
+  const ops: HistoryOp[] = [];
+  for (const c of step.rows) {
+    if (c.before == null || c.after == null) continue;
+    const fields = changedFields(c.table, c.before, c.after);
+    if (fields.length > 0) ops.push({ kind: "patch", table: c.table, id: c.id, fields: pick(c.after, fields), groupId: groupOf(c.after) });
+  }
+  for (const p of step.plans) {
+    if (p.before && p.after && p.before.origin_at !== p.after.origin_at) ops.push({ kind: "planOrigin", id: p.id, originAt: p.after.origin_at });
+  }
+  return ops;
+}
+
+/**
+ * A failed held save, put back (T68 Q8): the "before" value of each field the step changed that
+ * still shows its "after" value; a field changed again since keeps its newer value.
+ */
+export function revertFields(c: RowChange, current: AnyRow | undefined): Record<string, unknown> {
+  if (!current || !c.before || !c.after) return {};
+  const cur = current as unknown as Record<string, unknown>;
+  const after = c.after as unknown as Record<string, unknown>;
+  const fields = changedFields(c.table, c.before, c.after).filter((f) => same(cur[f], after[f]));
+  return pick(c.before, fields);
+}
+
 /** The ids a step touches, per table (the canvas pans to them, the editor re-reads them). */
 export function touchedIds(step: Step, table: RowTable): number[] {
   return step.rows.filter((c) => c.table === table).map((c) => c.id);

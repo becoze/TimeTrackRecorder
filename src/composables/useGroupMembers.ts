@@ -17,9 +17,13 @@ import { useGroupTemplates } from "./useGroupTemplates";
 import { useTemplates } from "./useTemplates";
 import { groupHistory, recordStep } from "./canvasHistory";
 import type { RecordOptions } from "./useActivities";
+import { endSession, holdStep, registerRowMirror } from "./positionSession";
+import type { StepHint } from "../lib/history/step";
 
 type NewMember = MemberFields & { category_ids: number[] };
 type MemberPatch = Parameters<typeof updateMember>[1];
+/** The fields a canvas move changes (V3.4 T68). */
+type MemberPosition = Partial<Pick<GroupTemplateMember, "offset_min" | "duration_min" | "start_col" | "end_col" | "turn_min">>;
 
 /** The members of the group open in the sandbox (one group at a time); every member write goes here. */
 const groupId = ref<number | null>(null);
@@ -61,6 +65,14 @@ function mirror(upserts: GroupTemplateMember[], dropIds: number[], stamp: string
   ]);
   stampOwner(stamp);
 }
+
+registerRowMirror("member", {
+  get: (id) => rows.value.find((r) => r.id === id),
+  lay: (id, fields) => {
+    rows.value = sortRows(rows.value.map((r) => (r.id === id ? ({ ...r, ...fields } as GroupTemplateMember) : r)));
+    if (typeof fields.updated_at === "string") stampOwner(fields.updated_at); // the save stamped the group too
+  },
+});
 
 function currentGroup(): number {
   if (groupId.value == null) throw new Error("No group open");
@@ -108,6 +120,7 @@ function placed<T extends Placeable>(list: T[]): (T & { start_col: number; end_c
 
 /** A blank member drawn on the canvas, in the column it was drawn in (`start_col`). */
 async function create(span: Placeable): Promise<GroupTemplateMember> {
+  await endSession();
   const row = await createMember(currentGroup(), placed([span])[0]);
   upsert([row]);
   recordRows([{ id: row.id, before: null, after: row }]);
@@ -116,6 +129,7 @@ async function create(span: Placeable): Promise<GroupTemplateMember> {
 
 /** One member with given fields (import stamp from a template). */
 async function insert(fields: NewMember): Promise<GroupTemplateMember> {
+  await endSession();
   const row = await insertMember(currentGroup(), placed([fields])[0]);
   upsert([row]);
   recordRows([{ id: row.id, before: null, after: row }]);
@@ -124,6 +138,7 @@ async function insert(fields: NewMember): Promise<GroupTemplateMember> {
 
 /** A whole pomodoro, all or nothing; returns the new rows in order. */
 async function addPomodoro(list: NewMember[]): Promise<GroupTemplateMember[]> {
+  await endSession();
   const added = await insertMembers(currentGroup(), placed(list));
   upsert(added);
   recordRows(added.map((r) => ({ id: r.id, before: null, after: r })));
@@ -131,6 +146,7 @@ async function addPomodoro(list: NewMember[]): Promise<GroupTemplateMember[]> {
 }
 
 async function update(id: number, patch: MemberPatch, opts: RecordOptions = {}): Promise<GroupTemplateMember> {
+  await endSession(); // a held move saves first, as its own step (V3.4 T68 rule 7)
   const before = rows.value.find((r) => r.id === id) ?? null;
   const row = await updateMember(id, patch);
   upsert([row]);
@@ -138,7 +154,17 @@ async function update(id: number, patch: MemberPatch, opts: RecordOptions = {}):
   return row;
 }
 
+/** A canvas move of a member, held (V3.4 T68): shown at once, saved when the user stops moving it. */
+function hold(id: number, patch: MemberPosition, hint: StepHint | null = null) {
+  const before = rows.value.find((r) => r.id === id);
+  if (!before || groupId.value == null) return;
+  const after: GroupTemplateMember = { ...before, ...patch };
+  rows.value = sortRows(rows.value.map((r) => (r.id === id ? after : r)));
+  holdStep(groupHistory(groupId.value), `member:${id}`, { rows: [{ table: "member", id, before, after }], plans: [], hint });
+}
+
 async function remove(id: number): Promise<void> {
+  await endSession();
   const before = rows.value.find((r) => r.id === id) ?? null;
   const stamp = await softDeleteMember(id);
   rows.value = rows.value.filter((r) => r.id !== id);
@@ -184,6 +210,7 @@ export function useGroupMembers() {
     insert,
     addPomodoro,
     update,
+    hold,
     remove,
     saveAsTemplate,
     dropTags,

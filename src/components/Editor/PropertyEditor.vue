@@ -34,6 +34,7 @@ import { useTemplates } from "../../composables/useTemplates";
 import { usePlans } from "../../composables/usePlans";
 import { HOME_HISTORY, asOneStep, closeHistoryBurst } from "../../composables/canvasHistory";
 import { useCanvasHistory } from "../../composables/useCanvasHistory";
+import { endSession } from "../../composables/positionSession";
 import type { StepHint } from "../../lib/history/step";
 import { blankPatch, newColour, templatePatch } from "../../lib/timeline/templateApply";
 import { showDeleted } from "../../composables/deleteToast";
@@ -282,6 +283,11 @@ async function endBurst() {
   clearTimers();
   await Promise.all(pending);
   closeHistoryBurst(HOME_HISTORY);
+}
+
+/** The first press or focus in the editor ends the canvas's position session, even with no edit (V3.4 T68 rule 5). */
+function leaveCanvas() {
+  void endSession();
 }
 
 function onFocusOut() {
@@ -730,6 +736,8 @@ onUnmounted(() => {
     aria-label="Activity properties"
     :style="{ '--band-h': `${bandHeight}px`, ...motion }"
     @focusout="onFocusOut"
+    @pointerdown.capture="leaveCanvas"
+    @focusin="leaveCanvas"
   >
     <ActivityBand
       ref="bandRef"

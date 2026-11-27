@@ -8,7 +8,7 @@ import { useCanvasShell, type DropCommit, type ShellHooks } from "../../composab
 import { useCreateMethod } from "../../composables/useCreateMethod";
 import { useNowCluster } from "../../composables/useNowCluster";
 import { usePlans } from "../../composables/usePlans";
-import { HOME_HISTORY, asOneStep } from "../../composables/canvasHistory";
+import { HOME_HISTORY } from "../../composables/canvasHistory";
 import { useCanvasHistory } from "../../composables/useCanvasHistory";
 import { utcIsoToLocalParts } from "../../lib/timeline/aoInterval";
 import { TOTAL_DAYS, useTimelineViewport } from "../../composables/useTimelineViewport";
@@ -53,6 +53,7 @@ import {
   yWithinDay,
 } from "../../lib/timeline/timeMath";
 import type { ActivityObject } from "../../lib/models/types";
+import type { StepHint } from "../../lib/history/step";
 import {
   buildDayIndex,
   dayEntriesFrom,
@@ -80,12 +81,12 @@ const {
   create,
   select,
   dismiss,
-  update,
+  hold,
   startDoing,
   stopDoing,
   showSaveError,
 } = useActivities();
-const { linkOf, shift: shiftPlan } = usePlans();
+const { linkOf, holdShift } = usePlans();
 
 const { createMethod, precisionBusy } = useCreateMethod();
 
@@ -183,27 +184,22 @@ function storedSpanAbs(ao: ActivityObject): AbsSpan {
   return storedSpanFrom(ao, originDate.value);
 }
 
-/** Persist an absolute span as UTC start_at/end_at (create clamp <24h). */
-/** A settled move or resize, with the columns of a sideways drop in the same write (V3.4 T62). */
-async function persistSpan(id: number, startAbs: number, endAbs: number, columns?: { startCol: number; endCol: number }) {
+/**
+ * A settled move or resize, with the columns of a sideways drop, held in the activity's position
+ * session (V3.4 T62; T68): saved once when the user stops moving it.
+ */
+function holdSpan(id: number, startAbs: number, endAbs: number, columns: DropCommit["columns"], hint: StepHint | null) {
   const encoded = encodeAbsSpan(startAbs, endAbs);
   const live = activities.value.find((a) => a.id === id);
-  await update(id, {
-    start_at: encoded.start_at,
-    end_at: live && isDoingEnd(live.end_at) ? DOING_END : encoded.end_at,
-    ...(columns ? { start_col: columns.startCol, end_col: columns.endCol } : {}),
-  });
-}
-
-/** A plan member moved: the whole plan shifts by the delta, already snapped by `planDragCommit`. */
-async function shiftPlanBy(instanceId: number, settled: DropCommit) {
-  const deltaMin = Math.round(settled.commitStartAbs - settled.originStartAbs);
-  if (deltaMin === 0) return;
-  try {
-    await shiftPlan(instanceId, deltaMin * 60_000);
-  } catch (err) {
-    showSaveError(err, "Plan shift failed");
-  }
+  hold(
+    id,
+    {
+      start_at: encoded.start_at,
+      end_at: live && isDoingEnd(live.end_at) ? DOING_END : encoded.end_at,
+      ...(columns ? { start_col: columns.startCol, end_col: columns.endCol } : {}),
+    },
+    hint,
+  );
 }
 
 /** Activities by the days they touch, rebuilt when the rows or the origin change (T40). */
@@ -503,32 +499,19 @@ const shell = useCanvasShell<ActivityObject>({
     return { id: created.id };
   },
   persistColumns: async (id, startCol, endCol) => {
-    try {
-      await update(id, { start_col: startCol, end_col: endCol });
-    } catch (err) {
-      showSaveError(err, "Column save failed");
-    }
+    hold(id, { start_col: startCol, end_col: endCol });
   },
   persistSettle: async (settled) => {
     const instanceId = linkOf(settled.id);
     if (instanceId != null) {
-      // A plan moves as a whole; a member's own columns are its second write (rare: both at once,
-      // MF-73), so both are one history step (V3.4 T63).
-      await asOneStep(HOME_HISTORY, null, async () => {
-        await shiftPlanBy(instanceId, settled);
-        const cols = settled.columns;
-        if (cols) await update(settled.id, { start_col: cols.startCol, end_col: cols.endCol }).catch((e) => showSaveError(e, "Column save failed"));
-      });
+      // A plan moves as a whole, by the delta `planDragCommit` snapped; a member's own columns join
+      // the same session, so both save in one batch (V3.4 T68; was MF-73).
+      holdShift(instanceId, Math.round(settled.commitStartAbs - settled.originStartAbs) * 60_000, settled.id);
+      if (settled.columns) hold(settled.id, { start_col: settled.columns.startCol, end_col: settled.columns.endCol });
       return;
     }
     const partner = settled.joinedTo == null ? undefined : activities.value.find((a) => a.id === settled.joinedTo);
-    try {
-      await asOneStep(HOME_HISTORY, partner ? { verb: "join", partner } : null, () =>
-        persistSpan(settled.id, settled.commitStartAbs, settled.commitEndAbs, settled.columns),
-      );
-    } catch (err) {
-      showSaveError(err, "Direct manip save failed");
-    }
+    holdSpan(settled.id, settled.commitStartAbs, settled.commitEndAbs, settled.columns, partner ? { verb: "join", partner } : null);
   },
   // A plan member moves the whole plan: snapped delta, no soft join; its ends don't resize.
   commitSnap: (m, step) => (linkOf(m.id) == null ? null : planDragCommit(m, step)),

@@ -114,6 +114,12 @@ export function forgetDraw(key: string, table: RowTable, id: number) {
   );
 }
 
+/** A position session that failed or moved nothing (V3.4 T68 Q8, Q9): its live entry goes. */
+export function forgetBurst(key: string, mergeKey: string) {
+  const h = histories.get(key);
+  if (h) setHistory(key, forget(h, (_item, entry) => entry.mergeKey === mergeKey));
+}
+
 /** A history no longer valid: its group deleted, or everything after an import (Q7). */
 export function clearHistory(key: string) {
   histories.delete(key);

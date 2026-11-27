@@ -6,6 +6,7 @@ import TemplatesLibraryView from "../views/library/TemplatesLibraryView.vue";
 import GroupsLibraryView from "../views/library/GroupsLibraryView.vue";
 import GroupSandboxView from "../views/GroupSandboxView.vue";
 import SettingsView from "../views/SettingsView.vue";
+import { endSession } from "../composables/positionSession";
 
 /** Dev only (V3.4 T59 S1.6): new looks on their own page; not in the production build. */
 const devRoutes = import.meta.env.DEV
@@ -46,4 +47,9 @@ export const router = createRouter({
     { path: "/settings", name: "settings", component: SettingsView },
     ...devRoutes,
   ],
+});
+
+// Leaving a page (Home to Library, out of a sandbox) saves the canvas's held moves (V3.4 T68 rule 6).
+router.beforeEach(async () => {
+  await endSession();
 });

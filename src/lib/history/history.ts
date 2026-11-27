@@ -93,13 +93,15 @@ export function moveCursor<T>(h: HistoryState<T>, target: number): HistoryState<
 
 /**
  * Removes entries that no longer stand for anything (a draw whose row was silently discarded,
- * T63 Q3); the cursor stays on the same applied entries.
+ * T63 Q3; a position session that failed or moved nothing, T68 Q8, Q9); the cursor stays on the
+ * same applied entries.
  */
-export function forget<T>(h: HistoryState<T>, gone: (value: T) => boolean): HistoryState<T> {
-  const applied = h.entries.slice(0, h.cursor).filter((e) => !gone(e.value));
-  const ahead = h.entries.slice(h.cursor).filter((e) => !gone(e.value));
+export function forget<T>(h: HistoryState<T>, gone: (value: T, entry: HistoryEntry<T>) => boolean): HistoryState<T> {
+  const applied = h.entries.slice(0, h.cursor).filter((e) => !gone(e.value, e));
+  const ahead = h.entries.slice(h.cursor).filter((e) => !gone(e.value, e));
   if (applied.length + ahead.length === h.entries.length) return h;
-  const lastGone = h.entries.length > 0 && gone(h.entries[h.entries.length - 1].value);
+  const last = h.entries[h.entries.length - 1];
+  const lastGone = last != null && gone(last.value, last);
   return {
     ...h,
     entries: [...applied, ...ahead],

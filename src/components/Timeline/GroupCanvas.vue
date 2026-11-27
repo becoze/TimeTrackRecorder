@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import CanvasViewport from "./CanvasViewport.vue";
-import { useCanvasShell } from "../../composables/useCanvasShell";
+import { useCanvasShell, type DropCommit } from "../../composables/useCanvasShell";
 import { useGroupCreateMethod } from "../../composables/useGroupCreateMethod";
 import { useGroupMembers } from "../../composables/useGroupMembers";
-import { asOneStep, groupHistory } from "../../composables/canvasHistory";
+import { groupHistory } from "../../composables/canvasHistory";
 import { useCanvasHistory } from "../../composables/useCanvasHistory";
 import { useGroupSandboxCamera } from "../../composables/useGroupSandboxCamera";
 import { AXIS_WIDTH, DOT_RADIUS } from "../../lib/timeline/canvasKit/metrics";
@@ -15,6 +15,7 @@ import { GROUP_MAX_ABS_MIN, GROUP_SPAN_DAYS } from "../../lib/timeline/group";
 import { formatRelHourLabel, formatRelStamp } from "../../lib/timeline/relAxis";
 import { MINUTES_PER_DAY } from "../../lib/timeline/timeMath";
 import type { GroupTemplateMember } from "../../lib/models/types";
+import type { StepHint } from "../../lib/history/step";
 
 const props = defineProps<{
   groupId: number;
@@ -28,7 +29,6 @@ const emit = defineEmits<{
 }>();
 
 const { createMethod, precisionBusy } = useGroupCreateMethod();
-const { create: createMember, update: updateMember, showSaveError } = useGroupMembers();
 
 const host = ref<InstanceType<typeof CanvasViewport> | null>(null);
 const scrollEl = computed(() => host.value?.scrollEl ?? null);
@@ -36,6 +36,7 @@ const canvasEl = computed(() => host.value?.canvasEl ?? null);
 
 const camera = useGroupSandboxCamera();
 const { contentHeight, spacerPx, yAtAbs, absAtY, resetSession, jumpToDay } = camera;
+const { create: createMember, hold: holdMember } = useGroupMembers();
 
 function clampAbs(minutes: number): number {
   return Math.min(GROUP_MAX_ABS_MIN, Math.max(0, minutes));
@@ -128,14 +129,19 @@ const groupGrid: GridStyle = {
 };
 
 /** A settled move or resize, with the columns of a sideways drop in the same write (V3.4 T62). */
-async function persistSpan(id: number, startAbs: number, endAbs: number, columns?: { startCol: number; endCol: number }) {
+/** A settled move or resize, held in the member's position session (V3.4 T68). */
+function holdSpan(id: number, startAbs: number, endAbs: number, columns: DropCommit["columns"], hint: StepHint | null) {
   const start = clampAbs(Math.min(startAbs, endAbs));
   const end = clampAbs(Math.max(startAbs, endAbs));
-  await updateMember(id, {
-    offset_min: start,
-    duration_min: Math.max(0, end - start),
-    ...(columns ? { start_col: columns.startCol, end_col: columns.endCol } : {}),
-  });
+  holdMember(
+    id,
+    {
+      offset_min: start,
+      duration_min: Math.max(0, end - start),
+      ...(columns ? { start_col: columns.startCol, end_col: columns.endCol } : {}),
+    },
+    hint,
+  );
 }
 
 const shell = useCanvasShell<GroupTemplateMember>({
@@ -182,22 +188,11 @@ const shell = useCanvasShell<GroupTemplateMember>({
     return { id: row.id };
   },
   persistColumns: async (id, startCol, endCol) => {
-    try {
-      await updateMember(id, { start_col: startCol, end_col: endCol });
-    } catch (err) {
-      showSaveError(err, "Group column save failed");
-    }
+    holdMember(id, { start_col: startCol, end_col: endCol });
   },
   persistSettle: async (settled) => {
     const partner = settled.joinedTo == null ? undefined : props.members.find((m) => m.id === settled.joinedTo);
-    try {
-      await asOneStep(groupHistory(props.groupId), partner ? { verb: "join", partner } : null, () =>
-        persistSpan(settled.id, settled.commitStartAbs, settled.commitEndAbs, settled.columns),
-      );
-    } catch (err) {
-      // The store row is unchanged, so the settle falls back to the stored span.
-      showSaveError(err, "Group manip save failed");
-    }
+    holdSpan(settled.id, settled.commitStartAbs, settled.commitEndAbs, settled.columns, partner ? { verb: "join", partner } : null);
   },
   onSelect: (id) => emit("select", id),
   onEmptyDown: () => emit("empty"),

@@ -11,6 +11,7 @@ import { useGroupMembers } from "../../composables/useGroupMembers";
 import { showDeleted } from "../../composables/deleteToast";
 import { closeHistoryBurst, groupHistory } from "../../composables/canvasHistory";
 import { useCanvasHistory } from "../../composables/useCanvasHistory";
+import { endSession } from "../../composables/positionSession";
 import type { GroupTemplateMember } from "../../lib/models/types";
 
 const props = defineProps<{
@@ -102,6 +103,11 @@ async function flushPending() {
 let lastSave: Promise<unknown> = Promise.resolve();
 
 /** Focus left the pane: save what waits, then end the typing burst (V3.4 T63 Q5). */
+/** The first press or focus in the pane ends the canvas's position session (V3.4 T68 rule 5). */
+function leaveCanvas() {
+  void endSession();
+}
+
 async function onFocusOut() {
   const group = props.member.group_id;
   await Promise.all([lastSave, flushPending()]);
@@ -221,7 +227,13 @@ async function confirmDeleteAction() {
 </script>
 
 <template>
-  <aside class="member-pane" aria-label="Member properties" @focusout="onFocusOut">
+  <aside
+    class="member-pane"
+    aria-label="Member properties"
+    @focusout="onFocusOut"
+    @pointerdown.capture="leaveCanvas"
+    @focusin="leaveCanvas"
+  >
     <header class="editor-head">
       <div class="editor-title">
         <span class="eyebrow">Member</span>

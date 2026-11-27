@@ -13,6 +13,7 @@ import { usePlans } from "../../src/composables/usePlans";
 import { useActivities } from "../../src/composables/useActivities";
 import { HOME_HISTORY, clearAllHistories } from "../../src/composables/canvasHistory";
 import { useCanvasHistory } from "../../src/composables/useCanvasHistory";
+import { endSession } from "../../src/composables/positionSession";
 import { buildExportBundle } from "../../src/lib/sync/exportImport";
 
 const S = "2026-01-01T00:00:00.000Z";
@@ -115,6 +116,26 @@ describe("set-based writes", () => {
     expect.soft(await callsOf(() => h.undo(HOME_HISTORY))).toEqual(["db_batch"]);
     expect.soft(await callsOf(() => h.redo(HOME_HISTORY))).toEqual(["db_batch"]);
     expect.soft(await callsOf(() => h.moveTo(HOME_HISTORY, 0))).toEqual(["db_batch"]);
+  });
+});
+
+describe("canvas position sessions (V3.4 T68)", () => {
+  test("20 moves of one activity: no call while held, one batch when the session ends", async () => {
+    const a = await createActivity({ start_at: S, end_at: E, start_col: 0, end_col: 0 });
+    await useActivities().refresh();
+    const at = (min: number) => new Date(Date.parse(S) + min * 60_000).toISOString();
+    expect.soft(await callsOf(async () => {
+      for (let i = 1; i <= 20; i++) useActivities().hold(a.id, { start_at: at(i), end_at: at(60 + i) });
+    })).toEqual([]);
+    expect.soft(await callsOf(() => endSession())).toEqual(["db_batch"]);
+  });
+
+  test("a session that ends where it started: no call", async () => {
+    const a = await createActivity({ start_at: S, end_at: E, start_col: 0, end_col: 0 });
+    await useActivities().refresh();
+    useActivities().hold(a.id, { start_col: 1, end_col: 1 });
+    useActivities().hold(a.id, { start_col: 0, end_col: 0 });
+    expect.soft(await callsOf(() => endSession())).toEqual([]);
   });
 });
 

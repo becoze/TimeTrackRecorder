@@ -5,6 +5,7 @@
 import { onUnmounted, watch, type Ref } from "vue";
 import { useCanvasGestures, type GestureHost } from "./useCanvasGestures";
 import { useCanvasMotion } from "./useCanvasMotion";
+import { endSession } from "./positionSession";
 import type { CreateMethod } from "./useCreateMethod";
 import { buildLoadInRoster, createAxisLoadIn } from "../lib/timeline/canvasKit/axisLoadIn";
 import type { BandSource, CanvasEntry, LaneBand } from "../lib/timeline/canvasKit/bands";
@@ -64,7 +65,7 @@ export interface StoredSpan {
   endCol: number | null;
 }
 
-/** A drop, saved the moment it is released (V3.4 T62 A13.4), with a sideways drop's columns. */
+/** A drop, handed over the moment it is released (V3.4 T62 A13.4), with a sideways drop's columns. */
 export interface DropCommit {
   id: number;
   commitStartAbs: number;
@@ -103,9 +104,12 @@ export interface CanvasShellOptions<R> {
   storedSpan: (id: number) => StoredSpan | null;
   /** Save a new row; `column` is the one it was drawn in (the store nudges it to a free one). */
   persistCreate: (startAbs: number, endAbs: number, column: number) => Promise<{ id: number }>;
-  /** Save a row's station columns (a sideways drop, V3.4 T62). */
+  /**
+   * A row's station columns (a sideways drop, V3.4 T62). This and `persistSettle` hold the move in
+   * the row's position session, saved when the user stops moving it (V3.4 T68).
+   */
   persistColumns: (id: number, startCol: number, endCol: number) => Promise<void>;
-  /** Save a drop's move / resize at release (the shell skips spans that did not change). */
+  /** A drop's move / resize at release (the shell skips spans that did not change). */
   persistSettle: (settled: DropCommit) => Promise<void>;
   /**
    * Commit rule ahead of the soft-join snap (Home plans): a span to settle to, "skip" for no
@@ -716,7 +720,10 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     invalidate();
     requestAnimationFrame(() => applyPendingScroll());
   });
-  watch(opts.selectedId, () => invalidate());
+  watch(opts.selectedId, () => {
+    void endSession(); // the selection left the row: its held moves save (V3.4 T68 rule 4)
+    invalidate();
+  });
   watch(opts.createMethod, () => {
     if (precision.value.phase !== "idle") abortPrecision();
     invalidate();

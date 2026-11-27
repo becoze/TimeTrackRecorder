@@ -14,6 +14,11 @@ import { DOING_END, canStartDoing, hasStarted } from "../lib/timeline/doing";
 import { errorText, listStore } from "./listStore";
 import { activityOccupants, epochSpan, nearestFreeColumn } from "../lib/timeline/lineColumns";
 import { HOME_HISTORY, forgetDraw, recordStep } from "./canvasHistory";
+import { endSession, holdStep, registerRowMirror } from "./positionSession";
+import type { StepHint } from "../lib/history/step";
+
+/** The fields a canvas move changes: a station's time or column, the bend (V3.4 T68). */
+export type PositionPatch = Partial<Pick<ActivityObject, "start_at" | "end_at" | "start_col" | "end_col" | "turn_min">>;
 
 function isDiscardable(ao: ActivityObject): boolean {
   const topic = (ao.topic ?? "").trim().toLowerCase();
@@ -44,6 +49,13 @@ const saveError = ref<string | null>(null);
 const selected = computed(
   () => activities.value.find((a) => a.id === selectedId.value) ?? null,
 );
+
+registerRowMirror("activity", {
+  get: (id) => activities.value.find((a) => a.id === id),
+  lay: (id, fields) => {
+    activities.value = sortActivities(activities.value.map((a) => (a.id === id ? ({ ...a, ...fields } as ActivityObject) : a)));
+  },
+});
 
 /** One activity's write as a Home history step (V3.4 T63); `mergeKey` makes it part of a burst. */
 function recordRow(id: number, before: ActivityObject | null, after: ActivityObject | null, mergeKey: string | null = null) {
@@ -99,6 +111,7 @@ async function select(id: number | null) {
  * nearest free one; with none asked, the leftmost free (V3.4 T62 Q15).
  */
 async function create(input: CreateActivityInput): Promise<ActivityObject> {
+  await endSession();
   await leaveSelection();
   const span = epochSpan(input.start_at, input.end_at);
   const column = nearestFreeColumn(input.start_col ?? 0, span, activityOccupants(activities.value));
@@ -121,6 +134,7 @@ async function update(
   patch: UpdateActivityInput,
   opts: RecordOptions = {},
 ): Promise<ActivityObject> {
+  await endSession(); // a held move saves first, as its own step (V3.4 T68 rule 7)
   const before = activities.value.find((a) => a.id === id) ?? null;
   const row = await updateActivity(id, patch);
   if (opts.record !== false && before) recordRow(id, before, row, opts.mergeKey ?? null);
@@ -130,6 +144,19 @@ async function update(
   // First intentional edit → keep on dismiss; editor Delete uses soft-delete.
   if (justCreatedId.value === id) justCreatedId.value = null;
   return row;
+}
+
+/**
+ * A canvas move, held (V3.4 T68): the store shows it at once; the position session saves it when the
+ * user stops moving this activity. Like a saved move, it keeps a new "untitled" (no silent discard).
+ */
+function hold(id: number, patch: PositionPatch, hint: StepHint | null = null) {
+  const before = activities.value.find((a) => a.id === id);
+  if (!before) return;
+  const after: ActivityObject = { ...before, ...patch };
+  activities.value = sortActivities(activities.value.map((a) => (a.id === id ? after : a)));
+  if (justCreatedId.value === id) justCreatedId.value = null;
+  holdStep(HOME_HISTORY, `activity:${id}`, { rows: [{ table: "activity", id, before, after }], plans: [], hint });
 }
 
 /**
@@ -179,6 +206,7 @@ function dropRows(ids: number[]) {
 
 /** Confirmed delete — soft tombstone + drop from list + clear selection. */
 async function remove(id: number): Promise<void> {
+  await endSession();
   const before = activities.value.find((a) => a.id === id) ?? null;
   await softDeleteActivity(id);
   dropRows([id]);
@@ -201,6 +229,7 @@ export function useActivities() {
     select,
     dismiss,
     update,
+    hold,
     startDoing,
     stopDoing,
     remove,
