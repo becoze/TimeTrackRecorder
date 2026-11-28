@@ -1,5 +1,4 @@
 import type { JunctionColourSeg, JunctionNode } from "../junctionLayout";
-import { drawRoundedRect } from "./draw";
 import { canvasPaper } from "./font";
 import { DOT_RADIUS, HALFTONE_STEP, RING_STROKE_W } from "./metrics";
 
@@ -12,7 +11,7 @@ function fillRim(ctx: CanvasRenderingContext2D, cx: number, cy: number, rOuter: 
     ctx.fill();
     return;
   }
-  // Half/half only — multi-column joins use bridges.
+  // Half/half only.
   const top = segs[0]?.colour ?? "#888";
   const bot = segs[1]?.colour ?? top;
   ctx.fillStyle = top;
@@ -89,47 +88,4 @@ export function paintJunctionNode(
     ctx.lineWidth = Math.max(1, 1.25 * s);
     ctx.stroke();
   }
-}
-
-/** Horizontal ladder bridge with colour transition between column spines. */
-export function paintJunctionBridge(
-  ctx: CanvasRenderingContext2D,
-  x0: number,
-  x1: number,
-  cy: number,
-  colour0: string,
-  colour1: string,
-) {
-  const left = Math.min(x0, x1);
-  const right = Math.max(x0, x1);
-  if (right - left < 4) return;
-  const h = DOT_RADIUS * 0.95;
-  const yTop = cy - h / 2;
-  const cLeft = x0 <= x1 ? colour0 : colour1;
-  const cRight = x0 <= x1 ? colour1 : colour0;
-
-  ctx.fillStyle = canvasPaper();
-  drawRoundedRect(ctx, left, yTop, right - left, h, h / 2);
-  ctx.fill();
-
-  const railGap = Math.max(2.5, h * 0.28);
-  const yRail0 = cy - railGap / 2;
-  const yRail1 = cy + railGap / 2;
-  const grad = ctx.createLinearGradient(left, cy, right, cy);
-  grad.addColorStop(0, cLeft);
-  grad.addColorStop(0.45, cLeft);
-  grad.addColorStop(0.55, cRight);
-  grad.addColorStop(1, cRight);
-
-  ctx.strokeStyle = grad;
-  ctx.lineWidth = 2.25;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(left + DOT_RADIUS * 0.35, yRail0);
-  ctx.lineTo(right - DOT_RADIUS * 0.35, yRail0);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(left + DOT_RADIUS * 0.35, yRail1);
-  ctx.lineTo(right - DOT_RADIUS * 0.35, yRail1);
-  ctx.stroke();
 }

@@ -23,25 +23,23 @@ const span = (id: number, start: number, end: number, lane = 0, colour = `#${id}
 function plain(r: JunctionLayoutResult) {
   return {
     nodes: r.nodes.map((n) => ({ ...n, localIds: [...n.localIds].sort((a, b) => a - b) })),
-    bridges: r.bridges,
   };
 }
 
 describe("layoutJunctions: named cases", () => {
   test("Line end meets Line start on one spine → one two-colour node", () => {
     const r = plain(layoutJunctions([span(1, 0, 60), span(2, 60, 120)], spine));
-    expect(r.bridges).toEqual([]);
     expect(r.nodes).toHaveLength(1);
     expect(r.nodes[0]).toMatchObject({ minutes: 60, cx: 100, lane: 0, localIds: [1, 2] });
     expect(r.nodes[0].segments.map((s) => s.id).sort()).toEqual([1, 2]);
   });
 
   test("far-apart endpoints never join", () => {
-    expect(plain(layoutJunctions([span(1, 0, 60), span(2, 120, 180)], spine))).toEqual({ nodes: [], bridges: [] });
+    expect(plain(layoutJunctions([span(1, 0, 60), span(2, 120, 180)], spine))).toEqual({ nodes: [] });
   });
 
   test("a single span has nothing to join", () => {
-    expect(layoutJunctions([span(1, 0, 60)], spine)).toEqual({ nodes: [], bridges: [] });
+    expect(layoutJunctions([span(1, 0, 60)], spine)).toEqual({ nodes: [] });
   });
 
   test("Orange → Blue → Green stays two separate joins", () => {
@@ -91,7 +89,7 @@ describe("layoutJunctions: grid snapshot", () => {
 // V3.3 T43 Step 0: the branches the grid above doesn't reach, pinned before the refactor.
 describe("layoutJunctions: T43 gap cases", () => {
   test("a lone Dot has one touch, so nothing to join", () => {
-    expect(layoutJunctions([span(1, 30, 30)], spine)).toEqual({ nodes: [], bridges: [] });
+    expect(layoutJunctions([span(1, 30, 30)], spine)).toEqual({ nodes: [] });
   });
 
   const gapCases: { name: string; spans: JunctionSpanInput[]; soft: SoftJoinContext | null; spineFn?: (lane: number) => number }[] = [
@@ -101,17 +99,17 @@ describe("layoutJunctions: T43 gap cases", () => {
       soft: null,
     },
     {
-      name: "the higher-lane span listed first (bridge left/right swap)",
+      name: "the higher-lane span listed first (different columns: no join)",
       spans: [span(2, 60, 120, 1), span(1, 0, 60, 0)],
       soft: null,
     },
     {
-      name: "two bridges between the same lanes (second skipped)",
+      name: "an end on lane 0, a start and a Dot on lane 1 (only lane 1 joins)",
       spans: [span(1, 0, 60, 0), span(2, 60, 120, 1), span(3, 60, 60, 1)],
       soft: null,
     },
     {
-      name: "two lanes at the same x (bridge under 1px skipped)",
+      name: "two lanes at the same x (still different columns: no join)",
       spans: [span(1, 0, 60, 0), span(2, 60, 120, 1)],
       soft: null,
       spineFn: () => 100,
@@ -147,6 +145,42 @@ describe("findJoinSnapTarget: T43 gap cases", () => {
     const dragged = span(3, 61, 120);
     expect(findJoinSnapTarget([near, far, dragged], soft)).toEqual({ snapTo: 60, partnerId: 1, applyTo: "start" });
     expect(findJoinSnapTarget([far, near, dragged], soft)).toEqual({ snapTo: 60, partnerId: 1, applyTo: "start" });
+  });
+});
+
+// V3.4 T65 Q58, Q68–Q71: a junction is a start and an end (a Dot is both) at one minute in one column.
+describe("the junction rule (V3.4 T65)", () => {
+  test("stations at one minute in different columns never join, held or not (Q71)", () => {
+    expect(layoutJunctions([span(1, 0, 60, 0), span(2, 60, 120, 3)], spine)).toEqual({ nodes: [] });
+    expect(findJoinSnapTarget([span(1, 0, 60, 0), span(2, 62, 120, 3)], { aoId: 2, moving: "start" })).toBeNull();
+  });
+
+  test("a held end in its own column doesn't reach a start in another (the video's case, Q68)", () => {
+    const a = span(1, 720, 840, 0); // 12:00 – 14:00, its end dragged to 14:00 in column 0
+    const b = span(2, 840, 900, 3);
+    expect(findJoinSnapTarget([a, b], { aoId: 1, moving: "end" })).toBeNull();
+  });
+
+  test("a station aimed sideways into a column meets the stations there (Q68)", () => {
+    const a = span(1, 720, 838, 0);
+    const b = span(2, 840, 900, 3);
+    const soft: SoftJoinContext = { aoId: 1, moving: "end", aim: { start: 0, end: 3 } };
+    expect(findJoinSnapTarget([a, b], soft)).toEqual({ snapTo: 840, partnerId: 2, applyTo: "end" });
+    const { nodes } = layoutJunctions([a, b], spine, soft);
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0]).toMatchObject({ lane: 3, ownerId: 2, joiningActive: true }); // the ring stays on the partner
+  });
+
+  test("a start meets a Dot; two starts or two ends alone never join (Q69)", () => {
+    expect(layoutJunctions([span(1, 60, 60), span(2, 60, 120)], spine).nodes).toHaveLength(1);
+    expect(layoutJunctions([span(1, 60, 120), span(2, 60, 90)], spine)).toEqual({ nodes: [] });
+    expect(layoutJunctions([span(1, 0, 60), span(2, 30, 60)], spine)).toEqual({ nodes: [] });
+  });
+
+  test("a turned Line's end joins in its end column", () => {
+    const turned: JunctionSpanInput = { ...span(1, 0, 60, 0), endLane: 2 };
+    expect(layoutJunctions([turned, span(2, 60, 120, 2)], spine).nodes[0]).toMatchObject({ lane: 2, cx: 180 });
+    expect(layoutJunctions([turned, span(2, 60, 120, 0)], spine)).toEqual({ nodes: [] });
   });
 });
 

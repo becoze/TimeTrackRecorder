@@ -3,192 +3,16 @@
 exports[`layoutJunctions: T43 gap cases > every gap case 1`] = `
 [
   {
-    "bridges": [
-      {
-        "colour0": "#333",
-        "colour1": "#222",
-        "lane0": 1,
-        "lane1": 2,
-        "minutes": 60,
-        "x0": 140,
-        "x1": 180,
-      },
-      {
-        "colour0": "#111",
-        "colour1": "#333",
-        "lane0": 0,
-        "lane1": 1,
-        "minutes": 60,
-        "x0": 100,
-        "x1": 140,
-      },
-    ],
     "case": "an end on lane 1 with starts on lanes 0 and 2 (equal distance: partner by id)",
-    "nodes": [
-      {
-        "cx": 100,
-        "joiningActive": false,
-        "lane": 0,
-        "localIds": [
-          1,
-        ],
-        "minutes": 60,
-        "ownerId": 1,
-        "segments": [
-          {
-            "colour": "#333",
-            "id": 3,
-            "role": "end",
-          },
-          {
-            "colour": "#111",
-            "id": 1,
-            "role": "start",
-          },
-        ],
-      },
-      {
-        "cx": 140,
-        "joiningActive": false,
-        "lane": 1,
-        "localIds": [
-          3,
-        ],
-        "minutes": 60,
-        "ownerId": 3,
-        "segments": [
-          {
-            "colour": "#333",
-            "id": 3,
-            "role": "end",
-          },
-          {
-            "colour": "#111",
-            "id": 1,
-            "role": "start",
-          },
-        ],
-      },
-      {
-        "cx": 180,
-        "joiningActive": false,
-        "lane": 2,
-        "localIds": [
-          2,
-        ],
-        "minutes": 60,
-        "ownerId": 2,
-        "segments": [
-          {
-            "colour": "#333",
-            "id": 3,
-            "role": "end",
-          },
-          {
-            "colour": "#222",
-            "id": 2,
-            "role": "start",
-          },
-        ],
-      },
-    ],
+    "nodes": [],
   },
   {
-    "bridges": [
-      {
-        "colour0": "#111",
-        "colour1": "#222",
-        "lane0": 0,
-        "lane1": 1,
-        "minutes": 60,
-        "x0": 100,
-        "x1": 140,
-      },
-    ],
-    "case": "the higher-lane span listed first (bridge left/right swap)",
-    "nodes": [
-      {
-        "cx": 100,
-        "joiningActive": false,
-        "lane": 0,
-        "localIds": [
-          1,
-        ],
-        "minutes": 60,
-        "ownerId": 1,
-        "segments": [
-          {
-            "colour": "#111",
-            "id": 1,
-            "role": "end",
-          },
-          {
-            "colour": "#222",
-            "id": 2,
-            "role": "start",
-          },
-        ],
-      },
-      {
-        "cx": 140,
-        "joiningActive": false,
-        "lane": 1,
-        "localIds": [
-          2,
-        ],
-        "minutes": 60,
-        "ownerId": 2,
-        "segments": [
-          {
-            "colour": "#111",
-            "id": 1,
-            "role": "end",
-          },
-          {
-            "colour": "#222",
-            "id": 2,
-            "role": "start",
-          },
-        ],
-      },
-    ],
+    "case": "the higher-lane span listed first (different columns: no join)",
+    "nodes": [],
   },
   {
-    "bridges": [
-      {
-        "colour0": "#111",
-        "colour1": "#222",
-        "lane0": 0,
-        "lane1": 1,
-        "minutes": 60,
-        "x0": 100,
-        "x1": 140,
-      },
-    ],
-    "case": "two bridges between the same lanes (second skipped)",
+    "case": "an end on lane 0, a start and a Dot on lane 1 (only lane 1 joins)",
     "nodes": [
-      {
-        "cx": 100,
-        "joiningActive": false,
-        "lane": 0,
-        "localIds": [
-          1,
-        ],
-        "minutes": 60,
-        "ownerId": 1,
-        "segments": [
-          {
-            "colour": "#111",
-            "id": 1,
-            "role": "end",
-          },
-          {
-            "colour": "#222",
-            "id": 2,
-            "role": "start",
-          },
-        ],
-      },
       {
         "cx": 140,
         "joiningActive": false,
@@ -215,57 +39,10 @@ exports[`layoutJunctions: T43 gap cases > every gap case 1`] = `
     ],
   },
   {
-    "bridges": [],
-    "case": "two lanes at the same x (bridge under 1px skipped)",
-    "nodes": [
-      {
-        "cx": 100,
-        "joiningActive": false,
-        "lane": 0,
-        "localIds": [
-          1,
-        ],
-        "minutes": 60,
-        "ownerId": 1,
-        "segments": [
-          {
-            "colour": "#111",
-            "id": 1,
-            "role": "end",
-          },
-          {
-            "colour": "#222",
-            "id": 2,
-            "role": "start",
-          },
-        ],
-      },
-      {
-        "cx": 100,
-        "joiningActive": false,
-        "lane": 1,
-        "localIds": [
-          2,
-        ],
-        "minutes": 60,
-        "ownerId": 2,
-        "segments": [
-          {
-            "colour": "#111",
-            "id": 1,
-            "role": "end",
-          },
-          {
-            "colour": "#222",
-            "id": 2,
-            "role": "start",
-          },
-        ],
-      },
-    ],
+    "case": "two lanes at the same x (still different columns: no join)",
+    "nodes": [],
   },
   {
-    "bridges": [],
     "case": "two 5-min Lines stacked mid-drag (each end soft-joins the other's start)",
     "nodes": [
       {
@@ -317,7 +94,6 @@ exports[`layoutJunctions: T43 gap cases > every gap case 1`] = `
     ],
   },
   {
-    "bridges": [],
     "case": "one Line's start and end in one join (a dragged end and a Dot bridge them)",
     "nodes": [
       {
@@ -352,7 +128,6 @@ exports[`layoutJunctions: T43 gap cases > every gap case 1`] = `
 exports[`layoutJunctions: grid snapshot > every case 1`] = `
 [
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[60 120 L0] soft=none",
     "nodes": [
       {
@@ -381,7 +156,6 @@ exports[`layoutJunctions: grid snapshot > every case 1`] = `
     ],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[60 120 L0] soft=start",
     "nodes": [
       {
@@ -410,7 +184,6 @@ exports[`layoutJunctions: grid snapshot > every case 1`] = `
     ],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[60 120 L0] soft=both",
     "nodes": [
       {
@@ -439,7 +212,6 @@ exports[`layoutJunctions: grid snapshot > every case 1`] = `
     ],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[60 dot L0] soft=none",
     "nodes": [
       {
@@ -468,7 +240,6 @@ exports[`layoutJunctions: grid snapshot > every case 1`] = `
     ],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[60 dot L0] soft=start",
     "nodes": [
       {
@@ -497,7 +268,6 @@ exports[`layoutJunctions: grid snapshot > every case 1`] = `
     ],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[60 dot L0] soft=both",
     "nodes": [
       {
@@ -526,372 +296,34 @@ exports[`layoutJunctions: grid snapshot > every case 1`] = `
     ],
   },
   {
-    "bridges": [
-      {
-        "colour0": "#111",
-        "colour1": "#222",
-        "lane0": 0,
-        "lane1": 1,
-        "minutes": 60,
-        "x0": 100,
-        "x1": 140,
-      },
-    ],
     "case": "A[0-60 L0] B[60 120 L1] soft=none",
-    "nodes": [
-      {
-        "cx": 100,
-        "joiningActive": false,
-        "lane": 0,
-        "localIds": [
-          1,
-        ],
-        "minutes": 60,
-        "ownerId": 1,
-        "segments": [
-          {
-            "colour": "#111",
-            "id": 1,
-            "role": "end",
-          },
-          {
-            "colour": "#222",
-            "id": 2,
-            "role": "start",
-          },
-        ],
-      },
-      {
-        "cx": 140,
-        "joiningActive": false,
-        "lane": 1,
-        "localIds": [
-          2,
-        ],
-        "minutes": 60,
-        "ownerId": 2,
-        "segments": [
-          {
-            "colour": "#111",
-            "id": 1,
-            "role": "end",
-          },
-          {
-            "colour": "#222",
-            "id": 2,
-            "role": "start",
-          },
-        ],
-      },
-    ],
+    "nodes": [],
   },
   {
-    "bridges": [
-      {
-        "colour0": "#111",
-        "colour1": "#222",
-        "lane0": 0,
-        "lane1": 1,
-        "minutes": 60,
-        "x0": 100,
-        "x1": 140,
-      },
-    ],
     "case": "A[0-60 L0] B[60 120 L1] soft=start",
-    "nodes": [
-      {
-        "cx": 100,
-        "joiningActive": true,
-        "lane": 0,
-        "localIds": [
-          1,
-        ],
-        "minutes": 60,
-        "ownerId": 1,
-        "segments": [
-          {
-            "colour": "#111",
-            "id": 1,
-            "role": "end",
-          },
-          {
-            "colour": "#222",
-            "id": 2,
-            "role": "start",
-          },
-        ],
-      },
-      {
-        "cx": 140,
-        "joiningActive": true,
-        "lane": 1,
-        "localIds": [
-          2,
-        ],
-        "minutes": 60,
-        "ownerId": 2,
-        "segments": [
-          {
-            "colour": "#111",
-            "id": 1,
-            "role": "end",
-          },
-          {
-            "colour": "#222",
-            "id": 2,
-            "role": "start",
-          },
-        ],
-      },
-    ],
+    "nodes": [],
   },
   {
-    "bridges": [
-      {
-        "colour0": "#111",
-        "colour1": "#222",
-        "lane0": 0,
-        "lane1": 1,
-        "minutes": 60,
-        "x0": 100,
-        "x1": 140,
-      },
-    ],
     "case": "A[0-60 L0] B[60 120 L1] soft=both",
-    "nodes": [
-      {
-        "cx": 100,
-        "joiningActive": true,
-        "lane": 0,
-        "localIds": [
-          1,
-        ],
-        "minutes": 60,
-        "ownerId": 1,
-        "segments": [
-          {
-            "colour": "#111",
-            "id": 1,
-            "role": "end",
-          },
-          {
-            "colour": "#222",
-            "id": 2,
-            "role": "start",
-          },
-        ],
-      },
-      {
-        "cx": 140,
-        "joiningActive": true,
-        "lane": 1,
-        "localIds": [
-          2,
-        ],
-        "minutes": 60,
-        "ownerId": 2,
-        "segments": [
-          {
-            "colour": "#111",
-            "id": 1,
-            "role": "end",
-          },
-          {
-            "colour": "#222",
-            "id": 2,
-            "role": "start",
-          },
-        ],
-      },
-    ],
+    "nodes": [],
   },
   {
-    "bridges": [
-      {
-        "colour0": "#111",
-        "colour1": "#222",
-        "lane0": 0,
-        "lane1": 1,
-        "minutes": 60,
-        "x0": 100,
-        "x1": 140,
-      },
-    ],
     "case": "A[0-60 L0] B[60 dot L1] soft=none",
-    "nodes": [
-      {
-        "cx": 100,
-        "joiningActive": false,
-        "lane": 0,
-        "localIds": [
-          1,
-        ],
-        "minutes": 60,
-        "ownerId": 1,
-        "segments": [
-          {
-            "colour": "#111",
-            "id": 1,
-            "role": "end",
-          },
-          {
-            "colour": "#222",
-            "id": 2,
-            "role": "dot",
-          },
-        ],
-      },
-      {
-        "cx": 140,
-        "joiningActive": false,
-        "lane": 1,
-        "localIds": [
-          2,
-        ],
-        "minutes": 60,
-        "ownerId": 2,
-        "segments": [
-          {
-            "colour": "#111",
-            "id": 1,
-            "role": "end",
-          },
-          {
-            "colour": "#222",
-            "id": 2,
-            "role": "dot",
-          },
-        ],
-      },
-    ],
+    "nodes": [],
   },
   {
-    "bridges": [
-      {
-        "colour0": "#111",
-        "colour1": "#222",
-        "lane0": 0,
-        "lane1": 1,
-        "minutes": 60,
-        "x0": 100,
-        "x1": 140,
-      },
-    ],
     "case": "A[0-60 L0] B[60 dot L1] soft=start",
-    "nodes": [
-      {
-        "cx": 100,
-        "joiningActive": true,
-        "lane": 0,
-        "localIds": [
-          1,
-        ],
-        "minutes": 60,
-        "ownerId": 1,
-        "segments": [
-          {
-            "colour": "#111",
-            "id": 1,
-            "role": "end",
-          },
-          {
-            "colour": "#222",
-            "id": 2,
-            "role": "dot",
-          },
-        ],
-      },
-      {
-        "cx": 140,
-        "joiningActive": true,
-        "lane": 1,
-        "localIds": [
-          2,
-        ],
-        "minutes": 60,
-        "ownerId": 2,
-        "segments": [
-          {
-            "colour": "#111",
-            "id": 1,
-            "role": "end",
-          },
-          {
-            "colour": "#222",
-            "id": 2,
-            "role": "dot",
-          },
-        ],
-      },
-    ],
+    "nodes": [],
   },
   {
-    "bridges": [
-      {
-        "colour0": "#111",
-        "colour1": "#222",
-        "lane0": 0,
-        "lane1": 1,
-        "minutes": 60,
-        "x0": 100,
-        "x1": 140,
-      },
-    ],
     "case": "A[0-60 L0] B[60 dot L1] soft=both",
-    "nodes": [
-      {
-        "cx": 100,
-        "joiningActive": true,
-        "lane": 0,
-        "localIds": [
-          1,
-        ],
-        "minutes": 60,
-        "ownerId": 1,
-        "segments": [
-          {
-            "colour": "#111",
-            "id": 1,
-            "role": "end",
-          },
-          {
-            "colour": "#222",
-            "id": 2,
-            "role": "dot",
-          },
-        ],
-      },
-      {
-        "cx": 140,
-        "joiningActive": true,
-        "lane": 1,
-        "localIds": [
-          2,
-        ],
-        "minutes": 60,
-        "ownerId": 2,
-        "segments": [
-          {
-            "colour": "#111",
-            "id": 1,
-            "role": "end",
-          },
-          {
-            "colour": "#222",
-            "id": 2,
-            "role": "dot",
-          },
-        ],
-      },
-    ],
+    "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[62 122 L0] soft=none",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[62 122 L0] soft=start",
     "nodes": [
       {
@@ -920,7 +352,6 @@ exports[`layoutJunctions: grid snapshot > every case 1`] = `
     ],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[62 122 L0] soft=both",
     "nodes": [
       {
@@ -949,167 +380,46 @@ exports[`layoutJunctions: grid snapshot > every case 1`] = `
     ],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[62 dot L0] soft=none",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[62 dot L0] soft=start",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[62 dot L0] soft=both",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[62 122 L1] soft=none",
     "nodes": [],
   },
   {
-    "bridges": [
-      {
-        "colour0": "#111",
-        "colour1": "#222",
-        "lane0": 0,
-        "lane1": 1,
-        "minutes": 60,
-        "x0": 100,
-        "x1": 140,
-      },
-    ],
     "case": "A[0-60 L0] B[62 122 L1] soft=start",
-    "nodes": [
-      {
-        "cx": 100,
-        "joiningActive": true,
-        "lane": 0,
-        "localIds": [
-          1,
-        ],
-        "minutes": 60,
-        "ownerId": 1,
-        "segments": [
-          {
-            "colour": "#111",
-            "id": 1,
-            "role": "end",
-          },
-          {
-            "colour": "#222",
-            "id": 2,
-            "role": "start",
-          },
-        ],
-      },
-      {
-        "cx": 140,
-        "joiningActive": true,
-        "lane": 1,
-        "localIds": [
-          2,
-        ],
-        "minutes": 60,
-        "ownerId": 2,
-        "segments": [
-          {
-            "colour": "#111",
-            "id": 1,
-            "role": "end",
-          },
-          {
-            "colour": "#222",
-            "id": 2,
-            "role": "start",
-          },
-        ],
-      },
-    ],
+    "nodes": [],
   },
   {
-    "bridges": [
-      {
-        "colour0": "#111",
-        "colour1": "#222",
-        "lane0": 0,
-        "lane1": 1,
-        "minutes": 60,
-        "x0": 100,
-        "x1": 140,
-      },
-    ],
     "case": "A[0-60 L0] B[62 122 L1] soft=both",
-    "nodes": [
-      {
-        "cx": 100,
-        "joiningActive": true,
-        "lane": 0,
-        "localIds": [
-          1,
-        ],
-        "minutes": 60,
-        "ownerId": 1,
-        "segments": [
-          {
-            "colour": "#111",
-            "id": 1,
-            "role": "end",
-          },
-          {
-            "colour": "#222",
-            "id": 2,
-            "role": "start",
-          },
-        ],
-      },
-      {
-        "cx": 140,
-        "joiningActive": true,
-        "lane": 1,
-        "localIds": [
-          2,
-        ],
-        "minutes": 60,
-        "ownerId": 2,
-        "segments": [
-          {
-            "colour": "#111",
-            "id": 1,
-            "role": "end",
-          },
-          {
-            "colour": "#222",
-            "id": 2,
-            "role": "start",
-          },
-        ],
-      },
-    ],
+    "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[62 dot L1] soft=none",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[62 dot L1] soft=start",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[62 dot L1] soft=both",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[64 124 L0] soft=none",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[64 124 L0] soft=start",
     "nodes": [
       {
@@ -1138,7 +448,6 @@ exports[`layoutJunctions: grid snapshot > every case 1`] = `
     ],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[64 124 L0] soft=both",
     "nodes": [
       {
@@ -1167,373 +476,142 @@ exports[`layoutJunctions: grid snapshot > every case 1`] = `
     ],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[64 dot L0] soft=none",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[64 dot L0] soft=start",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[64 dot L0] soft=both",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[64 124 L1] soft=none",
     "nodes": [],
   },
   {
-    "bridges": [
-      {
-        "colour0": "#111",
-        "colour1": "#222",
-        "lane0": 0,
-        "lane1": 1,
-        "minutes": 60,
-        "x0": 100,
-        "x1": 140,
-      },
-    ],
     "case": "A[0-60 L0] B[64 124 L1] soft=start",
-    "nodes": [
-      {
-        "cx": 100,
-        "joiningActive": true,
-        "lane": 0,
-        "localIds": [
-          1,
-        ],
-        "minutes": 60,
-        "ownerId": 1,
-        "segments": [
-          {
-            "colour": "#111",
-            "id": 1,
-            "role": "end",
-          },
-          {
-            "colour": "#222",
-            "id": 2,
-            "role": "start",
-          },
-        ],
-      },
-      {
-        "cx": 140,
-        "joiningActive": true,
-        "lane": 1,
-        "localIds": [
-          2,
-        ],
-        "minutes": 60,
-        "ownerId": 2,
-        "segments": [
-          {
-            "colour": "#111",
-            "id": 1,
-            "role": "end",
-          },
-          {
-            "colour": "#222",
-            "id": 2,
-            "role": "start",
-          },
-        ],
-      },
-    ],
+    "nodes": [],
   },
   {
-    "bridges": [
-      {
-        "colour0": "#111",
-        "colour1": "#222",
-        "lane0": 0,
-        "lane1": 1,
-        "minutes": 60,
-        "x0": 100,
-        "x1": 140,
-      },
-    ],
     "case": "A[0-60 L0] B[64 124 L1] soft=both",
-    "nodes": [
-      {
-        "cx": 100,
-        "joiningActive": true,
-        "lane": 0,
-        "localIds": [
-          1,
-        ],
-        "minutes": 60,
-        "ownerId": 1,
-        "segments": [
-          {
-            "colour": "#111",
-            "id": 1,
-            "role": "end",
-          },
-          {
-            "colour": "#222",
-            "id": 2,
-            "role": "start",
-          },
-        ],
-      },
-      {
-        "cx": 140,
-        "joiningActive": true,
-        "lane": 1,
-        "localIds": [
-          2,
-        ],
-        "minutes": 60,
-        "ownerId": 2,
-        "segments": [
-          {
-            "colour": "#111",
-            "id": 1,
-            "role": "end",
-          },
-          {
-            "colour": "#222",
-            "id": 2,
-            "role": "start",
-          },
-        ],
-      },
-    ],
+    "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[64 dot L1] soft=none",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[64 dot L1] soft=start",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[64 dot L1] soft=both",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[66 126 L0] soft=none",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[66 126 L0] soft=start",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[66 126 L0] soft=both",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[66 dot L0] soft=none",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[66 dot L0] soft=start",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[66 dot L0] soft=both",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[66 126 L1] soft=none",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[66 126 L1] soft=start",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[66 126 L1] soft=both",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[66 dot L1] soft=none",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[66 dot L1] soft=start",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[66 dot L1] soft=both",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[70 130 L0] soft=none",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[70 130 L0] soft=start",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[70 130 L0] soft=both",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[70 dot L0] soft=none",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[70 dot L0] soft=start",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[70 dot L0] soft=both",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[70 130 L1] soft=none",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[70 130 L1] soft=start",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[70 130 L1] soft=both",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[70 dot L1] soft=none",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[70 dot L1] soft=start",
     "nodes": [],
   },
   {
-    "bridges": [],
     "case": "A[0-60 L0] B[70 dot L1] soft=both",
     "nodes": [],
   },
   {
-    "bridges": [
-      {
-        "colour0": "#111",
-        "colour1": "#222",
-        "lane0": 0,
-        "lane1": 1,
-        "minutes": 60,
-        "x0": 100,
-        "x1": 140,
-      },
-      {
-        "colour0": "#111",
-        "colour1": "#333",
-        "lane0": 0,
-        "lane1": 2,
-        "minutes": 60,
-        "x0": 100,
-        "x1": 180,
-      },
-    ],
     "case": "three lanes meet at 60",
-    "nodes": [
-      {
-        "cx": 100,
-        "joiningActive": false,
-        "lane": 0,
-        "localIds": [
-          1,
-        ],
-        "minutes": 60,
-        "ownerId": 1,
-        "segments": [
-          {
-            "colour": "#111",
-            "id": 1,
-            "role": "end",
-          },
-          {
-            "colour": "#222",
-            "id": 2,
-            "role": "start",
-          },
-        ],
-      },
-      {
-        "cx": 140,
-        "joiningActive": false,
-        "lane": 1,
-        "localIds": [
-          2,
-        ],
-        "minutes": 60,
-        "ownerId": 2,
-        "segments": [
-          {
-            "colour": "#111",
-            "id": 1,
-            "role": "end",
-          },
-          {
-            "colour": "#222",
-            "id": 2,
-            "role": "start",
-          },
-        ],
-      },
-      {
-        "cx": 180,
-        "joiningActive": false,
-        "lane": 2,
-        "localIds": [
-          3,
-        ],
-        "minutes": 60,
-        "ownerId": 3,
-        "segments": [
-          {
-            "colour": "#111",
-            "id": 1,
-            "role": "end",
-          },
-          {
-            "colour": "#333",
-            "id": 3,
-            "role": "dot",
-          },
-        ],
-      },
-    ],
+    "nodes": [],
   },
   {
-    "bridges": [],
     "case": "short line (<5 min) requires an exact meet",
     "nodes": [],
   },
@@ -1576,35 +654,19 @@ exports[`layoutJunctions: grid snapshot > findJoinSnapTarget over the same grid 
   },
   {
     "case": "A[0-60 L0] B[60 120 L1] soft=start",
-    "target": {
-      "applyTo": "start",
-      "partnerId": 1,
-      "snapTo": 60,
-    },
+    "target": null,
   },
   {
     "case": "A[0-60 L0] B[60 120 L1] soft=both",
-    "target": {
-      "applyTo": "start",
-      "partnerId": 1,
-      "snapTo": 60,
-    },
+    "target": null,
   },
   {
     "case": "A[0-60 L0] B[60 dot L1] soft=start",
-    "target": {
-      "applyTo": "start",
-      "partnerId": 1,
-      "snapTo": 60,
-    },
+    "target": null,
   },
   {
     "case": "A[0-60 L0] B[60 dot L1] soft=both",
-    "target": {
-      "applyTo": "start",
-      "partnerId": 1,
-      "snapTo": 60,
-    },
+    "target": null,
   },
   {
     "case": "A[0-60 L0] B[62 122 L0] soft=start",
@@ -1632,19 +694,11 @@ exports[`layoutJunctions: grid snapshot > findJoinSnapTarget over the same grid 
   },
   {
     "case": "A[0-60 L0] B[62 122 L1] soft=start",
-    "target": {
-      "applyTo": "start",
-      "partnerId": 1,
-      "snapTo": 60,
-    },
+    "target": null,
   },
   {
     "case": "A[0-60 L0] B[62 122 L1] soft=both",
-    "target": {
-      "applyTo": "start",
-      "partnerId": 1,
-      "snapTo": 60,
-    },
+    "target": null,
   },
   {
     "case": "A[0-60 L0] B[62 dot L1] soft=start",
@@ -1680,19 +734,11 @@ exports[`layoutJunctions: grid snapshot > findJoinSnapTarget over the same grid 
   },
   {
     "case": "A[0-60 L0] B[64 124 L1] soft=start",
-    "target": {
-      "applyTo": "start",
-      "partnerId": 1,
-      "snapTo": 60,
-    },
+    "target": null,
   },
   {
     "case": "A[0-60 L0] B[64 124 L1] soft=both",
-    "target": {
-      "applyTo": "start",
-      "partnerId": 1,
-      "snapTo": 60,
-    },
+    "target": null,
   },
   {
     "case": "A[0-60 L0] B[64 dot L1] soft=start",

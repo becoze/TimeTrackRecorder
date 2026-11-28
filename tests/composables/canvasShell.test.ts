@@ -541,6 +541,44 @@ describe("useCanvasShell", () => {
       expect(s.settledColumns).toEqual([{ startCol: 1, endCol: 0 }]);
     });
 
+    test("a station dragged in its own column never joins a station in another (Q68, video 2)", async () => {
+      const rows = [
+        { id: 1, start: 300, end: 360, topic: "A", col: [0, 0] as [number, number] },
+        { id: 2, start: 420, end: 480, topic: "B", col: [3, 3] as [number, number] },
+      ];
+      const endDown = mountShell(rows);
+      await dragStation(endDown, [0, 360], [0, 415]);
+      expect(endDown.persisted).toEqual([{ start: 300, end: 415 }]);
+      expect(endDown.settledColumns).toEqual([undefined]);
+
+      scope?.stop();
+      const startUp = mountShell(rows);
+      await dragStation(startUp, [3, 420], [3, 365]);
+      expect(startUp.persisted).toEqual([{ start: 365, end: 480 }]);
+      expect(startUp.settledColumns).toEqual([undefined]);
+    });
+
+    test("a station dragged sideways into a column joins a station there and turns (Q68)", async () => {
+      const joined: (number | undefined)[] = [];
+      const s = mountShell(
+        [
+          { id: 1, start: 300, end: 360, topic: "A", col: [0, 0] },
+          { id: 2, start: 420, end: 480, topic: "B", col: [3, 3] },
+        ],
+        {
+          persistSettle: async (settled) => {
+            s.persisted.push({ start: settled.commitStartAbs, end: settled.commitEndAbs });
+            s.settledColumns.push(settled.columns);
+            joined.push(settled.joinedTo);
+          },
+        },
+      );
+      await dragStation(s, [0, 360], [3, 415]);
+      expect(s.persisted).toEqual([{ start: 300, end: 420 }]);
+      expect(s.settledColumns).toEqual([{ startCol: 0, endCol: 3 }]);
+      expect(joined).toEqual([2]);
+    });
+
     test("a plan member's station moves only sideways; its time stays (Q26)", async () => {
       const s = mountShell([{ id: 1, start: 300, end: 420, topic: "A", col: [0, 0] }], {
         lockStationTime: () => true,

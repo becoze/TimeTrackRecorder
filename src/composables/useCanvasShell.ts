@@ -226,9 +226,25 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
    */
   let settleJoin: SoftJoinContext | null = null;
 
+  /**
+   * Where a held sideways drag aims the row's stations (V3.4 T65 Q68): the dragged station, or a
+   * moved body's start, in the pointer's column; a body's end keeps its offset. Undefined while the
+   * drag stays in its column: its stations meet only stations in their own columns.
+   */
+  function aimOf(m: ManipState): SoftJoinContext["aim"] {
+    if (!m.laneMoved || m.previewSpineX == null) return undefined;
+    const col = columnAtSpineX(m.previewSpineX);
+    const stored = opts.storedSpan(m.id);
+    const startCol = pendingColumns.get(m.id)?.startCol ?? stored?.startCol ?? col;
+    const endCol = pendingColumns.get(m.id)?.endCol ?? stored?.endCol ?? startCol;
+    if (m.mode === "resize-start") return { start: col, end: endCol };
+    if (m.mode === "resize-end") return { start: startCol, end: col };
+    return { start: col, end: Math.max(0, endCol + col - startCol) };
+  }
+
   /** The soft join to lay out this frame: the held drag's (aiming), or a settling drop's. */
   function liveSoftJoin(): SoftJoinContext | null {
-    const held = softJoinContextFromManip(manip.value);
+    const held = manip.value ? softJoinContextFromManip(manip.value, aimOf(manip.value)) : null;
     if (held) return held;
     if (settleJoin && (pendingSpans.has(settleJoin.aoId) || motion.coords.isMoving(settleJoin.aoId))) return settleJoin;
     settleJoin = null;
@@ -541,15 +557,21 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   function softJoinCommit(m: ManipState, step: number) {
     const band = opts.bands.bandAtAbs(m.mode === "resize-end" ? m.previewEndAbs : m.previewStartAbs);
     const lanes = lanesOf(band.entries);
-    const spans = band.entries.map((en) => ({
-      id: en.id,
-      start: en.startAbs - band.dayStartAbs,
-      end: en.endAbs - band.dayStartAbs,
-      colour: en.colour || "#888",
-      lane: lanes.get(en.id) ?? 0,
-    }));
-    const partner = softJoinPartner(m, spans);
-    return { ...applySoftJoinSnap(m, band.dayStartAbs, spans, step), ...(partner == null ? {} : { partnerId: partner }) };
+    const spans = band.entries.map((en) => {
+      const c = columnsOf(en);
+      const lane = c.startCol ?? lanes.get(en.id) ?? 0;
+      return {
+        id: en.id,
+        start: en.startAbs - band.dayStartAbs,
+        end: en.endAbs - band.dayStartAbs,
+        colour: en.colour || "#888",
+        lane,
+        endLane: c.endCol ?? lane,
+      };
+    });
+    const aim = aimOf(m);
+    const partner = softJoinPartner(m, spans, aim);
+    return { ...applySoftJoinSnap(m, band.dayStartAbs, spans, step, aim), ...(partner == null ? {} : { partnerId: partner }) };
   }
 
   async function commitManip(m: ManipState) {

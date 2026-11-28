@@ -7,14 +7,16 @@ import {
 import { snapAbsMinutes } from "./clock";
 import type { ManipState } from "./types";
 
+/** The held drag's soft join; `aim`: the columns a sideways drag aims its stations at (V3.4 T65 Q68). */
 export function softJoinContextFromManip(
   m: ManipState | null,
+  aim?: SoftJoinContext["aim"],
 ): SoftJoinContext | null {
   if (!m || !m.moved) return null;
   let moving: SoftJoinMoving = "both";
   if (m.mode === "resize-start") moving = "start";
   else if (m.mode === "resize-end") moving = "end";
-  return { aoId: m.id, moving };
+  return aim ? { aoId: m.id, moving, aim } : { aoId: m.id, moving };
 }
 
 /**
@@ -41,8 +43,8 @@ function pullOntoPartner(
 }
 
 /** The activity a drop's soft join pulls onto, if any (its history step is a Join, V3.4 T63 Q24). */
-export function softJoinPartner(m: ManipState, spans: JunctionSpanInput[]): number | null {
-  const soft = softJoinContextFromManip(m);
+export function softJoinPartner(m: ManipState, spans: JunctionSpanInput[], aim?: SoftJoinContext["aim"]): number | null {
+  const soft = softJoinContextFromManip(m, aim);
   return soft ? (findJoinSnapTarget(spans, soft)?.partnerId ?? null) : null;
 }
 
@@ -55,10 +57,11 @@ export function applySoftJoinSnap(
   joinDayStartAbs: number,
   spans: JunctionSpanInput[],
   step: number,
+  aim?: SoftJoinContext["aim"],
 ): { startAbs: number; endAbs: number } {
   const snapAbs = (abs: number) => snapAbsMinutes(abs, step);
   let raw = { startAbs: m.previewStartAbs, endAbs: m.previewEndAbs };
-  const soft = softJoinContextFromManip(m);
+  const soft = softJoinContextFromManip(m, aim);
   const snap = soft ? findJoinSnapTarget(spans, soft) : null;
   if (snap) {
     raw = pullOntoPartner(m.mode, snap.applyTo, joinDayStartAbs + snap.snapTo, raw.startAbs, raw.endAbs);

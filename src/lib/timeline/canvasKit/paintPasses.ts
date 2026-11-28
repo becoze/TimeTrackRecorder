@@ -5,7 +5,6 @@ import {
   JUNCTION_EPS,
   junctionOmitFlags,
   layoutJunctions,
-  type JunctionBridge,
   type JunctionNode,
   type SoftJoinContext,
 } from "../junctionLayout";
@@ -22,7 +21,7 @@ import { clampGhostSpineX, laneSpineX } from "./laneGeometry";
 import { AXIS_WIDTH, BLOCK_INSET, DOT_RADIUS, LANE0_GUTTER, SPINE_X } from "./metrics";
 import { paintAoBlock, type PaintAoBlockOpts } from "./paintBlock";
 import { paintHandles } from "./paintHandles";
-import { paintJunctionBridge, paintJunctionNode } from "./paintJunction";
+import { paintJunctionNode } from "./paintJunction";
 import type { DrawPreview, ManipState, PrecisionPhase, PrecisionState } from "./types";
 
 /** Everything a pass needs about the frame being painted. */
@@ -161,7 +160,7 @@ function paintHalfTick(frame: PaintFrame, midY: number) {
   ctx.globalAlpha = 1;
 }
 
-// ── Band bodies: junction bridges, activities, junction nodes ──────────────
+// ── Band bodies: activities, then junction nodes ──────────────────────────
 
 /** What one painted activity looked like, for a canvas's own chrome on top (Home). */
 export interface EntryGeom {
@@ -205,13 +204,8 @@ export interface BodyContext<R> {
 }
 
 export function paintBandBodies<R>(frame: PaintFrame, band: LaneBand<R>, bc: BodyContext<R>) {
-  const { nodes, bridges } = bandJunctions(band, bc, frame.c.accent);
+  const nodes = bandJunctions(band, bc, frame.c.accent);
   const obstacles = labelObstacles(band, bc);
-
-  // Bridges under nodes.
-  for (const b of bridges) {
-    paintJunctionBridge(frame.ctx, b.x0, b.x1, band.yAt(b.minutes), b.colour0, b.colour1);
-  }
   for (const entry of band.entries) paintBandEntry(frame, band, entry, bc, nodes, obstacles);
   for (const node of nodes) {
     const scale = bc.joinScale(node);
@@ -240,28 +234,12 @@ function bandJunctions<R>(band: LaneBand<R>, bc: BodyContext<R>, accent: string)
   });
   const layout = layoutJunctions(spans, (lane) => laneSpineX(lane), bc.softJoin);
   const nodes = layout.nodes.filter((n) => band.ownsJunction(n.minutes));
-  const bridges = layout.bridges.filter((b) => band.ownsJunction(b.minutes));
   const endMinutes = new Map(spans.map((sp) => [sp.id, sp.end]));
   for (const node of nodes) {
     const atEnd = Math.abs((endMinutes.get(node.ownerId) ?? Number.NaN) - node.minutes) < JUNCTION_EPS;
     node.cx = stations.get(node.ownerId)?.xOf(node.lane, atEnd) ?? laneSpineX(node.lane);
   }
-  for (const bridge of bridges) placeBridge(bridge, nodes);
-  return { nodes, bridges };
-}
-
-function placeBridge(bridge: JunctionBridge, nodes: JunctionNode[]) {
-  const xAt = (lane: number) =>
-    nodes.find((n) => Math.abs(n.minutes - bridge.minutes) < JUNCTION_EPS && n.lane === lane)?.cx;
-  const xA = xAt(bridge.lane0);
-  const xB = xAt(bridge.lane1);
-  if (xA != null && xB != null) {
-    bridge.x0 = Math.min(xA, xB);
-    bridge.x1 = Math.max(xA, xB);
-  } else {
-    bridge.x0 = laneSpineX(bridge.lane0);
-    bridge.x1 = laneSpineX(bridge.lane1);
-  }
+  return nodes;
 }
 
 function labelObstacles<R>(band: LaneBand<R>, bc: BodyContext<R>): LabelObstacle[] {

@@ -1,4 +1,8 @@
-/** Junction geometry for metro-style Line+Dot joins (visual only — no uuid merge). */
+/**
+ * Junction geometry for metro-style Line+Dot joins (visual only — no uuid merge). A junction is at
+ * least one start and one end (a Dot is both) at one minute in one column; stations meeting in
+ * different columns are not joined, and nothing bridges columns (V3.4 T65 Q58, Q68–Q71).
+ */
 
 export const JUNCTION_EPS = 0.01;
 
@@ -11,7 +15,7 @@ export const JOIN_SCALE_ACTIVE = 2;
 /**
  * Do not hide a solid endpoint disc unless a junction ring is within this
  * many px of that AO's spine. Prevents a “line missing tip” flash while a
- * partner is still springing in from another column (same packed lane, divergent X).
+ * station is still springing in from another column after a join.
  */
 const JOIN_OMIT_PROXIMITY_PX = 14;
 
@@ -47,7 +51,7 @@ export interface JunctionNode {
   ownerId: number;
   /** AOs whose endpoint discs on this spine are replaced by this node. */
   localIds: Set<number>;
-  /** At most 2 colours (half/half). Multi-AO cross-lane uses bridges instead of ⅓ pies. */
+  /** At most 2 colours (half/half), never ⅓ pies. */
   segments: JunctionColourSeg[];
   /**
    * True while a soft (tolerance) join is active during manip —
@@ -56,22 +60,8 @@ export interface JunctionNode {
   joiningActive: boolean;
 }
 
-export interface JunctionBridge {
-  minutes: number;
-  x0: number;
-  x1: number;
-  /** Lane indices the bridge connects (for X refresh). */
-  lane0: number;
-  lane1: number;
-  /** Colour at lane0 end of the bridge (for gradient). */
-  colour0: string;
-  /** Colour at lane1 end of the bridge (for gradient). */
-  colour1: string;
-}
-
 export interface JunctionLayoutResult {
   nodes: JunctionNode[];
-  bridges: JunctionBridge[];
 }
 
 /** Which endpoint(s) of the manipulated AO are moving. */
@@ -85,6 +75,11 @@ export interface SoftJoinContext {
    * never blinks out, but no longer enlarged, so it shrinks back. Absent = aiming (a held drag).
    */
   aiming?: boolean;
+  /**
+   * The columns the manipulated AO's stations are aimed at while a sideways drag is held (V3.4 T65
+   * Q68): its stations meet only stations in these. Absent: their own columns.
+   */
+  aim?: { start: number; end: number };
 }
 
 interface Touch {
@@ -94,6 +89,16 @@ interface Touch {
   lane: number;
   role: JunctionRole;
   duration: number;
+}
+
+/** The manipulated AO's touches in the columns its drag aims at (Q68); every other touch as it is. */
+function aimed(t: Touch, soft: SoftJoinContext | null): Touch {
+  if (!soft?.aim || t.id !== soft.aoId) return t;
+  return { ...t, lane: t.role === "end" ? soft.aim.end : soft.aim.start };
+}
+
+function touchesIn(spans: JunctionSpanInput[], soft: SoftJoinContext | null): Touch[] {
+  return spans.flatMap(touchesFor).map((t) => aimed(t, soft));
 }
 
 /** Identity of one endpoint — never merge an AO's start with its end via union. */
@@ -179,14 +184,13 @@ function isSoftMovingTouch(t: Touch, soft: SoftJoinContext): boolean {
   return t.role === "end" || t.role === "dot";
 }
 
-/** Role adjacency for end↔start / shared dots (ignores time). */
+const ends = (t: Touch) => t.role !== "start";
+const starts = (t: Touch) => t.role !== "end";
+
+/** A start meets an end; a Dot is both (Q69). Two starts or two ends alone never join (ignores time). */
 function rolesCanJoin(a: Touch, b: Touch): boolean {
   if (a.id === b.id) return false;
-  const adj =
-    (a.role === "end" && (b.role === "start" || b.role === "dot")) ||
-    (b.role === "end" && (a.role === "start" || a.role === "dot"));
-  const sharedDots = a.role === "dot" && b.role === "dot";
-  return adj || sharedDots;
+  return (ends(a) && starts(b)) || (ends(b) && starts(a));
 }
 
 /**
@@ -198,7 +202,7 @@ function touchesMeet(
   b: Touch,
   soft: SoftJoinContext | null,
 ): { meet: boolean; soft: boolean; anchorMinutes: number } {
-  if (!rolesCanJoin(a, b)) {
+  if (!rolesCanJoin(a, b) || a.lane !== b.lane) {
     return { meet: false, soft: false, anchorMinutes: a.minutes };
   }
   const tol = joinToleranceMinutes(a.duration, b.duration);
@@ -255,20 +259,6 @@ function touchesMeet(
   };
 }
 
-/** True when a join edge should paint a cross-lane bridge. */
-function isBridgeEligibleEdge(a: Touch, b: Touch): boolean {
-  if (a.id === b.id) return false;
-  if (a.lane === b.lane) return false;
-  if (a.role === "end" && b.role === "end") return false;
-  const aStart = a.role === "start" || a.role === "dot";
-  const bStart = b.role === "start" || b.role === "dot";
-  if (!aStart && !bStart) return false;
-  const endToStart =
-    (a.role === "end" && bStart) || (b.role === "end" && aStart);
-  const sharedDots = a.role === "dot" && b.role === "dot";
-  return endToStart || sharedDots;
-}
-
 /** Union-find on touch keys (not AO ids). */
 function find(parent: Map<string, string>, x: string): string {
   let p = parent.get(x) ?? x;
@@ -285,7 +275,7 @@ function union(parent: Map<string, string>, a: string, b: string) {
   if (ra !== rb) parent.set(ra, rb);
 }
 
-/** Cap segments at half/half — never ⅓+ pies (bridges handle multi-column). */
+/** Cap segments at half/half — never ⅓+ pies. */
 function toHalfHalf(segs: JunctionColourSeg[]): JunctionColourSeg[] {
   if (segs.length <= 2) return segs;
   const ending = segs.find((s) => s.role === "end");
@@ -344,7 +334,7 @@ export function findJoinSnapTarget(
   spans: JunctionSpanInput[],
   soft: SoftJoinContext,
 ): JoinSnapTarget | null {
-  const all = spans.flatMap(touchesFor);
+  const all = touchesIn(spans, soft);
   const movingTouches = all.filter((t) => isSoftMovingTouch(t, soft));
   if (movingTouches.length === 0) return null;
 
@@ -414,30 +404,6 @@ function joinAnchorMinutes(memberEdges: Edge[]): number {
   );
 }
 
-/** Cross-lane: pair a lone local wedge with the nearest partner's colour (never 3+ on one ring). */
-function withCrossLanePartner(
-  local: JunctionColourSeg,
-  members: Touch[],
-  lane: number,
-  anchorMinutes: number,
-): JunctionColourSeg[] {
-  const localTouch: Touch = {
-    id: local.id,
-    minutes: anchorMinutes,
-    colour: local.colour,
-    lane,
-    role: local.role,
-    duration: 0,
-  };
-  const partners = members.filter((m) => m.id !== local.id && rolesCanJoin(localTouch, m));
-  partners.sort(
-    (a, b) =>
-      Math.abs(a.lane - lane) - Math.abs(b.lane - lane) || a.id - b.id,
-  );
-  const nearest = partners.slice(0, 1).map((p) => ({ colour: p.colour, id: p.id, role: p.role }));
-  return local.role === "end" ? [local, ...nearest] : [...nearest, local];
-}
-
 /** One wedge per AO endpoint, then one per colour, capped at half/half. */
 function distinctWedges(segs: JunctionColourSeg[]): JunctionColourSeg[] {
   const dedup: JunctionColourSeg[] = [];
@@ -453,37 +419,6 @@ function distinctWedges(segs: JunctionColourSeg[]): JunctionColourSeg[] {
   return toHalfHalf(byColour);
 }
 
-/** The ring wedges on one lane: ends first, then starts / dots; a lone wedge borrows a partner. */
-function laneWedges(
-  onLane: Touch[],
-  members: Touch[],
-  lane: number,
-  laneCount: number,
-  anchorMinutes: number,
-): JunctionColourSeg[] {
-  let segs: JunctionColourSeg[] = [
-    ...onLane.filter((m) => m.role === "end"),
-    ...onLane.filter((m) => m.role === "start" || m.role === "dot"),
-  ].map((m) => ({
-    colour: m.colour,
-    id: m.id,
-    role: m.role,
-  }));
-  if (segs.length === 1 && laneCount > 1) {
-    segs = withCrossLanePartner(segs[0], members, lane, anchorMinutes);
-  }
-  return distinctWedges(segs);
-}
-
-/** One layout pass: the results and the keys already placed, shared by every join. */
-type LayoutOut = {
-  spineXForLane: (lane: number) => number;
-  nodes: JunctionNode[];
-  bridges: JunctionBridge[];
-  seenNode: Set<string>;
-  seenBridge: Set<string>;
-};
-
 /**
  * A join is being aimed while a held drag's moving station is in it, at its exact minute too (V3.4
  * T62 B8: passing through the exact minute used to end the aim, so its enlarge replayed). A drop
@@ -493,65 +428,39 @@ function isAiming(members: Touch[], soft: SoftJoinContext | null): boolean {
   return soft != null && soft.aiming !== false && members.some((m) => isSoftMovingTouch(m, soft));
 }
 
-/** One node per lane the join touches. */
-function placeNodes(
-  out: LayoutOut,
-  root: string,
+/**
+ * A join's one ring, in its one column: ends first, then starts / Dots. Its X follows a station
+ * that isn't being dragged, so the ring stays on the partner while the dragged station comes in.
+ */
+function nodeOf(
   members: Touch[],
   anchorMinutes: number,
-  joiningActive: boolean,
-): void {
-  const lanes = [...new Set(members.map((m) => m.lane))].sort((a, b) => a - b);
-  for (const lane of lanes) {
-    const onLane = members.filter((m) => m.lane === lane);
-    if (onLane.length === 0) continue;
-    const capped = laneWedges(onLane, members, lane, lanes.length, anchorMinutes);
-    if (capped.length === 0) continue;
-
-    const key = `${anchorMinutes.toFixed(2)}:${lane}:${root}`;
-    if (out.seenNode.has(key)) continue;
-    out.seenNode.add(key);
-
-    out.nodes.push({
-      minutes: anchorMinutes,
-      cx: out.spineXForLane(lane),
-      lane,
-      ownerId: onLane[0].id,
-      localIds: new Set(onLane.map((m) => m.id)),
-      segments: capped,
-      joiningActive,
-    });
-  }
-}
-
-/** A horizontal bridge for each cross-lane end→start (or shared Dot) edge, once per lane pair. */
-function placeBridges(out: LayoutOut, root: string, memberEdges: Edge[], anchorMinutes: number): void {
-  for (const e of memberEdges) {
-    if (!isBridgeEligibleEdge(e.a, e.b)) continue;
-    const lane0 = Math.min(e.a.lane, e.b.lane);
-    const lane1 = Math.max(e.a.lane, e.b.lane);
-    if (lane0 === lane1) continue;
-    const left = e.a.lane <= e.b.lane ? e.a : e.b;
-    const right = e.a.lane <= e.b.lane ? e.b : e.a;
-    const x0 = out.spineXForLane(lane0);
-    const x1 = out.spineXForLane(lane1);
-    const bKey = `${anchorMinutes.toFixed(2)}:${lane0}:${lane1}:${root}`;
-    if (out.seenBridge.has(bKey) || Math.abs(x1 - x0) < 1) continue;
-    out.seenBridge.add(bKey);
-    out.bridges.push({
-      minutes: anchorMinutes,
-      x0: Math.min(x0, x1),
-      x1: Math.max(x0, x1),
-      lane0,
-      lane1,
-      colour0: left.colour,
-      colour1: right.colour,
-    });
-  }
+  soft: SoftJoinContext | null,
+  spineXForLane: (lane: number) => number,
+): JunctionNode | null {
+  const segments = distinctWedges(
+    [...members.filter((m) => m.role === "end"), ...members.filter((m) => m.role !== "end")].map((m) => ({
+      colour: m.colour,
+      id: m.id,
+      role: m.role,
+    })),
+  );
+  if (segments.length === 0) return null;
+  const lane = members[0].lane;
+  const owner = members.find((m) => !soft || !isSoftMovingTouch(m, soft)) ?? members[0];
+  return {
+    minutes: anchorMinutes,
+    cx: spineXForLane(lane),
+    lane,
+    ownerId: owner.id,
+    localIds: new Set(members.map((m) => m.id)),
+    segments,
+    joiningActive: isAiming(members, soft),
+  };
 }
 
 /**
- * Build per-spine junction nodes + horizontal bridges between columns.
+ * One node per junction, in its column.
  *
  * Clustering is by **endpoint touch**, not AO id — so Orange→Blue→Green
  * stays two separate joins (Blue start vs Blue end), never one 3-colour site.
@@ -561,23 +470,11 @@ export function layoutJunctions(
   spineXForLane: (lane: number) => number,
   soft: SoftJoinContext | null = null,
 ): JunctionLayoutResult {
-  const allTouches = spans.flatMap(touchesFor);
-  if (allTouches.length < 2) {
-    return { nodes: [], bridges: [] };
-  }
+  const allTouches = touchesIn(spans, soft);
+  if (allTouches.length < 2) return { nodes: [] };
   const parent = new Map<string, string>();
   const edges = meetingEdges(allTouches, soft, parent);
-  if (edges.length === 0) {
-    return { nodes: [], bridges: [] };
-  }
-
-  const out: LayoutOut = {
-    spineXForLane,
-    nodes: [],
-    bridges: [],
-    seenNode: new Set(),
-    seenBridge: new Set(),
-  };
+  const nodes: JunctionNode[] = [];
   for (const [root, members] of joinComponents(edges, parent)) {
     if (new Set(members.map((m) => m.id)).size < 2) continue;
     const memberEdges = edges.filter(
@@ -585,11 +482,10 @@ export function layoutJunctions(
         find(parent, touchKey(e.a)) === root &&
         find(parent, touchKey(e.b)) === root,
     );
-    const anchorMinutes = joinAnchorMinutes(memberEdges);
-    placeNodes(out, root, members, anchorMinutes, isAiming(members, soft));
-    placeBridges(out, root, memberEdges, anchorMinutes);
+    const node = nodeOf(members, joinAnchorMinutes(memberEdges), soft, spineXForLane);
+    if (node) nodes.push(node);
   }
-  return { nodes: out.nodes, bridges: out.bridges };
+  return { nodes };
 }
 
 /**
