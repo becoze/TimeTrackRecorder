@@ -26,11 +26,14 @@ export interface CreateActivityInput {
   /** The columns it was drawn in (V3.4 T62); omitted = not placed. */
   start_col?: number | null;
   end_col?: number | null;
+  /** The slots it was drawn in (V3.4 T69); omitted = the centre. */
+  start_slot?: number;
+  end_slot?: number;
 }
 
 /** Activity columns plus its tags; the query must name the table `activity_objects`. */
 export const ACTIVITY_COLS = `id, uuid, topic, colour, start_at, end_at,
-            note, parent_id, start_col, end_col, turn_min, created_at, updated_at, deleted_at,
+            note, parent_id, start_col, end_col, turn_min, start_slot, end_slot, created_at, updated_at, deleted_at,
             ${tagsColumn(ACTIVITY_TAGS)}`;
 
 export type ActivityRow = TaggedRow<ActivityObject>;
@@ -75,6 +78,8 @@ export async function createActivity(
       start_col: input.start_col ?? null,
       end_col: input.end_col ?? null,
       turn_min: null,
+      start_slot: input.start_slot ?? 0,
+      end_slot: input.end_slot ?? 0,
       category_ids: [],
       updated_at: now,
       deleted_at: null,
@@ -94,9 +99,11 @@ export interface UpdateActivityInput {
   start_col?: number | null;
   end_col?: number | null;
   turn_min?: number | null;
+  start_slot?: number;
+  end_slot?: number;
 }
 
-const PATCHABLE = ["topic", "colour", "start_at", "end_at", "note", "start_col", "end_col", "turn_min"] as const;
+const PATCHABLE = ["topic", "colour", "start_at", "end_at", "note", "start_col", "end_col", "turn_min", "start_slot", "end_slot"] as const;
 
 /** Patch only the given fields; bumps updated_at. Row and tags change in one transaction. */
 export async function updateActivity(
@@ -199,6 +206,9 @@ export interface UpsertActivityInput {
   start_col: number | null;
   end_col: number | null;
   turn_min: number | null;
+  /** Station slots (V3.4 T69); 0 = the centre. */
+  start_slot: number;
+  end_slot: number;
   /** Tags in pick order (ids, or uuids of categories in the same batch); written with the row's updated_at. */
   category_ids: RowRef[];
   updated_at: string;
@@ -212,8 +222,8 @@ function activityInsertStatement(input: UpsertActivityInput): Statement {
   return {
     sql: `INSERT INTO activity_objects
       (uuid, topic, colour, start_at, end_at, note,
-       parent_id, start_col, end_col, turn_min, created_at, updated_at, deleted_at)
-     VALUES ($1, $2, $3, $4, $5, $6, NULL, $7, $8, $9, $10, $11, $12)`,
+       parent_id, start_col, end_col, turn_min, start_slot, end_slot, created_at, updated_at, deleted_at)
+     VALUES ($1, $2, $3, $4, $5, $6, NULL, $7, $8, $9, $13, $14, $10, $11, $12)`,
     args: [
       input.uuid,
       input.topic,
@@ -227,6 +237,8 @@ function activityInsertStatement(input: UpsertActivityInput): Statement {
       input.created_at ?? input.updated_at,
       input.updated_at,
       input.deleted_at,
+      input.start_slot,
+      input.end_slot,
     ],
   };
 }
@@ -246,7 +258,7 @@ export function replaceActivityStatements(input: UpsertActivityInput): Statement
       sql: `UPDATE activity_objects
      SET topic = $1, colour = $2, start_at = $3, end_at = $4,
          note = $5, updated_at = $6, deleted_at = $7, parent_id = NULL,
-         start_col = $8, end_col = $9, turn_min = $10
+         start_col = $8, end_col = $9, turn_min = $10, start_slot = $12, end_slot = $13
      WHERE uuid = $11`,
       args: [
         input.topic,
@@ -260,6 +272,8 @@ export function replaceActivityStatements(input: UpsertActivityInput): Statement
         input.end_col,
         input.turn_min,
         input.uuid,
+        input.start_slot,
+        input.end_slot,
       ],
     },
     ...tagStatements(ACTIVITY_TAGS, input.uuid, input.category_ids, input.updated_at),

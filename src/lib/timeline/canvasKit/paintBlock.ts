@@ -25,6 +25,8 @@ export type PaintAoBlockOpts = {
   ghost?: boolean;
   omitStartDisc?: boolean;
   omitEndDisc?: boolean;
+  /** Stations drawn by a shape pass instead (an inset stop, a capsule; V3.4 T69): no Red ring here. */
+  hideSelect?: { start: boolean; end: boolean };
   /** Span continues past this end (cross-midnight) — no disc, no selection ring. */
   openStart?: boolean;
   openEnd?: boolean;
@@ -60,7 +62,7 @@ function paintDotBlock(ctx: CanvasRenderingContext2D, opts: PaintAoBlockOpts, cx
     paintStationRing(ctx, cx, y0, fill, alphaMul);
   }
 
-  if (opts.selected) {
+  if (opts.selected && !opts.hideSelect?.start) {
     ctx.beginPath();
     ctx.strokeStyle = c.select;
     ctx.lineWidth = 2;
@@ -114,8 +116,8 @@ function paintLineRail(
     ctx.lineWidth = 2;
     const only = opts.selectedStation;
     const rings = [
-      opts.openStart || only === "end" ? null : y0,
-      opts.openEnd || only === "start" ? null : y1,
+      opts.openStart || only === "end" || opts.hideSelect?.start ? null : y0,
+      opts.openEnd || only === "start" || opts.hideSelect?.end ? null : y1,
     ];
     for (const yy of rings) {
       if (yy == null) continue;

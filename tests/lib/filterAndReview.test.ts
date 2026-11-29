@@ -32,6 +32,8 @@ const ao = (id: number, start_at: string, end_at: string, colour = "#AAAAAA", to
   start_col: null,
   end_col: null,
   turn_min: null,
+  start_slot: 0,
+  end_slot: 0,
   created_at: "",
   updated_at: "",
   deleted_at: null,

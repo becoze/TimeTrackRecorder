@@ -73,6 +73,8 @@ function entry(id: number, startAbs: number, endAbs: number, cols: [number, numb
     },
     startCol: cols[0],
     endCol: cols[1],
+    startSlot: 0,
+    endSlot: 0,
     turnMin: null,
     endHitR: 14,
   };

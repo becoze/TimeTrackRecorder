@@ -12,7 +12,7 @@ import type { GroupTemplateMember, Template } from "../lib/models/types";
 import { withoutTags } from "../lib/categories/usage";
 import { latestMinutes } from "../lib/timeline/group";
 import { errorText } from "./listStore";
-import { memberOccupants, nearestFreeColumn } from "../lib/timeline/lineColumns";
+import { landing, memberOccupants, nearestFreeColumn, slotsNear } from "../lib/timeline/lineColumns";
 import { useGroupTemplates } from "./useGroupTemplates";
 import { useTemplates } from "./useTemplates";
 import { groupHistory, recordStep } from "./canvasHistory";
@@ -23,7 +23,7 @@ import type { StepHint } from "../lib/history/step";
 type NewMember = MemberFields & { category_ids: number[] };
 type MemberPatch = Parameters<typeof updateMember>[1];
 /** The fields a canvas move changes (V3.4 T68). */
-type MemberPosition = Partial<Pick<GroupTemplateMember, "offset_min" | "duration_min" | "start_col" | "end_col" | "turn_min">>;
+type MemberPosition = Partial<Pick<GroupTemplateMember, "offset_min" | "duration_min" | "start_col" | "end_col" | "turn_min" | "start_slot" | "end_slot">>;
 
 /** The members of the group open in the sandbox (one group at a time); every member write goes here. */
 const groupId = ref<number | null>(null);
@@ -102,19 +102,23 @@ async function refresh(): Promise<void> {
   if (groupId.value != null) rows.value = await listLiveMembers(groupId.value);
 }
 
-type Placeable = { offset_min: number; duration_min: number; start_col?: number | null };
+type Placeable = { offset_min: number; duration_min: number; start_col?: number | null; start_slot?: number };
 
 /**
- * New members, each straight in the column it asks for, nudged to the nearest free one; with
- * none asked, the leftmost free (V3.4 T62 Q15). Each is placed among the ones before it.
+ * New members, each straight. Drawn in a column, it lands there beside what runs there, in the slot
+ * it asks for or the free one nearest it (V3.4 T69 Q4, Q40); with no column asked (a stamp, a
+ * pomodoro), the leftmost free column (T62 Q15). Each is placed among the ones before it.
  */
-function placed<T extends Placeable>(list: T[]): (T & { start_col: number; end_col: number })[] {
+function placed<T extends Placeable>(list: T[]): (T & { start_col: number; end_col: number; start_slot: number; end_slot: number })[] {
   const taken = memberOccupants(rows.value);
   return list.map((m) => {
     const span = { start: m.offset_min, end: m.offset_min + m.duration_min };
-    const column = nearestFreeColumn(m.start_col ?? 0, span, taken);
-    taken.push({ ...span, columns: [column] });
-    return { ...m, start_col: column, end_col: column };
+    const place =
+      m.start_col == null
+        ? { col: nearestFreeColumn(0, span, taken), slot: 0 }
+        : landing(m.start_col, () => slotsNear(m.start_slot ?? 0), (col, slot) => [{ col, slot, ...span }], taken);
+    taken.push({ ...span, ...place });
+    return { ...m, start_col: place.col, end_col: place.col, start_slot: place.slot, end_slot: place.slot };
   });
 }
 

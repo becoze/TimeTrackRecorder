@@ -64,30 +64,7 @@ exports[`layoutJunctions: T43 gap cases > every gap case 1`] = `
           {
             "colour": "#111",
             "id": 1,
-            "role": "start",
-          },
-        ],
-      },
-      {
-        "cx": 100,
-        "joiningActive": true,
-        "lane": 0,
-        "localIds": [
-          1,
-          2,
-        ],
-        "minutes": 5,
-        "ownerId": 1,
-        "segments": [
-          {
-            "colour": "#111",
-            "id": 1,
             "role": "end",
-          },
-          {
-            "colour": "#222",
-            "id": 2,
-            "role": "start",
           },
         ],
       },

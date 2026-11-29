@@ -2,13 +2,16 @@
 // Shared by the paint passes and the shell's hit test, so both see the same Line.
 import { bendCentreY, linePath, sliceY, type Pt } from "../linePath";
 import type { CanvasEntry, LaneBand } from "./bands";
-import { laneSpineX } from "./laneGeometry";
+import { laneSpineX, stationX } from "./laneGeometry";
 
 export interface Stations {
   /** The row's column in this band (the start's where it starts, the end's on a later day). */
   lane: number;
   startCol: number;
   endCol: number;
+  /** Each station's slot in its column (V3.4 T69). */
+  startSlot: number;
+  endSlot: number;
   /** Each station's X as the motion core shows it now (they differ while one station is dragged). */
   startX: number;
   endX: number;
@@ -16,8 +19,8 @@ export interface Stations {
   xOf: (col: number, end?: boolean) => number;
 }
 
-/** A row's station columns as the canvas shows them now (stored, or a sideways drop's not yet saved). */
-export type ColumnsOf<R> = (en: CanvasEntry<R>) => { startCol: number | null; endCol: number | null };
+/** A row's station columns and slots as the canvas shows them now (stored, or a sideways drop's not yet saved). */
+export type ColumnsOf<R> = (en: CanvasEntry<R>) => { startCol: number | null; endCol: number | null; startSlot: number; endSlot: number };
 
 /** Where a row's two stations are shown now (the motion core's values), or null: at their columns; `labelX` its label's slide. */
 export type ShownX = { startX: number; endX: number; labelX?: number } | null;
@@ -31,19 +34,20 @@ export function stationsOf<R>(
   en: CanvasEntry<R>,
   lane: number,
   shown: ShownX,
-  columns: { startCol: number | null; endCol: number | null } = en,
+  columns: { startCol: number | null; endCol: number | null; startSlot: number; endSlot: number } = en,
 ): Stations {
   const startCol = columns.startCol ?? lane;
   const endCol = columns.endCol ?? startCol;
-  const startX = shown?.startX ?? laneSpineX(startCol);
-  const endX = shown?.endX ?? laneSpineX(endCol);
+  const { startSlot, endSlot } = columns;
+  const startX = shown?.startX ?? stationX(startCol, startSlot);
+  const endX = shown?.endX ?? stationX(endCol, endSlot);
   const xOf = (col: number, end = false) => {
     if (end && col === endCol) return endX;
     if (col === startCol) return startX;
     if (col === endCol) return endX;
     return startX + laneSpineX(col) - laneSpineX(startCol);
   };
-  return { lane, startCol, endCol, startX, endX, xOf };
+  return { lane, startCol, endCol, startSlot, endSlot, startX, endX, xOf };
 }
 
 /**

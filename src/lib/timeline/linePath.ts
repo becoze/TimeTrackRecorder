@@ -100,17 +100,68 @@ export function sliceY(points: Pt[], yA: number, yB: number): Pt[] {
 
 /** The shortest distance from `p` to the path (to any of its chords). */
 export function distanceToPath(points: Pt[], p: Pt): number {
-  let best = Infinity;
+  return nearestOnPath(points, p).d;
+}
+
+/** The path's point nearest `p`: its distance, and how far along the path it is (arc length, px). */
+export function nearestOnPath(points: Pt[], p: Pt): { d: number; at: number } {
+  let best = { d: Infinity, at: 0 };
+  let run = 0;
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1];
     const b = points[i];
     const dx = b.x - a.x;
     const dy = b.y - a.y;
     const len2 = dx * dx + dy * dy;
+    const len = Math.sqrt(len2);
     const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
-    best = Math.min(best, Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy)));
+    const d = Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+    if (d < best.d) best = { d, at: run + t * len };
+    run += len;
   }
   return best;
+}
+
+/** The stretch of the path from arc length `from` to `to` (px along it), as a polyline. */
+export function stretchOf(points: Pt[], from: number, to: number): Pt[] {
+  const out: Pt[] = [];
+  let run = 0;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1];
+    const b = points[i];
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    const lo = Math.max(from, run);
+    const hi = Math.min(to, run + len);
+    if (hi > lo && len > 0) {
+      const at = (u: number) => ({ x: a.x + ((b.x - a.x) * (u - run)) / len, y: a.y + ((b.y - a.y) * (u - run)) / len });
+      if (out.length === 0) out.push(at(lo));
+      out.push(at(hi));
+    }
+    run += len;
+  }
+  return out;
+}
+
+/** Where two paths' centre lines cross (each crossing once, a corner too; parallel chords never). */
+export function crossingsOf(p: Pt[], q: Pt[]): Pt[] {
+  const out: Pt[] = [];
+  for (let i = 1; i < p.length; i++) {
+    for (let j = 1; j < q.length; j++) {
+      const hit = chordCrossing(p[i - 1], p[i], q[j - 1], q[j]);
+      if (hit) out.push(hit);
+    }
+  }
+  return out;
+}
+
+function chordCrossing(a: Pt, b: Pt, c: Pt, d: Pt): Pt | null {
+  const den = (b.x - a.x) * (d.y - c.y) - (b.y - a.y) * (d.x - c.x);
+  if (Math.abs(den) < 1e-9) return null;
+  const t = ((c.x - a.x) * (d.y - c.y) - (c.y - a.y) * (d.x - c.x)) / den;
+  const u = ((c.x - a.x) * (b.y - a.y) - (c.y - a.y) * (b.x - a.x)) / den;
+  // A meeting at a chord's end counts, at its start doesn't: a crossing at a corner counts once.
+  if (t <= 0 || t > 1 || u <= 0 || u > 1) return null;
+  return { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) };
 }
 
 /**

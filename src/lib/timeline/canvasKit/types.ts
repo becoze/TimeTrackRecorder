@@ -55,6 +55,9 @@ export type ManipState = {
   grabOffsetX: number;
   moved: boolean;
   laneMoved: boolean;
+  /** Where the pointer is now: its time and content X (the column guide, V3.4 T69). */
+  pointerAbs?: number;
+  pointerX?: number;
 };
 
 export type PrecisionPhase =

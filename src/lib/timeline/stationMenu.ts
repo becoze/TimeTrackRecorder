@@ -57,7 +57,8 @@ export function moveStation(span: StationSpan, station: StationKey, abs: number,
   const crossed = station === "start" ? t >= span.endAbs : t <= span.startAbs;
   if (crossed) {
     const col = station === "start" ? span.endCol : span.startCol;
-    return { startAbs: t, endAbs: t, startCol: col, endCol: col, turnMin: null };
+    const slot = station === "start" ? span.endSlot : span.startSlot;
+    return { startAbs: t, endAbs: t, startCol: col, endCol: col, startSlot: slot, endSlot: slot, turnMin: null };
   }
   return placeStation(span, station, t, station === "start" ? span.startCol : span.endCol);
 }

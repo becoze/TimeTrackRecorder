@@ -41,6 +41,16 @@ const v4 = () => {
     group_templates: [{ ...o.group_templates[0], members: [{ ...o.group_templates[0].members[0], start_col: 1, end_col: 1, turn_min: null }] }],
   };
 };
+/** v4() as format_version 5: each record carries its stations' slots too (V3.4 T69). */
+const v5 = () => {
+  const o = v4();
+  return {
+    ...o,
+    format_version: 5,
+    activities: [{ ...o.activities[0], start_slot: 1, end_slot: -1 }],
+    group_templates: [{ ...o.group_templates[0], members: [{ ...o.group_templates[0].members[0], start_slot: 0, end_slot: 1 }] }],
+  };
+};
 const parse = (o: unknown) => parseExportBundle(JSON.stringify(o));
 /** valid() with one record of `list` patched; `undefined` values drop the key from the JSON. */
 const withRow = <K extends "activities" | "categories" | "templates" | "plan_instances">(list: K, patch: Record<string, unknown>) => {
@@ -52,8 +62,8 @@ const withGroup = (patch: Record<string, unknown>) => ({ ...valid(), group_templ
 describe("parseExportBundle", () => {
   test("valid v3 bundle; tag uuids keep pick order and are de-duplicated", () => {
     const b = parse(valid());
-    expect(b.format_version).toBe(4); // read as the current version
-    expect(b.activities[0]).toMatchObject({ start_col: null, end_col: null, turn_min: null }); // unplaced
+    expect(b.format_version).toBe(5); // read as the current version
+    expect(b.activities[0]).toMatchObject({ start_col: null, end_col: null, turn_min: null, start_slot: 0, end_slot: 0 }); // unplaced
     expect(b.group_templates[0].members[0]).toMatchObject({ start_col: null, end_col: null, turn_min: null });
     expect(b.activities[0].category_uuids).toEqual(["c2", "c1"]);
     expect(b.templates[0].category_uuids).toEqual(["c1"]);
@@ -61,17 +71,26 @@ describe("parseExportBundle", () => {
     expect(b.activities[0].end_at).toBe("open");
   });
 
-  test("valid v4 bundle keeps each record's columns and bend", () => {
+  test("valid v4 bundle keeps each record's columns and bend; its stations arrive in the centre slot", () => {
     const b = parse(v4());
-    expect(b.format_version).toBe(4);
-    expect(b.activities[0]).toMatchObject({ start_col: 2, end_col: 0, turn_min: 30 });
-    expect(b.group_templates[0].members[0]).toMatchObject({ start_col: 1, end_col: 1, turn_min: null });
+    expect(b.format_version).toBe(5);
+    expect(b.activities[0]).toMatchObject({ start_col: 2, end_col: 0, turn_min: 30, start_slot: 0, end_slot: 0 });
+    expect(b.group_templates[0].members[0]).toMatchObject({ start_col: 1, end_col: 1, turn_min: null, start_slot: 0, end_slot: 0 });
+  });
+
+  test("valid v5 bundle keeps each station's slot (V3.4 T69)", () => {
+    const b = parse(v5());
+    expect(b.activities[0]).toMatchObject({ start_col: 2, end_col: 0, start_slot: 1, end_slot: -1 });
+    expect(b.group_templates[0].members[0]).toMatchObject({ start_slot: 0, end_slot: 1 });
   });
 
   test.each([
     ["not json", "{", "Invalid JSON file"],
-    ["v2 file", { ...valid(), format_version: 2 }, "Unsupported format_version: 2 (expected 3 or 4)"],
-    ["v5 file", { ...valid(), format_version: 5 }, "Unsupported format_version: 5"],
+    ["v2 file", { ...valid(), format_version: 2 }, "Unsupported format_version: 2 (expected 3, 4 or 5)"],
+    ["v6 file", { ...valid(), format_version: 6 }, "Unsupported format_version: 6"],
+    ["v4 with a slot", { ...v4(), activities: [{ ...v4().activities[0], start_slot: 0 }] }, "activities[0] has unknown field start_slot"],
+    ["v5 without a slot", { ...v5(), activities: [{ ...v5().activities[0], end_slot: undefined }] }, "activities[0].end_slot is required"],
+    ["v5 slot out of range", { ...v5(), activities: [{ ...v5().activities[0], start_slot: 2 }] }, "start_slot must be -1, 0 or 1"],
     ["v3 with a Line field", withRow("activities", { start_col: 0 }), "activities[0] has unknown field start_col"],
     ["v4 without a Line field", { ...v4(), activities: [{ ...v4().activities[0], turn_min: undefined }] }, "activities[0].turn_min is required"],
     ["v4 negative column", { ...v4(), activities: [{ ...v4().activities[0], start_col: -1 }] }, "start_col must be a whole number from 0, or null"],
@@ -194,6 +213,6 @@ describe("helpers", () => {
 
   test("filename uses the local date; stringify is pretty JSON with a trailing newline", () => {
     expect(defaultExportFilename(new Date(2026, 0, 5))).toBe("timetrack-export-20260105.json");
-    expect(stringifyExportBundle(parse(valid()))).toMatch(/^\{\n {2}"format_version": 4,[\s\S]*\}\n$/);
+    expect(stringifyExportBundle(parse(valid()))).toMatch(/^\{\n {2}"format_version": 5,[\s\S]*\}\n$/);
   });
 });

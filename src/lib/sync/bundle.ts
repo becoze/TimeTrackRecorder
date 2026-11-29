@@ -11,14 +11,22 @@ import { assertAoEndAt, assertAoStartAt, isUtcIsoInstant } from "../timeline/doi
 import { GROUP_MAX_ABS_MIN } from "../timeline/group";
 import { MAX_CATEGORY_DEPTH } from "../categories/nest";
 
-/** What export writes: version 4 adds each Line's station columns and bend (V3.4 T62). */
-export const EXPORT_FORMAT_VERSION = 4;
-/** What import reads: version 3 rows arrive unplaced (columns null), and the app places them. */
-const READABLE_VERSIONS = [3, 4] as const;
+/** What export writes: version 4 adds each Line's station columns and bend (V3.4 T62); version 5 their slots (T69). */
+export const EXPORT_FORMAT_VERSION = 5;
+/** What import reads: version 3 rows arrive unplaced (columns null), and the app places them; 3 and 4 arrive in the centre slot. */
+const READABLE_VERSIONS = [3, 4, 5] as const;
 type ReadableVersion = (typeof READABLE_VERSIONS)[number];
 
 /** The station columns and bend a version 4 record carries (V3.4 T62). */
 const LINE_KEYS = ["start_col", "end_col", "turn_min"] as const;
+/** The station slots a version 5 record adds (V3.4 T69). */
+const SLOT_KEYS = ["start_slot", "end_slot"] as const;
+
+/** A version's keys beyond version 3's: the Line fields from 4, the slots from 5. */
+function lineKeysOf(version: ReadableVersion): readonly string[] {
+  if (version === 3) return [];
+  return version === 4 ? LINE_KEYS : [...LINE_KEYS, ...SLOT_KEYS];
+}
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -40,17 +48,28 @@ function asCountOrNull(v: unknown, field: string): number | null {
   return v;
 }
 
-/** Version 4 carries the Line fields; version 3 never had them, so its rows arrive unplaced. */
+/** A station slot (V3.4 T69): -1, 0 or 1. */
+function asSlot(v: unknown, field: string): number {
+  if (v !== -1 && v !== 0 && v !== 1) throw new Error(`Invalid bundle: ${field} must be -1, 0 or 1`);
+  return v;
+}
+
+/**
+ * Version 4 carries the Line fields, version 5 their slots too; version 3 never had them, so its rows
+ * arrive unplaced, and rows before version 5 in the centre slot.
+ */
 function parseLineFields(
   raw: Record<string, unknown>,
   version: ReadableVersion,
   field: string,
-): { start_col: number | null; end_col: number | null; turn_min: number | null } {
-  if (version === 3) return { start_col: null, end_col: null, turn_min: null };
+): { start_col: number | null; end_col: number | null; turn_min: number | null; start_slot: number; end_slot: number } {
+  if (version === 3) return { start_col: null, end_col: null, turn_min: null, start_slot: 0, end_slot: 0 };
   return {
     start_col: asCountOrNull(raw.start_col, `${field}.start_col`),
     end_col: asCountOrNull(raw.end_col, `${field}.end_col`),
     turn_min: asCountOrNull(raw.turn_min, `${field}.turn_min`),
+    start_slot: version === 5 ? asSlot(raw.start_slot, `${field}.start_slot`) : 0,
+    end_slot: version === 5 ? asSlot(raw.end_slot, `${field}.end_slot`) : 0,
   };
 }
 
@@ -113,7 +132,7 @@ function parseActivity(raw: unknown, index: number, version: ReadableVersion): E
   if (!isRecord(raw)) {
     throw new Error(`Invalid bundle: ${field} must be an object`);
   }
-  assertExactKeys(raw, version === 3 ? ACTIVITY_KEYS : [...ACTIVITY_KEYS, ...LINE_KEYS], field);
+  assertExactKeys(raw, [...ACTIVITY_KEYS, ...lineKeysOf(version)], field);
   const start_at = asString(raw.start_at, `${field}.start_at`);
   const end_at = asString(raw.end_at, `${field}.end_at`);
   assertAoStartAt(start_at, `${field}.start_at`);
@@ -253,7 +272,7 @@ function parseGroupMember(
   if (!isRecord(raw)) {
     throw new Error(`Invalid bundle: ${field} must be an object`);
   }
-  assertExactKeys(raw, version === 3 ? GROUP_MEMBER_KEYS : [...GROUP_MEMBER_KEYS, ...LINE_KEYS], field);
+  assertExactKeys(raw, [...GROUP_MEMBER_KEYS, ...lineKeysOf(version)], field);
   const topic = asString(raw.topic, `${field}.topic`);
   if (!topic.trim()) {
     throw new Error(`Invalid bundle: ${field}.topic must be a non-empty string`);
@@ -449,7 +468,7 @@ function assertUniqueMemberUuids(groups: ExportGroup[]): void {
   assertUniqueUuids(members, (i) => paths[i]);
 }
 
-/** Parse and validate an export bundle of format_version 3 or 4 (others are rejected); returns it as version 4. */
+/** Parse and validate an export bundle of format_version 3, 4 or 5 (others are rejected); returns it as version 5. */
 export function parseExportBundle(jsonText: string): ExportBundle {
   let parsed: unknown;
   try {
@@ -463,7 +482,7 @@ export function parseExportBundle(jsonText: string): ExportBundle {
   const version = parsed.format_version;
   if (!READABLE_VERSIONS.includes(version as ReadableVersion)) {
     throw new Error(
-      `Unsupported format_version: ${String(version)} (expected ${READABLE_VERSIONS.join(" or ")})`,
+      `Unsupported format_version: ${String(version)} (expected ${READABLE_VERSIONS.slice(0, -1).join(", ")} or ${READABLE_VERSIONS[READABLE_VERSIONS.length - 1]})`,
     );
   }
   const readable = version as ReadableVersion;

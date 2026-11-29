@@ -96,4 +96,6 @@ export function applyManipPreview(
   }
   previewRange(manip, clock, curAbs);
   previewLane(manip, contentX, clientX - originClientX, cssW);
+  manip.pointerAbs = curAbs;
+  manip.pointerX = contentX;
 }

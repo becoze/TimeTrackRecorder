@@ -13,8 +13,8 @@ import {
 import type { StationSpan } from "../../src/lib/timeline/stationMoves";
 
 const home: Omit<MenuFacts, "station"> = { timesLocked: false, running: false, clock: true, canPlay: true };
-const line: StationSpan = { startAbs: 600, endAbs: 660, startCol: 0, endCol: 0, turnMin: null };
-const turned: StationSpan = { startAbs: 600, endAbs: 720, startCol: 0, endCol: 2, turnMin: 30 };
+const line: StationSpan = { startAbs: 600, endAbs: 660, startCol: 0, endCol: 0, startSlot: 0, endSlot: 0, turnMin: null };
+const turned: StationSpan = { startAbs: 600, endAbs: 720, startCol: 0, endCol: 2, startSlot: 0, endSlot: 0, turnMin: 30 };
 const limits = { min: 0, max: 10_000 };
 
 describe("menuColumns (Q9, Q10, Q12, Q13, Q15, Q16)", () => {
@@ -59,8 +59,8 @@ describe("moveStation (Q13, Q19, Q20, Q22)", () => {
   });
 
   test("a station reaching or crossing the other merges the Line into a Dot there, in the column that stayed", () => {
-    expect(moveStation(turned, "start", 720, limits)).toEqual({ startAbs: 720, endAbs: 720, startCol: 2, endCol: 2, turnMin: null });
-    expect(moveStation(turned, "end", 590, limits)).toEqual({ startAbs: 590, endAbs: 590, startCol: 0, endCol: 0, turnMin: null });
+    expect(moveStation(turned, "start", 720, limits)).toEqual({ startAbs: 720, endAbs: 720, startCol: 2, endCol: 2, startSlot: 0, endSlot: 0, turnMin: null });
+    expect(moveStation(turned, "end", 590, limits)).toEqual({ startAbs: 590, endAbs: 590, startCol: 0, endCol: 0, startSlot: 0, endSlot: 0, turnMin: null });
   });
 
   test("a Dot moves whole", () => {
@@ -80,7 +80,7 @@ describe("moveStation (Q13, Q19, Q20, Q22)", () => {
 });
 
 describe("spreadDot (Q29)", () => {
-  const dot: StationSpan = { startAbs: 600, endAbs: 600, startCol: 3, endCol: 3, turnMin: null };
+  const dot: StationSpan = { startAbs: 600, endAbs: 600, startCol: 3, endCol: 3, startSlot: 0, endSlot: 0, turnMin: null };
   test("a 10-minute Line ending (up) or starting (down) at the Dot, in its column", () => {
     expect(spreadDot(dot, "up", limits)).toEqual({ ...dot, startAbs: 590 });
     expect(spreadDot(dot, "down", limits)).toEqual({ ...dot, endAbs: 610 });

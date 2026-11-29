@@ -16,8 +16,11 @@ const PX_PER_MIN = (VH * 3) / 1440;
 const y = (minutes: number) => minutes * PX_PER_MIN;
 
 /** `col`: stored [start, end] columns (V3.4 T62); omitted = not placed (the shell packs it). */
-type Row = { id: number; start: number; end: number; topic: string; col?: [number, number] };
+type Row = { id: number; start: number; end: number; topic: string; col?: [number, number]; slot?: [number, number] };
 
+/** Bands painted before the test's own (Home paints one per day); none unless a test sets them. */
+const noBands = (_top: number): LaneBand<Row>[] => [];
+let bandsBefore = noBands;
 let frames = new Map<number, FrameRequestCallback>();
 let nextFrame = 1;
 function runFrames(n = 1) {
@@ -83,6 +86,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  bandsBefore = noBands;
   scope?.stop();
   setSettingsReduceMotion(false);
   vi.unstubAllGlobals();
@@ -98,7 +102,7 @@ function mountShell(rows: Row[], patch: Partial<CanvasShellOptions<Row>> = {}) {
   const created: [number, number][] = [];
   const createdColumns: number[] = [];
   const columnSaves: [number, number, number][] = [];
-  const settledColumns: ({ startCol: number; endCol: number } | undefined)[] = [];
+  const settledColumns: ({ startCol: number; endCol: number; startSlot: number; endSlot: number } | undefined)[] = [];
   /** 100%: a minute is 4+ px, so the shell snaps to 1 minute; 10%: under 1.5 px, so 5 (T60). */
   const zoom = ref(100);
 
@@ -125,6 +129,8 @@ function mountShell(rows: Row[], patch: Partial<CanvasShellOptions<Row>> = {}) {
       startCol: row.col?.[0] ?? null,
       endCol: row.col?.[1] ?? null,
       turnMin: null,
+      startSlot: row.slot?.[0] ?? 0,
+      endSlot: row.slot?.[1] ?? 0,
       endHitR: 14,
     };
   };
@@ -160,7 +166,7 @@ function mountShell(rows: Row[], patch: Partial<CanvasShellOptions<Row>> = {}) {
     contentYAtAbs: (abs) => y(abs),
     bands: {
       gridDays: () => [{ index: 0, top: 0 }],
-      paintBands: (top) => [band(top)],
+      paintBands: (top) => [...bandsBefore(top), band(top)],
       bandAtY: () => band(0),
       bandAtAbs: () => band(0),
     },
@@ -177,16 +183,16 @@ function mountShell(rows: Row[], patch: Partial<CanvasShellOptions<Row>> = {}) {
     storedSpan: (id) => {
       const row = rows.find((r) => r.id === id);
       return row
-        ? { startAbs: row.start, endAbs: row.end, uuid: `u${id}`, keepDoing: false, startCol: row.col?.[0] ?? null, endCol: row.col?.[1] ?? null, turnMin: null }
+        ? { startAbs: row.start, endAbs: row.end, uuid: `u${id}`, keepDoing: false, startCol: row.col?.[0] ?? null, endCol: row.col?.[1] ?? null, startSlot: row.slot?.[0] ?? 0, endSlot: row.slot?.[1] ?? 0, turnMin: null }
         : null;
     },
-    persistCreate: async (start, end, column) => {
+    persistCreate: async (start, end, place) => {
       created.push([start, end]);
-      createdColumns.push(column);
+      createdColumns.push(place.col);
       return { id: 99 };
     },
-    persistColumns: async (id, startCol, endCol) => {
-      columnSaves.push([id, startCol, endCol]);
+    persistColumns: async (id, c) => {
+      columnSaves.push([id, c.startCol, c.endCol]);
     },
     persistSettle: async (settled) => {
       persisted.push({ start: settled.commitStartAbs, end: settled.commitEndAbs });
@@ -238,6 +244,65 @@ describe("useCanvasShell", () => {
     await flush();
     runFrames(2);
     expect(s.shell.movingSpan(1)).toBeNull(); // at rest (reduced motion here: no glide)
+  });
+
+  test("the column guide shows while a drag runs, numbering the columns, and goes at the drop (T69 Q14, Q17)", async () => {
+    setSettingsReduceMotion(true); // no fade: on and off at once
+    const s = mountShell([{ id: 1, start: 300, end: 360, topic: "A", col: [0, 0] }]);
+    s.shell.startLoop();
+    s.scroll.down(laneSpineX(0), y(330));
+    s.scroll.move(laneSpineX(2), y(330));
+    s.log.length = 0;
+    runFrames(1);
+    const numbers = () => s.log.filter((l) => /^fillText\(\d,/.test(l));
+    expect(numbers().map((l) => l.slice(9, 10))).toEqual(["0", "1", "2", "3"]); // column 4 is past the 120px spotlight
+    await s.scroll.up(laneSpineX(2), y(330));
+    runFrames(2);
+    await flush();
+    s.log.length = 0;
+    runFrames(1);
+    expect(numbers()).toEqual([]);
+  });
+
+  test("the guide lies over every day's background, under the activities: every grid first (T69 Q15)", () => {
+    setSettingsReduceMotion(true);
+    // Home paints a band per day: one for the day above comes first, then the pointer's day fills its own.
+    bandsBefore = (top) => [{ days: [{ index: -1, top: -top - 1200 }], dayStartAbs: -1440, entries: [], ownsJunction: () => true, yAt: (m) => m }];
+    const s = mountShell([{ id: 1, start: 300, end: 360, topic: "A", col: [0, 0] }]);
+    s.shell.startLoop();
+    s.scroll.down(laneSpineX(0), y(330));
+    s.scroll.move(laneSpineX(2), y(330));
+    s.log.length = 0;
+    runFrames(1);
+    const dayFills = s.log.map((l, i) => (l.startsWith("fillRect(68,") ? i : -1)).filter((i) => i >= 0);
+    const firstNumber = s.log.findIndex((l) => /^fillText\(\d,/.test(l));
+    const firstRail = s.log.indexOf("lineWidth=10");
+    expect(dayFills.length).toBeGreaterThanOrEqual(2);
+    expect(Math.max(...dayFills)).toBeLessThan(firstNumber);
+    expect(firstNumber).toBeLessThan(firstRail);
+  });
+
+  test("the guide also shows while a station is dragged, and while a new Line is drawn (T69 Q14)", async () => {
+    setSettingsReduceMotion(true);
+    const numbers = (log: string[]) => log.filter((l) => /^fillText\(\d,/.test(l)).length;
+    const s = mountShell([{ id: 1, start: 300, end: 420, topic: "A", col: [0, 0] }]);
+    s.shell.startLoop();
+    s.scroll.down(laneSpineX(0), y(420)); // the end station
+    s.scroll.move(laneSpineX(1), y(440));
+    s.log.length = 0;
+    runFrames(1);
+    expect(numbers(s.log)).toBeGreaterThan(0);
+    await s.scroll.up(laneSpineX(1), y(440));
+
+    scope?.stop();
+    const draw = mountShell([]);
+    draw.shell.startLoop();
+    draw.scroll.down(laneSpineX(1), y(600));
+    draw.scroll.move(laneSpineX(1), y(660));
+    draw.log.length = 0;
+    runFrames(1);
+    expect(numbers(draw.log)).toBeGreaterThan(0);
+    await draw.scroll.up(laneSpineX(1), y(660));
   });
 
   test("a frame: hooks around the bands, grid labels and every row painted", () => {
@@ -415,7 +480,7 @@ describe("useCanvasShell", () => {
     await flush();
   }
 
-  test("a sideways drop saves the free column at the drop; nothing else moves (V3.4 T62 Q16, Q30)", async () => {
+  test("a sideways drop saves the column at the drop; nothing else moves (V3.4 T62 Q16, Q30; T69 Q40)", async () => {
     const rows: Row[] = [
       { id: 1, start: 300, end: 360, topic: "A", col: [0, 0] },
       { id: 2, start: 300, end: 360, topic: "B", col: [1, 1] },
@@ -426,9 +491,11 @@ describe("useCanvasShell", () => {
     expect(free.persisted).toEqual([]);
 
     scope?.stop();
-    const taken = mountShell(rows); // onto B's column: the nearest free one is its own, so no save
+    const slots: number[][] = [];
+    // Onto B's column: it shares it, in the free slot nearest the pointer (on B's centre line: a tie, left).
+    const taken = mountShell(rows, { persistColumns: async (_id, c) => void slots.push([c.startCol, c.startSlot, c.endCol, c.endSlot]) });
     await dragSideways(taken, 1);
-    expect(taken.columnSaves).toEqual([]);
+    expect(slots).toEqual([[1, -1, 1, -1]]);
   });
 
   test("after a sideways drop, until the save lands, the row is drawn in its new column (no swing back)", async () => {
@@ -473,7 +540,7 @@ describe("useCanvasShell", () => {
     runFrames(2);
     await flush();
     expect(s.persisted).toEqual([{ start: 300, end: 360 }]);
-    expect(s.settledColumns).toEqual([{ startCol: 1, endCol: 1 }]);
+    expect(s.settledColumns).toEqual([{ startCol: 1, endCol: 1, startSlot: 0, endSlot: 0 }]);
   });
 
   test("a turned row shifts both stations alike (B4); a drop that also moves in time saves once", async () => {
@@ -487,7 +554,7 @@ describe("useCanvasShell", () => {
     await dragSideways(both, 2, 30);
     expect(both.columnSaves).toEqual([]);
     expect(both.persisted).toEqual([{ start: 330, end: 390 }]);
-    expect(both.settledColumns).toEqual([{ startCol: 2, endCol: 2 }]);
+    expect(both.settledColumns).toEqual([{ startCol: 2, endCol: 2, startSlot: 0, endSlot: 0 }]);
   });
 
   describe("stations (V3.4 T65)", () => {
@@ -527,18 +594,50 @@ describe("useCanvasShell", () => {
       });
       await dragStation(s, [0, 300], [2, 300]);
       expect(s.persisted).toEqual([{ start: 300, end: 420 }]);
-      expect(s.settledColumns).toEqual([{ startCol: 2, endCol: 0 }]);
+      expect(s.settledColumns).toEqual([{ startCol: 2, endCol: 0, startSlot: 0, endSlot: 0 }]);
       expect(turns).toEqual([undefined]); // the bend stays in the middle
     });
 
-    test("a station dropped in a taken column takes the nearest free one over the part it holds (Q4)", async () => {
-      // B holds column 2 from 300 to 340: the start's part (300 to the bend at 360) is taken there.
+    test("a station dropped in a taken column shares it, in the free slot nearest the pointer (Q4; T69 Q40)", async () => {
+      // B holds column 2's centre from 300 to 340, over the start's part (300 to the bend at 360).
       const s = mountShell([
         { id: 1, start: 300, end: 420, topic: "A", col: [0, 0] },
         { id: 2, start: 300, end: 340, topic: "B", col: [2, 2] },
       ]);
       await dragStation(s, [0, 300], [2, 300]);
-      expect(s.settledColumns).toEqual([{ startCol: 1, endCol: 0 }]);
+      expect(s.settledColumns).toEqual([{ startCol: 2, endCol: 0, startSlot: -1, endSlot: 0 }]);
+    });
+
+    test("case 1: a Line dropped left of another lands left of it, right lands right (T69 Q37, Q40)", async () => {
+      const rows = (): Row[] => [
+        { id: 1, start: 300, end: 360, topic: "A", col: [0, 0] },
+        { id: 2, start: 300, end: 360, topic: "T", col: [2, 2] },
+      ];
+      for (const [dx, slot] of [[-8, -1], [8, 1]] as const) {
+        scope?.stop();
+        const saves: number[][] = [];
+        const s = mountShell(rows(), { persistColumns: async (_id, c) => void saves.push([c.startCol, c.startSlot, c.endSlot]) });
+        s.scroll.down(laneSpineX(0), y(330));
+        s.scroll.move(laneSpineX(2) + dx, y(330));
+        await s.scroll.up(laneSpineX(2) + dx, y(330));
+        runFrames(2);
+        await flush();
+        expect(saves).toEqual([[2, slot, slot]]);
+      }
+    });
+
+    test("case 2: a start moved to the other side of a Line in its column; the Line bends across, under it (T69 Q37, Q42)", async () => {
+      const s = mountShell([
+        { id: 1, start: 300, end: 420, topic: "A", col: [0, 0], slot: [1, 1] },
+        { id: 2, start: 280, end: 440, topic: "T", col: [0, 0] },
+      ]);
+      // A press on A's start ring, on T's Line too: the station wins (Q25).
+      s.scroll.down(laneSpineX(0) + 9.5, y(300));
+      s.scroll.move(laneSpineX(0) - 9, y(300));
+      await s.scroll.up(laneSpineX(0) - 9, y(300));
+      runFrames(2);
+      await flush();
+      expect(s.settledColumns).toEqual([{ startCol: 0, endCol: 0, startSlot: -1, endSlot: 1 }]);
     });
 
     test("a station dragged in its own column never joins a station in another (Q68, video 2)", async () => {
@@ -575,7 +674,7 @@ describe("useCanvasShell", () => {
       );
       await dragStation(s, [0, 360], [3, 415]);
       expect(s.persisted).toEqual([{ start: 300, end: 420 }]);
-      expect(s.settledColumns).toEqual([{ startCol: 0, endCol: 3 }]);
+      expect(s.settledColumns).toEqual([{ startCol: 0, endCol: 3, startSlot: 0, endSlot: 0 }]);
       expect(joined).toEqual([2]);
     });
 
@@ -586,7 +685,7 @@ describe("useCanvasShell", () => {
       });
       await dragStation(s, [0, 420], [3, 450]);
       expect(s.persisted).toEqual([{ start: 300, end: 420 }]);
-      expect(s.settledColumns).toEqual([{ startCol: 0, endCol: 3 }]);
+      expect(s.settledColumns).toEqual([{ startCol: 0, endCol: 3, startSlot: 0, endSlot: 0 }]);
     });
   });
 
@@ -676,7 +775,7 @@ describe("useCanvasShell", () => {
       scope.stop();
       const running = mount([line], {
         nowAbs: () => 400.4,
-        storedSpan: () => ({ startAbs: 300, endAbs: 400, uuid: "u1", keepDoing: true, startCol: 0, endCol: 0, turnMin: null }),
+        storedSpan: () => ({ startAbs: 300, endAbs: 400, uuid: "u1", keepDoing: true, startCol: 0, endCol: 0, startSlot: 0, endSlot: 0, turnMin: null }),
       });
       expect(running.shell.menus.value?.menus.map((m) => m.left)).toEqual([["up", "down", "now"], ["pause"]]);
       running.shell.menuAct("start", "now", false);
@@ -721,7 +820,7 @@ describe("useCanvasShell", () => {
       runFrames(2);
       await flush();
       expect(s.persisted).toEqual([{ start: 330, end: 450 }]);
-      expect(s.settledColumns).toEqual([{ startCol: 1, endCol: 1 }]);
+      expect(s.settledColumns).toEqual([{ startCol: 1, endCol: 1, startSlot: 0, endSlot: 0 }]);
       expect(s.shell.selectedStation()).toEqual({ id: 1, station: "start" });
     });
   });
@@ -746,6 +845,18 @@ describe("useCanvasShell", () => {
         .filter((l) => l.startsWith("moveTo("))
         .map((l) => Number(l.slice(7).split(",")[0]))
         .filter((v) => v >= 100);
+
+    test("hovering a Line opens its label with its duration on its spring, and leaving closes it (T69 Q58)", () => {
+      const s = mountShell([{ id: 1, start: 300, end: 420, topic: "Run", col: [0, 0] }]);
+      s.shell.startLoop();
+      frame(s);
+      s.scroll.move(laneSpineX(0), y(380)); // a hover: no press
+      for (let i = 0; i < 30; i++) frame(s);
+      expect(s.log.some((l) => l.startsWith("fillText(2 Hr."))).toBe(true);
+      s.scroll.move(laneSpineX(4), y(800)); // away
+      for (let i = 0; i < 30; i++) frame(s);
+      expect(s.log.some((l) => l.startsWith("fillText(2 Hr."))).toBe(false);
+    });
 
     test("a time edit grows on the change spring, slow–fast–slow, and comes to rest", () => {
       const row: Row = { id: 1, start: 300, end: 360, topic: "A", col: [0, 0] };
@@ -786,8 +897,9 @@ describe("useCanvasShell", () => {
     test("a drop hands over from follow to settle without a jump, and the saved row doesn't replay", async () => {
       const row: Row = { id: 1, start: 300, end: 360, topic: "A", col: [0, 0] };
       const s = mountShell([row], {
-        persistColumns: async (_id, a, b) => {
-          row.col = [a, b]; // the store mirrors the save
+        persistColumns: async (_id, c) => {
+          row.col = [c.startCol, c.endCol]; // the store mirrors the save
+          row.slot = [c.startSlot, c.endSlot];
         },
       });
       s.shell.startLoop();
@@ -844,8 +956,9 @@ describe("useCanvasShell", () => {
       setSettingsReduceMotion(true);
       const row: Row = { id: 1, start: 300, end: 360, topic: "A", col: [0, 0] };
       const s = mountShell([row], {
-        persistColumns: async (_id, a, b) => {
-          row.col = [a, b];
+        persistColumns: async (_id, c) => {
+          row.col = [c.startCol, c.endCol];
+          row.slot = [c.startSlot, c.endSlot];
         },
       });
       s.shell.startLoop();
@@ -874,7 +987,7 @@ describe("useCanvasShell", () => {
       s.scroll.move(laneSpineX(1) + 9, y(420)); // into the next column: the start does not follow, nor jump
       expect(rest()).toEqual({ startX: laneSpineX(0), endX: laneSpineX(1) + 9 });
       await s.scroll.up(laneSpineX(1) + 9, y(420));
-      expect(s.settledColumns).toEqual([{ startCol: 0, endCol: 1 }]);
+      expect(s.settledColumns).toEqual([{ startCol: 0, endCol: 1, startSlot: 0, endSlot: 0 }]);
     });
 
     test("a station dragged only in time stays on its spine", () => {

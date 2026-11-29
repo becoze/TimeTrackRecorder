@@ -113,6 +113,8 @@ const entry = (id: number, startAbs: number, endAbs: number, patch: Partial<Canv
     openBottom: false,
     labelled: true,
   },
+  startSlot: 0,
+  endSlot: 0,
   startCol: null,
   endCol: null,
   turnMin: null,
@@ -177,6 +179,87 @@ describe("paintBandBodies", () => {
     paintBandBodies(frameOf(ctx), bandOf([split, entry(6, 900, 960)]), bodyContext(new Map([[5, 0]]), calls));
     expect(texts(log)).not.toContain("T5");
     expect(calls).toEqual(["after:5@110"]);
+  });
+});
+
+// V3.4 T69: several Lines in a column, side by side in slots; stops, capsules, marks, crossings, labels.
+describe("paintBandBodies: sub-lanes (V3.4 T69)", () => {
+  const at = (id: number, start: number, end: number, cols: [number, number], slots: [number, number], topic = `T${id}`) =>
+    entry(id, start, end, { topic, startCol: cols[0], endCol: cols[1], startSlot: slots[0], endSlot: slots[1] });
+  const scene = [
+    at(1, 480, 720, [0, 0], [0, 0], "Deep work"), // A: column 0, centre
+    at(2, 570, 630, [0, 0], [1, 1], "Build watch"), // beside A: its stations are inset stops
+    at(3, 600, 600, [0, 0], [-1, -1], "Call"), // a Dot beside A: a small ring
+    at(4, 720, 780, [0, 0], [0, 0], "Lunch"), // joins A at 12:00 on one slot, alone: today's ring
+    at(5, 840, 900, [1, 1], [-1, -1], "Sync"), // ends where Follow-up starts, a slot apart...
+    at(6, 900, 960, [1, 1], [1, 1], "Follow-up"), // ...one capsule, over Focus
+    at(7, 850, 950, [1, 1], [0, 0], "Focus"),
+    at(8, 1000, 1100, [2, 2], [1, -1], "Walk"), // crosses under Admin
+    at(9, 990, 1110, [2, 2], [0, 0], "Admin"),
+  ];
+  const lanes = new Map(scene.map((e) => [e.id, e.startCol ?? 0]));
+  const paint = (patch: Partial<BodyContext<null>> = {}) => {
+    const { ctx, log } = recordingCtx();
+    paintBandBodies(frameOf(ctx, { cssW: 600 }), bandOf(scene), bodyContext(lanes, [], patch));
+    return log;
+  };
+  const arcs = (log: string[], r: number) => log.filter((l) => l.startsWith("arc(") && l.split(",")[2] === String(r));
+
+  test("inset stops and a small Dot in a shared column; a junction alone on one slot keeps its ring (Q23, Q31, Q38)", () => {
+    const log = paint();
+    expect(arcs(log, 2).length).toBeGreaterThanOrEqual(2); // stops' Paper dots
+    expect(arcs(log, 3.75)).toHaveLength(1); // the small Dot ring
+    expect(log).toMatchSnapshot();
+  });
+
+  test("a capsule over Focus marks it; Walk crossing under Admin gets a mark and Admin its Paper edges (Q24, Q43, Q48, Q49)", () => {
+    const log = paint();
+    expect(log.filter((l) => l === "strokeStyle=text").length).toBeGreaterThan(0); // the capsule's Ink outline
+    expect(log.filter((l) => l === "lineWidth=14")).toHaveLength(1); // Admin's edges at the one crossing
+    expect(log.filter((l) => l === "lineWidth=2").length).toBeGreaterThan(1); // marks
+  });
+
+  test("the selected station's Red ring hugs a stop, and follows a capsule (Q32)", () => {
+    expect(arcs(paint({ selectedId: 2, selectedStation: "start" }), 6)).toHaveLength(1);
+    const capsule = paint({ selectedId: 5, selectedStation: "end" });
+    expect(capsule.filter((l) => l.startsWith("arc(") && l.split(",")[2] === String(8 + 2.75))).toHaveLength(2);
+  });
+
+  test("labels in one column stack, a dot in the Line's colour before a moved one; open, the duration (Q50, Q51, Q58)", () => {
+    const shut = paint();
+    expect(texts(shut)).toContain("Lunch");
+    const open = paint({ hoveredId: 1, labelOpen: (_id, isOpen) => (isOpen ? 1 : 0) });
+    expect(texts(open)).toContain("4 Hr.");
+    expect(open.filter((l) => l.startsWith("strokeText(")).length).toBeGreaterThan(0);
+  });
+
+  test("an open label lies over a neighbour's station, readable; closed, it is cut before it (T69 Q62 rolled back)", () => {
+    const two = [at(1, 480, 720, [0, 0], [0, 0], "A long topic that runs far to the right"), at(2, 480, 600, [1, 1], [0, 0], "Next")];
+    const twoLanes = new Map(two.map((e) => [e.id, e.startCol ?? 0]));
+    const run = (patch: Partial<BodyContext<null>>) => {
+      const { ctx, log } = recordingCtx();
+      paintBandBodies(frameOf(ctx, { cssW: 600 }), bandOf(two), bodyContext(twoLanes, [], patch));
+      return log;
+    };
+    const open = run({ hoveredId: 1, labelOpen: (_id, isOpen) => (isOpen ? 1 : 0) });
+    const topic = open.indexOf("fillText(A long topic that runs far to the right,126,494)");
+    expect(topic).toBeGreaterThan(-1);
+    expect(open.slice(topic).some((l) => l.startsWith("arc("))).toBe(false); // nothing drawn over it
+    expect(texts(run({})).find((t) => t.startsWith("A"))).toMatch(/…$/);
+  });
+
+  test("a ring another Line's bend runs over gets a mark on that Line, and is drawn again on top, its Red ring too (Q28, Q32, Q48)", () => {
+    const pair = [at(1, 600, 700, [1, 1], [0, 0], "Alone"), at(2, 480, 720, [0, 2], [0, 0], "Bend")];
+    const afterMark = (patch: Partial<BodyContext<null>>) => {
+      const { ctx, log } = recordingCtx();
+      paintBandBodies(frameOf(ctx, { cssW: 600 }), bandOf(pair), bodyContext(new Map(pair.map((e) => [e.id, e.startCol ?? 0])), [], patch));
+      const mark = log.indexOf("lineWidth=2"); // the mark on Bend, at Alone's start
+      expect(mark).toBeGreaterThan(-1);
+      return log.slice(mark).filter((l) => l.startsWith("arc(174,600,"));
+    };
+    expect(afterMark({})).toHaveLength(1); // Alone's ring, again on top
+    const selected = afterMark({ selectedId: 1, selectedStation: "start" });
+    expect(selected.slice(-2)).toEqual(["arc(174,600,8,0,6.28)", "arc(174,600,11.5,0,6.28)"]); // and its Red ring last
   });
 });
 

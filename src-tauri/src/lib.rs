@@ -43,6 +43,7 @@ pub fn migrations() -> Vec<Migration> {
         migration(25, "retire_category_id", include_str!("../migrations/0025_retire_category_id.sql")),
         migration(26, "drop_schema_migrations", include_str!("../migrations/0026_drop_schema_migrations.sql")),
         migration(27, "line_columns", include_str!("../migrations/0027_line_columns.sql")),
+        migration(28, "station_slots", include_str!("../migrations/0028_station_slots.sql")),
     ]
 }
 

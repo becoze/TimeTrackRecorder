@@ -32,8 +32,8 @@ export interface Step {
 }
 
 /** The fields a step compares and writes; stamps, ids and sort order are the DB's. */
-const ACTIVITY_FIELDS = ["topic", "colour", "start_at", "end_at", "note", "start_col", "end_col", "turn_min", "category_ids"] as const;
-const MEMBER_FIELDS = ["topic", "colour", "note", "offset_min", "duration_min", "start_col", "end_col", "turn_min", "category_ids"] as const;
+const ACTIVITY_FIELDS = ["topic", "colour", "start_at", "end_at", "note", "start_col", "end_col", "turn_min", "start_slot", "end_slot", "category_ids"] as const;
+const MEMBER_FIELDS = ["topic", "colour", "note", "offset_min", "duration_min", "start_col", "end_col", "turn_min", "start_slot", "end_slot", "category_ids"] as const;
 
 type AnyRow = ActivityObject | GroupTemplateMember;
 

@@ -19,6 +19,9 @@ export interface ActivityObject {
   end_col: number | null;
   /** The bend's place, minutes after the start; null = the middle. */
   turn_min: number | null;
+  /** Each station's slot in its column (V3.4 T69): -1 left, 0 the centre, 1 right. */
+  start_slot: number;
+  end_slot: number;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
@@ -77,6 +80,9 @@ export interface GroupTemplateMember {
   end_col: number | null;
   /** The bend's place, minutes after the start; null = the middle. */
   turn_min: number | null;
+  /** Each station's slot in its column (V3.4 T69): -1 left, 0 the centre, 1 right. */
+  start_slot: number;
+  end_slot: number;
   sort_order: number | null;
   updated_at: string;
   deleted_at: string | null;

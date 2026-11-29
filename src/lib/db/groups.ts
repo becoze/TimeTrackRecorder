@@ -20,7 +20,7 @@ import type { GroupTemplate, GroupTemplateMember } from "../models/types";
 import { nextColour } from "../timeline/colourCycle";
 
 const GROUP_COLS = `id, uuid, name, sort_order, updated_at, deleted_at`;
-const MEMBER_COLS = `id, uuid, group_id, topic, colour, note, offset_min, duration_min, start_col, end_col, turn_min, sort_order, updated_at, deleted_at,
+const MEMBER_COLS = `id, uuid, group_id, topic, colour, note, offset_min, duration_min, start_col, end_col, turn_min, start_slot, end_slot, sort_order, updated_at, deleted_at,
   ${tagsColumn(MEMBER_TAGS)}`;
 
 type MemberRow = TaggedRow<GroupTemplateMember>;
@@ -185,6 +185,9 @@ export interface MemberFields {
   start_col?: number | null;
   end_col?: number | null;
   turn_min?: number | null;
+  /** Station slots (V3.4 T69); omitted = the centre. */
+  start_slot?: number;
+  end_slot?: number;
 }
 
 /**
@@ -201,8 +204,8 @@ function memberInsertStatements(
     {
       sql: `INSERT INTO group_template_members
         (uuid, group_id, topic, colour, note, offset_min, duration_min, start_col, end_col, turn_min,
-         sort_order, updated_at, deleted_at)
-       VALUES ($1, ${idOf("group_templates", group, "$2")}, $3, $4, $5, $6, $7, $10, $11, $12, $8, $9, NULL)`,
+         start_slot, end_slot, sort_order, updated_at, deleted_at)
+       VALUES ($1, ${idOf("group_templates", group, "$2")}, $3, $4, $5, $6, $7, $10, $11, $12, $13, $14, $8, $9, NULL)`,
       args: [
         member.uuid,
         group,
@@ -216,6 +219,8 @@ function memberInsertStatements(
         member.start_col ?? null,
         member.end_col ?? null,
         member.turn_min ?? null,
+        member.start_slot ?? 0,
+        member.end_slot ?? 0,
       ],
     },
     ...tagStatements(MEMBER_TAGS, member.uuid, member.category_ids, stamp),
@@ -261,7 +266,7 @@ export async function insertMember(
 /** A blank member ("untitled", next colour in the group) over `span`. */
 export async function createMember(
   groupId: number,
-  span: { offset_min: number; duration_min: number; start_col?: number | null; end_col?: number | null },
+  span: { offset_min: number; duration_min: number; start_col?: number | null; end_col?: number | null; start_slot?: number; end_slot?: number },
 ): Promise<GroupTemplateMember> {
   return insertMember(groupId, {
     topic: "untitled",
@@ -340,7 +345,7 @@ export function replaceGroupStatements(input: UpsertGroupInput): Statement[] {
   ];
 }
 
-const MEMBER_PATCHABLE = ["topic", "colour", "note", "offset_min", "duration_min", "start_col", "end_col", "turn_min"] as const;
+const MEMBER_PATCHABLE = ["topic", "colour", "note", "offset_min", "duration_min", "start_col", "end_col", "turn_min", "start_slot", "end_slot"] as const;
 
 /** Patch only the given fields; row, tags and group stamp change in one transaction. */
 export async function updateMember(
@@ -354,6 +359,8 @@ export async function updateMember(
     start_col?: number | null;
     end_col?: number | null;
     turn_min?: number | null;
+    start_slot?: number;
+    end_slot?: number;
     category_ids?: number[];
   },
 ): Promise<GroupTemplateMember> {

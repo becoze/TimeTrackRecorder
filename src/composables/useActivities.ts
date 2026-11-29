@@ -12,13 +12,13 @@ import type { ActivityObject } from "../lib/models/types";
 import { withoutTags } from "../lib/categories/usage";
 import { DOING_END, canStartDoing, hasStarted } from "../lib/timeline/doing";
 import { errorText, listStore } from "./listStore";
-import { activityOccupants, epochSpan, nearestFreeColumn } from "../lib/timeline/lineColumns";
+import { activityOccupants, epochSpan, landing, nearestFreeColumn, slotsNear } from "../lib/timeline/lineColumns";
 import { HOME_HISTORY, forgetDraw, recordStep } from "./canvasHistory";
 import { endSession, holdStep, registerRowMirror } from "./positionSession";
 import type { StepHint } from "../lib/history/step";
 
 /** The fields a canvas move changes: a station's time or column, the bend (V3.4 T68). */
-export type PositionPatch = Partial<Pick<ActivityObject, "start_at" | "end_at" | "start_col" | "end_col" | "turn_min">>;
+export type PositionPatch = Partial<Pick<ActivityObject, "start_at" | "end_at" | "start_col" | "end_col" | "turn_min" | "start_slot" | "end_slot">>;
 
 function isDiscardable(ao: ActivityObject): boolean {
   const topic = (ao.topic ?? "").trim().toLowerCase();
@@ -107,15 +107,20 @@ async function select(id: number | null) {
 }
 
 /**
- * A new activity is straight in the column it asks for (the one it was drawn in), nudged to the
- * nearest free one; with none asked, the leftmost free (V3.4 T62 Q15).
+ * A new activity is straight. Drawn in a column, it lands there beside what runs there, in the slot it
+ * asks for or the free one nearest it, or the nearest column with room (V3.4 T69 Q4, Q40); with no
+ * column asked, the leftmost free column (T62 Q15).
  */
 async function create(input: CreateActivityInput): Promise<ActivityObject> {
   await endSession();
   await leaveSelection();
   const span = epochSpan(input.start_at, input.end_at);
-  const column = nearestFreeColumn(input.start_col ?? 0, span, activityOccupants(activities.value));
-  const row = await createActivity({ ...input, start_col: column, end_col: column });
+  const others = activityOccupants(activities.value);
+  const place =
+    input.start_col == null
+      ? { col: nearestFreeColumn(0, span, others), slot: 0 }
+      : landing(input.start_col, () => slotsNear(input.start_slot ?? 0), (col, slot) => [{ col, slot, ...span }], others);
+  const row = await createActivity({ ...input, start_col: place.col, end_col: place.col, start_slot: place.slot, end_slot: place.slot });
   activities.value = sortActivities([...activities.value, row]);
   recordRow(row.id, null, row);
   justCreatedId.value = row.id;

@@ -1,8 +1,9 @@
 // The canvas's motion loop (V3.4 T62 A13): it steps the one motion core (every activity's station
-// coordinates, `lib/motion/aoMotion.ts`) and the join rings' size, and repaints while anything moves.
+// coordinates, `lib/motion/aoMotion.ts`), the join rings' size and the labels' opening (T69), and
+// repaints while anything moves.
 import { JOIN_SCALE_ACTIVE, type JunctionNode } from "../lib/timeline/junctionLayout";
 import { createAoMotion } from "../lib/motion/aoMotion";
-import { prefersReducedMotion, SPRING_JOIN, SpringValue } from "../lib/timeline/spring";
+import { prefersReducedMotion, SPRING_JOIN, SPRING_LABEL_OPEN, SpringValue } from "../lib/timeline/spring";
 
 export type CanvasMotionHost = {
   onInvalidate: () => void;
@@ -20,6 +21,9 @@ export function useCanvasMotion(host: CanvasMotionHost) {
   const joinScaleSprings = new Map<string, SpringValue>();
   /** Join rings painted this frame; a ring not painted is forgotten (V3.4 T62 B8). */
   const joinSeen = new Set<string>();
+  /** Each label's opening, 0 closed … 1 open (V3.4 T69 Q58); a label not painted is forgotten. */
+  const labelSprings = new Map<number, SpringValue>();
+  const labelSeen = new Set<number>();
   let motionRaf = 0;
   let lastMotionTs = 0;
 
@@ -33,7 +37,7 @@ export function useCanvasMotion(host: CanvasMotionHost) {
 
   function anyMotionActive(): boolean {
     if (coords.anyMoving()) return true;
-    for (const s of joinScaleSprings.values()) {
+    for (const s of [...joinScaleSprings.values(), ...labelSprings.values()]) {
       if (!s.atRest) return true;
     }
     return false;
@@ -43,7 +47,7 @@ export function useCanvasMotion(host: CanvasMotionHost) {
     const dt = Math.min(lastMotionTs ? (now - lastMotionTs) / 1000 : 1 / 60, MAX_STEP_S);
     lastMotionTs = now;
     let moving = coords.step(dt);
-    for (const s of joinScaleSprings.values()) {
+    for (const s of [...joinScaleSprings.values(), ...labelSprings.values()]) {
       if (s.step(dt)) moving = true;
     }
     host.onInvalidate();
@@ -85,10 +89,32 @@ export function useCanvasMotion(host: CanvasMotionHost) {
     return spring.value;
   }
 
-  /** After a frame's paint: forget the rings and activities it didn't draw, so none comes back stale. */
+  /** How far a label is open, heading for `open` from wherever it is (V3.4 T69 Q58). */
+  function labelOpenFor(id: number, open: boolean): number {
+    labelSeen.add(id);
+    const target = open ? 1 : 0;
+    let spring = labelSprings.get(id);
+    if (!spring) {
+      spring = new SpringValue(0, SPRING_LABEL_OPEN, 0.002);
+      labelSprings.set(id, spring);
+    }
+    if (prefersReducedMotion()) {
+      spring.jump(target);
+      return target;
+    }
+    spring.setTarget(target);
+    if (!spring.atRest) ensureMotionLoop();
+    // Within 1% of closed or open counts as there: never a trace of a label left behind.
+    if (Math.abs(spring.value - target) < 0.01) return target;
+    return Math.max(0, Math.min(1, spring.value));
+  }
+
+  /** After a frame's paint: forget the rings, labels and activities it didn't draw, so none comes back stale. */
   function pruneAfterPaint() {
     for (const key of [...joinScaleSprings.keys()]) if (!joinSeen.has(key)) joinScaleSprings.delete(key);
     joinSeen.clear();
+    for (const id of [...labelSprings.keys()]) if (!labelSeen.has(id)) labelSprings.delete(id);
+    labelSeen.clear();
     coords.prune();
   }
 
@@ -97,6 +123,8 @@ export function useCanvasMotion(host: CanvasMotionHost) {
     coords.clear();
     joinScaleSprings.clear();
     joinSeen.clear();
+    labelSprings.clear();
+    labelSeen.clear();
   }
 
   return {
@@ -104,6 +132,7 @@ export function useCanvasMotion(host: CanvasMotionHost) {
     ensureMotionLoop,
     stopMotionLoop,
     joinScaleForNode,
+    labelOpenFor,
     pruneAfterPaint,
     clearSprings,
   };

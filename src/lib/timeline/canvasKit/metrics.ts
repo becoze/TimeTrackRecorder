@@ -16,6 +16,8 @@ export const ROUND_CORNER_FRAC = 0.28;
 export const SPINE_X = 14;
 /** Stroke width for timed (line) AOs — metro rail thickness. */
 export const LINE_STROKE_W = 10;
+/** A column's slot step (V3.4 T69): Lines side by side touch, a half-pixel overlap hiding the seam. */
+export const SLOT_PX = LINE_STROKE_W - 0.5;
 /** Hollow ring stroke for single-colour stations. */
 export const RING_STROKE_W = 3.5;
 /** Halftone grid step (px) for junction discs. */

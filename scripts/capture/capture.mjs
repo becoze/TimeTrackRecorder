@@ -497,6 +497,26 @@ async function homeScenes(page, manifest, dir) {
     await page.mouse.click(c.x(0), c.y(hm("11:00")));
     await page.mouse.move(c.x(4), c.y(hm("13:00")));
   });
+  // Sub-lanes (V3.4 T69): Standup dropped just right of Deep work, in its column: it takes the right
+  // slot, its stations inset stops; undone afterwards, so the scenes after see the fixture as it was.
+  await scene(page, dir, "home-sub-lanes", async () => {
+    const c = await openPointer();
+    await holdAndDrag(page, { x: c.x(1), y: c.y(hm("09:10")) }, { x: c.x(0) + 8, y: c.y(hm("09:10")) });
+    await page.mouse.up();
+    await sleep(600);
+    await page.mouse.move(c.x(4), c.y(hm("13:00")));
+    return async () => {
+      await page.keyboard.press("Control+z");
+      await sleep(600);
+    };
+  });
+  // The column guide (V3.4 T69): Standup held over column 0, the spotlight round the pointer.
+  await scene(page, dir, "home-column-guide", async () => {
+    const c = await openPointer();
+    await holdAndDrag(page, { x: c.x(1), y: c.y(hm("09:10")) }, { x: c.x(0) + 8, y: c.y(hm("09:40")) });
+    await sleep(300);
+    return () => cancelGesture(page);
+  });
   // The toast stack (V3.2 T50): one toast of each kind from the dev preview (Ctrl+Shift+T). The pointer
   // rests on the stack, which pauses the info and success timers; every toast is closed afterwards.
   await scene(page, dir, "toast-kinds", async () => {

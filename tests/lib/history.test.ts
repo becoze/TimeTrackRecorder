@@ -84,6 +84,8 @@ const row = (over: Partial<ActivityObject>): ActivityObject => ({
   start_col: 0,
   end_col: 0,
   turn_min: null,
+  start_slot: 0,
+  end_slot: 0,
   created_at: "2026-01-01T00:00:00.000Z",
   updated_at: "2026-01-01T00:00:00.000Z",
   deleted_at: null,

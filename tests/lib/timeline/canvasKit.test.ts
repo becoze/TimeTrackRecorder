@@ -258,7 +258,7 @@ describe("manip preview and commit", () => {
 
 describe("stations as shown (V3.4 T65)", () => {
   // One row in column 0 from 300 to 420; the band maps a minute to its own Y.
-  const en = { id: 1, startAbs: 300, endAbs: 420, turnMin: null, startCol: 0, endCol: 0, seg: { isDot: false } };
+  const en = { id: 1, startAbs: 300, endAbs: 420, turnMin: null, startCol: 0, endCol: 0, startSlot: 0, endSlot: 0, seg: { isDot: false } };
   const band = { dayStartAbs: 0, yAt: (m: number) => m };
   const stationsAt = (shown: { startX: number; endX: number } | null) =>
     stationsOf(en as never, 0, shown);

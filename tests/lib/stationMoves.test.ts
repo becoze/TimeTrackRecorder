@@ -2,6 +2,7 @@
 import { describe, expect, test } from "vitest";
 import {
   bendAbs,
+  isStraight,
   placeStation,
   stationFields,
   stationOfZone,
@@ -9,8 +10,8 @@ import {
   type StationSpan,
 } from "../../src/lib/timeline/stationMoves";
 
-const straight: StationSpan = { startAbs: 600, endAbs: 720, startCol: 0, endCol: 0, turnMin: null };
-const turned: StationSpan = { startAbs: 600, endAbs: 720, startCol: 0, endCol: 2, turnMin: 30 };
+const straight: StationSpan = { startAbs: 600, endAbs: 720, startCol: 0, endCol: 0, startSlot: 0, endSlot: 0, turnMin: null };
+const turned: StationSpan = { startAbs: 600, endAbs: 720, startCol: 0, endCol: 2, startSlot: 0, endSlot: 0, turnMin: 30 };
 
 describe("stationOfZone (Q2)", () => {
   test("a ring selects its own station, a body the end, a Dot itself", () => {
@@ -25,11 +26,11 @@ describe("stationOfZone (Q2)", () => {
 
 describe("placeStation (Q4, Q6, Q7)", () => {
   test("a straight Line turning gets its bend in the middle", () => {
-    expect(placeStation(straight, "start", 590, 2)).toEqual({ startAbs: 590, endAbs: 720, startCol: 2, endCol: 0, turnMin: null });
+    expect(placeStation(straight, "start", 590, 2)).toEqual({ startAbs: 590, endAbs: 720, startCol: 2, endCol: 0, startSlot: 0, endSlot: 0, turnMin: null });
   });
 
   test("a station back in the other's column straightens the Line and clears the bend", () => {
-    expect(placeStation(turned, "end", 730, 0)).toEqual({ startAbs: 600, endAbs: 730, startCol: 0, endCol: 0, turnMin: null });
+    expect(placeStation(turned, "end", 730, 0)).toEqual({ startAbs: 600, endAbs: 730, startCol: 0, endCol: 0, startSlot: 0, endSlot: 0, turnMin: null });
   });
 
   test("a turned Line keeps a stored bend where it was on the clock", () => {
@@ -40,8 +41,8 @@ describe("placeStation (Q4, Q6, Q7)", () => {
   });
 
   test("the bend stays inside the Line, and a station never crosses the other", () => {
-    expect(placeStation(turned, "start", 650, 0)).toEqual({ startAbs: 650, endAbs: 720, startCol: 0, endCol: 2, turnMin: 0 });
-    expect(placeStation(turned, "end", 620, 2)).toEqual({ startAbs: 600, endAbs: 620, startCol: 0, endCol: 2, turnMin: 20 });
+    expect(placeStation(turned, "start", 650, 0)).toEqual({ startAbs: 650, endAbs: 720, startCol: 0, endCol: 2, startSlot: 0, endSlot: 0, turnMin: 0 });
+    expect(placeStation(turned, "end", 620, 2)).toEqual({ startAbs: 600, endAbs: 620, startCol: 0, endCol: 2, startSlot: 0, endSlot: 0, turnMin: 20 });
     expect(placeStation(turned, "start", 800, 0).startAbs).toBe(720);
     expect(placeStation(turned, "end", 500, 2).endAbs).toBe(600);
   });
@@ -61,10 +62,25 @@ describe("stationPart and bendAbs (Q4)", () => {
   });
 });
 
+describe("slots (V3.4 T69)", () => {
+  test("a station moved to another slot turns the Line, bend in the middle; back in one slot, straight", () => {
+    expect(isStraight(straight)).toBe(true);
+    const sided = placeStation(straight, "end", 720, 0, 1);
+    expect(sided).toMatchObject({ startSlot: 0, endSlot: 1, turnMin: null });
+    expect(isStraight(sided)).toBe(false);
+    expect(stationPart(sided, "end")).toEqual({ start: 660, end: 720 });
+    expect(placeStation({ ...sided, turnMin: 30 }, "end", 720, 0, 0)).toMatchObject({ endSlot: 0, turnMin: null });
+  });
+
+  test("a station moved without a slot keeps its own", () => {
+    expect(placeStation({ ...straight, startSlot: -1, endSlot: -1 }, "start", 610, 0)).toMatchObject({ startSlot: -1, endSlot: -1 });
+  });
+});
+
 describe("stationFields", () => {
   test("a drop's columns and bend as row fields; absent ones stay out", () => {
     expect(stationFields({})).toEqual({});
-    expect(stationFields({ columns: { startCol: 1, endCol: 2 }, turnMin: null })).toEqual({ start_col: 1, end_col: 2, turn_min: null });
+    expect(stationFields({ columns: { startCol: 1, endCol: 2, startSlot: -1, endSlot: 0 }, turnMin: null })).toEqual({ start_col: 1, end_col: 2, start_slot: -1, end_slot: 0, turn_min: null });
     expect(stationFields({ turnMin: 15 })).toEqual({ turn_min: 15 });
   });
 });

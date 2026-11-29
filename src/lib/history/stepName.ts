@@ -54,7 +54,7 @@ function isDot(row: AnyRow): boolean {
 }
 
 const TIME_FIELDS = new Set(["start_at", "end_at", "offset_min", "duration_min"]);
-const COLUMN_FIELDS = new Set(["start_col", "end_col", "turn_min"]);
+const COLUMN_FIELDS = new Set(["start_col", "end_col", "turn_min", "start_slot", "end_slot"]);
 
 function timeName(before: AnyRow, after: AnyRow, ao: { ao: AoRef }): StepName {
   if (isDot(before) !== isDot(after)) return [isDot(after) ? "To Dot for " : "To Line for ", ao];

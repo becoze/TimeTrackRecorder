@@ -1,17 +1,28 @@
-// How a station moves on the canvas (V3.4 T65): a Line's two stations, each a time and a column, and
-// the bend between them. Plain maths on one row's span, shared by Home and the sandbox; the shell
+// How a station moves on the canvas (V3.4 T65): a Line's two stations, each a time, a column and a
+// slot in it (T69), and the bend between them. Plain maths on one row's span, shared by Home and the sandbox; the shell
 // and the stores turn the results into writes.
 
 /** Which station of a row: a Line's start or end, or a Dot (one station). */
 export type StationKey = "start" | "end" | "dot";
 
-/** One row's position: its two stations and the bend (`turnMin` minutes after the start; null = the middle). */
-export interface StationSpan {
-  startAbs: number;
-  endAbs: number;
+/** Where a row's two stations sit: each one's column and its slot in it (-1 left, 0 the centre, 1 right; V3.4 T69). */
+export interface StationColumns {
   startCol: number;
   endCol: number;
+  startSlot: number;
+  endSlot: number;
+}
+
+/** One row's position: its two stations and the bend (`turnMin` minutes after the start; null = the middle). */
+export interface StationSpan extends StationColumns {
+  startAbs: number;
+  endAbs: number;
   turnMin: number | null;
+}
+
+/** A Line runs straight when both stations sit in one column and one slot; otherwise it turns (an S-bend). */
+export function isStraight(c: StationColumns): boolean {
+  return c.startCol === c.endCol && c.startSlot === c.endSlot;
 }
 
 /** The station a press on `zone` selects: a ring its own, a body the end, a Dot itself (T65 Q2). */
@@ -22,17 +33,20 @@ export function stationOfZone(zone: string, isDot: boolean): StationKey {
 }
 
 /**
- * The span after one station lands at `abs` in column `col` (T65 Q4, Q6, Q7). A Line that turns gets
- * its bend in the middle; stations in one column clear the bend; a Line already turned keeps a
- * stored bend where it was on the clock, held inside the Line.
+ * The span after one station lands at `abs` in column `col`, slot `slot` (its own slot when omitted)
+ * (T65 Q4, Q6, Q7; T69 Q42). A Line that turns gets its bend in the middle; stations in one column and
+ * slot clear the bend; a Line already turned keeps a stored bend where it was on the clock, held
+ * inside the Line.
  */
-export function placeStation(before: StationSpan, station: "start" | "end", abs: number, col: number): StationSpan {
+export function placeStation(before: StationSpan, station: "start" | "end", abs: number, col: number, slot?: number): StationSpan {
   const startAbs = station === "start" ? Math.min(abs, before.endAbs) : before.startAbs;
   const endAbs = station === "end" ? Math.max(abs, before.startAbs) : before.endAbs;
   const startCol = station === "start" ? col : before.startCol;
   const endCol = station === "end" ? col : before.endCol;
-  const after = { startAbs, endAbs, startCol, endCol };
-  if (startCol === endCol || before.startCol === before.endCol || before.turnMin == null) return { ...after, turnMin: null };
+  const startSlot = station === "start" ? (slot ?? before.startSlot) : before.startSlot;
+  const endSlot = station === "end" ? (slot ?? before.endSlot) : before.endSlot;
+  const after = { startAbs, endAbs, startCol, endCol, startSlot, endSlot };
+  if (isStraight(after) || isStraight(before) || before.turnMin == null) return { ...after, turnMin: null };
   const bendAbs = before.startAbs + before.turnMin;
   const turnMin = Math.min(endAbs - startAbs, Math.max(0, bendAbs - startAbs));
   return { ...after, turnMin };
@@ -46,23 +60,26 @@ export function bendAbs(span: StationSpan): number {
 }
 
 /**
- * The time a station's column holds (T65 Q4): a straight Line's whole span; a turned one's start to
- * its bend, or its bend to its end. Its new column must be free over this part.
+ * The time a station's place holds (T65 Q4): a straight Line's whole span; a turned one's start to
+ * its bend, or its bend to its end. Its new column and slot must be free over this part.
  */
 export function stationPart(span: StationSpan, station: "start" | "end"): { start: number; end: number } {
-  if (span.startCol === span.endCol) return { start: span.startAbs, end: span.endAbs };
+  if (isStraight(span)) return { start: span.startAbs, end: span.endAbs };
   const bend = bendAbs(span);
   return station === "start" ? { start: span.startAbs, end: bend } : { start: bend, end: span.endAbs };
 }
 
-/** A drop's columns and bend as row fields (both tables name them alike); absent ones stay. */
-export function stationFields(drop: { columns?: { startCol: number; endCol: number }; turnMin?: number | null }): {
+/** A drop's columns, slots and bend as row fields (both tables name them alike); absent ones stay. */
+export function stationFields(drop: { columns?: StationColumns; turnMin?: number | null }): {
   start_col?: number;
   end_col?: number;
+  start_slot?: number;
+  end_slot?: number;
   turn_min?: number | null;
 } {
+  const c = drop.columns;
   return {
-    ...(drop.columns ? { start_col: drop.columns.startCol, end_col: drop.columns.endCol } : {}),
+    ...(c ? { start_col: c.startCol, end_col: c.endCol, start_slot: c.startSlot, end_slot: c.endSlot } : {}),
     ...(drop.turnMin === undefined ? {} : { turn_min: drop.turnMin }),
   };
 }

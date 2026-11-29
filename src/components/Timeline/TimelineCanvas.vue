@@ -263,6 +263,8 @@ function toEntry(en: DayEntry): CanvasEntry<ActivityObject> {
     startCol: en.ao.start_col,
     endCol: en.ao.end_col,
     turnMin: en.ao.turn_min,
+    startSlot: en.ao.start_slot,
+    endSlot: en.ao.end_slot,
     endHitR: isDoingEnd(en.ao.end_at) ? DOING_HEAD_R + 6 : DOT_RADIUS + 6,
   };
 }
@@ -474,14 +476,14 @@ const shell = useCanvasShell<ActivityObject>({
     const ao = activityIndex.value.byId.get(id); // read every frame by the motion core: a lookup, not a scan
     if (!ao) return null;
     const { startAbs, endAbs } = storedSpanAbs(ao);
-    return { startAbs, endAbs, uuid: ao.uuid, keepDoing: isDoingEnd(ao.end_at), startCol: ao.start_col, endCol: ao.end_col, turnMin: ao.turn_min };
+    return { startAbs, endAbs, uuid: ao.uuid, keepDoing: isDoingEnd(ao.end_at), startCol: ao.start_col, endCol: ao.end_col, startSlot: ao.start_slot, endSlot: ao.end_slot, turnMin: ao.turn_min };
   },
-  persistCreate: async (startAbs, endAbs, column) => {
-    const created = await create({ ...encodeAbsSpan(startAbs, endAbs), start_col: column });
+  persistCreate: async (startAbs, endAbs, place) => {
+    const created = await create({ ...encodeAbsSpan(startAbs, endAbs), start_col: place.col, start_slot: place.slot });
     return { id: created.id };
   },
-  persistColumns: async (id, startCol, endCol) => {
-    hold(id, { start_col: startCol, end_col: endCol });
+  persistColumns: async (id, columns) => {
+    hold(id, stationFields({ columns }));
   },
   persistSettle: async (settled) => {
     const instanceId = linkOf(settled.id);

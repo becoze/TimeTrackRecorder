@@ -13,6 +13,7 @@ import { assignLanes, spansOverlap } from "./laneLayout";
 import { segmentsForSpan, storedSpanAbs } from "./dayIndex";
 import { utcIsoToLocalParts } from "./aoInterval";
 import { resolveEndAt } from "./doing";
+import { bendAbs, isStraight, type StationSpan } from "./stationMoves";
 
 /** One row's part in one lane band (a Home day, or the whole sandbox). */
 export interface BandPart {
@@ -117,11 +118,25 @@ export function placeMembers(members: GroupTemplateMember[], prefOf: PrefOf): Ma
   return placed;
 }
 
-/** Another row's time and the columns it holds (both stations', so a turned row blocks both). */
+/** One part of a placed row: the column and slot it holds over a time (V3.4 T69). */
 export interface Occupant {
+  col: number;
+  slot: number;
   start: number;
   end: number;
-  columns: number[];
+}
+
+/**
+ * A row's parts: a straight Line holds one place for its whole span; a turned one its start's place
+ * up to the bend and its end's after it.
+ */
+export function partsOf(span: StationSpan): Occupant[] {
+  if (isStraight(span)) return [{ col: span.startCol, slot: span.startSlot, start: span.startAbs, end: span.endAbs }];
+  const bend = bendAbs(span);
+  return [
+    { col: span.startCol, slot: span.startSlot, start: span.startAbs, end: bend },
+    { col: span.endCol, slot: span.endSlot, start: bend, end: span.endAbs },
+  ];
 }
 
 /**
@@ -145,34 +160,84 @@ export function epochSpan(start_at: string, end_at: string, now: Date = new Date
   return { start: Math.min(a, b), end: Math.max(a, b) };
 }
 
+type Placed = Pick<ActivityObject, "start_col" | "end_col" | "turn_min" | "start_slot" | "end_slot">;
+
+/** A placed row's parts over `span`; none when not placed. */
+function rowParts(row: Placed, span: { start: number; end: number }): Occupant[] {
+  if (row.start_col == null) return [];
+  return partsOf({
+    startAbs: span.start,
+    endAbs: span.end,
+    startCol: row.start_col,
+    endCol: row.end_col ?? row.start_col,
+    startSlot: row.start_slot,
+    endSlot: row.end_slot,
+    turnMin: row.turn_min,
+  });
+}
+
 /** Placed activities as occupants (epoch minutes), for placing a new one among them. */
 export function activityOccupants(rows: ActivityObject[], now: Date = new Date()): Occupant[] {
-  return rows.flatMap((r) =>
-    r.start_col == null ? [] : [{ ...epochSpan(r.start_at, r.end_at, now), columns: [r.start_col, r.end_col ?? r.start_col] }],
-  );
+  return rows.flatMap((r) => rowParts(r, epochSpan(r.start_at, r.end_at, now)));
 }
 
 /** Placed members as occupants (offset minutes). */
-export function memberOccupants(
-  rows: Pick<GroupTemplateMember, "offset_min" | "duration_min" | "start_col" | "end_col">[],
-): Occupant[] {
-  return rows.flatMap((m) =>
-    m.start_col == null
-      ? []
-      : [{ start: m.offset_min, end: m.offset_min + m.duration_min, columns: [m.start_col, m.end_col ?? m.start_col] }],
-  );
+export function memberOccupants(rows: (Placed & Pick<GroupTemplateMember, "offset_min" | "duration_min">)[]): Occupant[] {
+  return rows.flatMap((m) => rowParts(m, { start: m.offset_min, end: m.offset_min + m.duration_min }));
 }
 
+const overlaps = (a: Occupant, b: Occupant) => spansOverlap(a.start, a.end, b.start, b.end);
+
 /**
- * The free column nearest `desired` for `span` (Q15, Q16): a column is taken when an occupant
- * holding it overlaps in time (touching ends don't). On a tie the left one wins.
+ * The free column nearest `desired` for `span`, for a row placed without a column aimed at (a
+ * template stamp, a pomodoro): a column is taken when any part in it overlaps in time (touching ends
+ * don't). On a tie the left one wins.
  */
 export function nearestFreeColumn(desired: number, span: { start: number; end: number }, others: Occupant[]): number {
   const want = Math.max(0, Math.round(desired));
-  const taken = (col: number) =>
-    others.some((o) => o.columns.includes(col) && spansOverlap(span.start, span.end, o.start, o.end));
+  const taken = (col: number) => others.some((o) => o.col === col && spansOverlap(span.start, span.end, o.start, o.end));
   for (let d = 0; ; d++) {
     if (want - d >= 0 && !taken(want - d)) return want - d;
     if (!taken(want + d)) return want + d;
   }
+}
+
+/** The slots a column offers (V3.4 T69): left, the centre, right. */
+export const SLOTS = [-1, 0, 1] as const;
+
+/** The slots in order of nearness to `slot`, it first. */
+export function slotsNear(slot: number): number[] {
+  return [...SLOTS].sort((a, b) => Math.abs(a - slot) - Math.abs(b - slot) || a - b);
+}
+
+/** Where a Line may land in one column: the centre when nothing else runs there, else the first free slot of `order`. */
+function slotIn(col: number, order: number[], make: (col: number, slot: number) => Occupant[], others: Occupant[]): number | null {
+  const parts = (slot: number) => make(col, slot);
+  if (parts(0).every((p) => p.col >= 0 && !others.some((q) => q.col === p.col && overlaps(p, q)))) return 0;
+  const free = order.find((slot) =>
+    parts(slot).every((p) => p.col >= 0 && p.slot >= -1 && p.slot <= 1 && !others.some((q) => q.col === p.col && q.slot === p.slot && overlaps(p, q))),
+  );
+  return free ?? null;
+}
+
+/**
+ * Where a Line aimed at column `aim` lands (V3.4 T69 Q4, Q5, Q40): that column's centre when no other
+ * Line runs there over its parts, else the free slot first in `order(col)` (the caller's: nearest the
+ * pointer); a column with no free slot sends it to the nearest column with room, left first on a tie.
+ * `make(col, slot)` gives the parts that must be free there.
+ */
+export function landing(
+  aim: number,
+  order: (col: number) => number[],
+  make: (col: number, slot: number) => Occupant[],
+  others: Occupant[],
+): { col: number; slot: number } {
+  const want = Math.max(0, Math.round(aim));
+  for (let d = 0; d < 1000; d++) {
+    for (const col of d === 0 ? [want] : [want - d, want + d]) {
+      const slot = col < 0 ? null : slotIn(col, order(col), make, others);
+      if (slot != null) return { col, slot };
+    }
+  }
+  return { col: want, slot: 0 };
 }

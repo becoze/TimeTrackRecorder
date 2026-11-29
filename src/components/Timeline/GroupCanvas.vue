@@ -70,6 +70,8 @@ function memberEntry(row: GroupTemplateMember): CanvasEntry<GroupTemplateMember>
     startCol: row.start_col,
     endCol: row.end_col,
     turnMin: row.turn_min,
+    startSlot: row.start_slot,
+    endSlot: row.end_slot,
     seg: {
       startMinutes: span.start,
       endMinutes: span.end,
@@ -168,21 +170,24 @@ const shell = useCanvasShell<GroupTemplateMember>({
       keepDoing: false,
       startCol: row.start_col,
       endCol: row.end_col,
+      startSlot: row.start_slot,
+      endSlot: row.end_slot,
       turnMin: row.turn_min,
     };
   },
-  persistCreate: async (startAbs, endAbs, column) => {
+  persistCreate: async (startAbs, endAbs, place) => {
     const start = clampAbs(Math.max(0, Math.min(startAbs, endAbs)));
     const end = clampAbs(Math.max(startAbs, endAbs));
     const row = await createMember({
       offset_min: start,
       duration_min: Math.max(0, end - start),
-      start_col: column,
+      start_col: place.col,
+      start_slot: place.slot,
     });
     return { id: row.id };
   },
-  persistColumns: async (id, startCol, endCol) => {
-    holdMember(id, { start_col: startCol, end_col: endCol });
+  persistColumns: async (id, columns) => {
+    holdMember(id, stationFields({ columns }));
   },
   persistSettle: async (settled) => {
     const partner = settled.joinedTo == null ? undefined : props.members.find((m) => m.id === settled.joinedTo);

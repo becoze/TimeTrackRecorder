@@ -1,7 +1,8 @@
 /**
- * Junction geometry for metro-style Line+Dot joins (visual only — no uuid merge). A junction is at
- * least one start and one end (a Dot is both) at one minute in one column; stations meeting in
- * different columns are not joined, and nothing bridges columns (V3.4 T65 Q58, Q68–Q71).
+ * Junction geometry for metro-style Line+Dot joins (visual only — no uuid merge). A junction is
+ * stations of two or more activities at one minute in one column, whatever their roles (V3.4 T69
+ * Q36); stations meeting in different columns are not joined, and nothing bridges columns (T65 Q58,
+ * Q68–Q71).
  */
 
 export const JUNCTION_EPS = 0.01;
@@ -15,9 +16,10 @@ export const JOIN_SCALE_ACTIVE = 2;
 /**
  * Do not hide a solid endpoint disc unless a junction ring is within this
  * many px of that AO's spine. Prevents a “line missing tip” flash while a
- * station is still springing in from another column after a join.
+ * station is still springing in from another column after a join. Wide enough for a column's
+ * three slots (V3.4 T69: 19px), far short of the next column (64px).
  */
-const JOIN_OMIT_PROXIMITY_PX = 14;
+const JOIN_OMIT_PROXIMITY_PX = 24;
 
 export type JunctionRole = "start" | "end" | "dot";
 
@@ -184,13 +186,9 @@ function isSoftMovingTouch(t: Touch, soft: SoftJoinContext): boolean {
   return t.role === "end" || t.role === "dot";
 }
 
-const ends = (t: Touch) => t.role !== "start";
-const starts = (t: Touch) => t.role !== "end";
-
-/** A start meets an end; a Dot is both (Q69). Two starts or two ends alone never join (ignores time). */
+/** Stations of two activities may join, whatever their roles (V3.4 T69 Q36; ignores time). */
 function rolesCanJoin(a: Touch, b: Touch): boolean {
-  if (a.id === b.id) return false;
-  return (ends(a) && starts(b)) || (ends(b) && starts(a));
+  return a.id !== b.id;
 }
 
 /**

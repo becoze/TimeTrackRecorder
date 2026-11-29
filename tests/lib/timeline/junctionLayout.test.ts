@@ -148,7 +148,7 @@ describe("findJoinSnapTarget: T43 gap cases", () => {
   });
 });
 
-// V3.4 T65 Q58, Q68–Q71: a junction is a start and an end (a Dot is both) at one minute in one column.
+// V3.4 T65 Q58, Q68–Q71, T69 Q36: a junction is stations of two activities at one minute in one column.
 describe("the junction rule (V3.4 T65)", () => {
   test("stations at one minute in different columns never join, held or not (Q71)", () => {
     expect(layoutJunctions([span(1, 0, 60, 0), span(2, 60, 120, 3)], spine)).toEqual({ nodes: [] });
@@ -171,10 +171,11 @@ describe("the junction rule (V3.4 T65)", () => {
     expect(nodes[0]).toMatchObject({ lane: 3, ownerId: 2, joiningActive: true }); // the ring stays on the partner
   });
 
-  test("a start meets a Dot; two starts or two ends alone never join (Q69)", () => {
+  test("any stations join, whatever their roles: a start and a Dot, two starts, two ends (T69 Q36)", () => {
     expect(layoutJunctions([span(1, 60, 60), span(2, 60, 120)], spine).nodes).toHaveLength(1);
-    expect(layoutJunctions([span(1, 60, 120), span(2, 60, 90)], spine)).toEqual({ nodes: [] });
-    expect(layoutJunctions([span(1, 0, 60), span(2, 30, 60)], spine)).toEqual({ nodes: [] });
+    expect(layoutJunctions([span(1, 60, 120), span(2, 60, 90)], spine).nodes).toHaveLength(1);
+    expect(layoutJunctions([span(1, 0, 60), span(2, 30, 60)], spine).nodes).toHaveLength(1);
+    expect(layoutJunctions([span(1, 0, 60), span(2, 30, 60, 1)], spine)).toEqual({ nodes: [] }); // another column: never
   });
 
   test("a turned Line's end joins in its end column", () => {

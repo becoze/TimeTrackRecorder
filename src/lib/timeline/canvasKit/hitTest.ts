@@ -16,11 +16,31 @@ export function hitTestSpans(
   const junction = hitTestJunction(contentX, contentY, spans, opts.selectedId ?? null);
   if (junction) return junction;
 
+  // Every span the press reaches, then the best: a station before a Line, a Line before its label;
+  // the nearest within a kind; on a tie, the one painted on top (V3.4 T69 Q12, Q25).
+  let best: { hit: HitResult; rank: number; d: number } | null = null;
   for (let i = spans.length - 1; i >= 0; i--) {
     const hit = hitTestOneSpan(contentX, contentY, spans[i], opts.showExpand);
-    if (hit) return hit;
+    if (!hit) continue;
+    const { rank, d } = reach(contentX, contentY, spans[i], hit.zone);
+    if (!best || rank < best.rank || (rank === best.rank && d < best.d - 0.01)) best = { hit, rank, d };
   }
-  return null;
+  return best?.hit ?? null;
+}
+
+/** How a hit ranks: 0 a station or handle (by its distance), 1 a Line (by its distance), 2 a label. */
+function reach(contentX: number, contentY: number, span: HitSpan, zone: KitHitZone): { rank: number; d: number } {
+  const p = { x: contentX, y: contentY };
+  const from = (x: number, y: number) => Math.hypot(contentX - x, contentY - y);
+  if (zone === "endpoint-start") return { rank: 0, d: from(xOn(span, span.y0), span.y0) };
+  if (zone === "endpoint-end") return { rank: 0, d: from(xOn(span, span.y1), span.y1) };
+  if (zone === "expand-start" || zone === "expand-end") return { rank: 0, d: 0 };
+  if (zone === "dot") {
+    const d = from(span.spineX, span.y0);
+    return d <= DOT_RADIUS + 6 ? { rank: 0, d } : { rank: 2, d: 0 };
+  }
+  const d = span.rail ? distanceToPath(span.rail, p) : Math.abs(contentX - span.spineX);
+  return d <= DOT_RADIUS + 10 ? { rank: 1, d } : { rank: 2, d: 0 };
 }
 
 /** Where a span is at `y`: on its path when turned (V3.4 T62), else on its spine. */

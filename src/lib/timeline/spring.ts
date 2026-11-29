@@ -27,6 +27,13 @@ export const SPRING_JOIN: SpringConfig = {
   mass: 1,
 };
 
+/** A canvas label opening and closing (V3.4 T69 Q58): quicker than a time change, no overshoot. */
+export const SPRING_LABEL_OPEN: SpringConfig = {
+  stiffness: 420,
+  damping: 41,
+  mass: 1,
+};
+
 /** Camera / day-pick zoom enter–exit. */
 export const SPRING_CAMERA: SpringConfig = {
   stiffness: 280,

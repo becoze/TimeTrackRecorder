@@ -29,6 +29,9 @@ export interface CanvasEntry<R> {
   startCol: number | null;
   endCol: number | null;
   turnMin: number | null;
+  /** Each station's slot in its column (V3.4 T69). */
+  startSlot: number;
+  endSlot: number;
   /** Endpoint hit radius at the end disc (Home's Doing arrowhead is larger). */
   endHitR: number;
 }

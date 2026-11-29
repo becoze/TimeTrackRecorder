@@ -88,6 +88,8 @@ const ao = (patch: Partial<ActivityObject>): ActivityObject => ({
   start_col: null,
   end_col: null,
   turn_min: null,
+  start_slot: 0,
+  end_slot: 0,
   created_at: "",
   updated_at: "",
   deleted_at: null,

@@ -1,4 +1,4 @@
-/** Export bundle shape — format_version 4 (UTC instants; activity tags; station columns, V3.4 T62). */
+/** Export bundle shape — format_version 5 (UTC instants; activity tags; station columns, V3.4 T62; their slots, T69). */
 
 export interface ExportActivity {
   uuid: string;
@@ -8,6 +8,9 @@ export interface ExportActivity {
   /** UTC ISO instant or `"open"`. */
   end_at: string;
   note: string | null;
+  /** Each station's slot (format_version 5, V3.4 T69): -1, 0 or 1, left to right. */
+  start_slot: number;
+  end_slot: number;
   /** Station columns and the bend (format_version 4, V3.4 T62); null = not placed / the middle. */
   start_col: number | null;
   end_col: number | null;
@@ -51,6 +54,9 @@ export interface ExportGroupMember {
   start_col: number | null;
   end_col: number | null;
   turn_min: number | null;
+  /** Each station's slot (format_version 5, V3.4 T69): -1, 0 or 1, left to right. */
+  start_slot: number;
+  end_slot: number;
 }
 
 export interface ExportGroup {

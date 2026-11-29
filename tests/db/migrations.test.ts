@@ -39,6 +39,7 @@ const SHIPPED: Record<number, string> = {
   25: "6c6ad9414e1d777e9bf1869236b30387c58dfdfbebd661c617d78b98218ea38be9dad7f19158b5ea20df9ff413319e4e",
   26: "31145fadf18fc012b633f351cd633ef90cec76153f3bfba354caf65f8b52dcf74f346fdc38fedb27bd9728cc5c6b75f0",
   27: "87f9c1ed5b70d5b9cd31938dc5b028132a4d49a26677bdf38c99cd6209964c7037b98da4fc1983f6106b66b896707cc4",
+  28: "5de04b0145ab94b4d6f45fb0ca86355507902c70472ed8de9c86789c04d8c2da7d3091fefcd273318757db7b0753d6c0",
 };
 
 describe("migration files", () => {
@@ -120,5 +121,7 @@ describe("one schema (T35)", () => {
     expect(db.exec("SELECT COUNT(*) FROM template_categories")[0].values).toEqual([[0]]);
     // V3.4 T62: old rows arrive unplaced; the app places them once on load
     expect(db.exec("SELECT COUNT(*) FROM activity_objects WHERE start_col IS NOT NULL OR end_col IS NOT NULL OR turn_min IS NOT NULL")[0].values).toEqual([[0]]);
+    // V3.4 T69: every old row's stations sit in the centre slot
+    expect(db.exec("SELECT COUNT(*) FROM activity_objects WHERE start_slot != 0 OR end_slot != 0 UNION ALL SELECT COUNT(*) FROM group_template_members WHERE start_slot != 0 OR end_slot != 0")[0].values).toEqual([[0], [0]]);
   });
 });

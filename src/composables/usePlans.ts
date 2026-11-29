@@ -168,6 +168,8 @@ async function insertGroup(groupId: number): Promise<ActivityObject> {
         start_col: p.member.start_col,
         end_col: p.member.end_col,
         turn_min: p.member.turn_min,
+        start_slot: p.member.start_slot,
+        end_slot: p.member.end_slot,
         category_ids: p.member.category_ids,
         updated_at: now,
         deleted_at: null,

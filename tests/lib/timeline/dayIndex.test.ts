@@ -36,6 +36,8 @@ function ao(start: string, end: string, topic = "x"): ActivityObject {
     start_col: null,
     end_col: null,
     turn_min: null,
+    start_slot: 0,
+    end_slot: 0,
     category_ids: [],
     created_at: start,
     updated_at: start,

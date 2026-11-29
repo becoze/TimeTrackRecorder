@@ -1,7 +1,7 @@
 // Station columns (V3.4 T62): unplaced rows are placed once. On the upgrade (every row unplaced)
 // the columns must equal what the old per-frame packing showed (ONE-2). Zone pinned to Sydney.
 import { describe, expect, test } from "vitest";
-import { nearestFreeColumn, placeActivities, placeMembers } from "../../../src/lib/timeline/lineColumns";
+import { activityOccupants, landing, memberOccupants, nearestFreeColumn, partsOf, placeActivities, placeMembers, slotsNear, type Occupant } from "../../../src/lib/timeline/lineColumns";
 import { assignLanes } from "../../../src/lib/timeline/laneLayout";
 import { segmentsForSpan, storedSpanAbs } from "../../../src/lib/timeline/dayIndex";
 import { DOING_END } from "../../../src/lib/timeline/doing";
@@ -28,6 +28,8 @@ function ao(start: string, end: string, cols: [number | null, number | null] = [
     start_col: cols[0],
     end_col: cols[1],
     turn_min: null,
+    start_slot: 0,
+    end_slot: 0,
     category_ids: [],
     created_at: start,
     updated_at: start,
@@ -157,6 +159,8 @@ describe("placeMembers", () => {
     start_col: col,
     end_col: col,
     turn_min: null,
+    start_slot: 0,
+    end_slot: 0,
     sort_order: id,
     updated_at: "2026-01-01T00:00:00.000Z",
     deleted_at: null,
@@ -175,10 +179,57 @@ describe("nearestFreeColumn", () => {
   const span = { start: 600, end: 660 };
   test("the drawn column when free; else the nearest free, left on a tie; touching ends don't block", () => {
     expect(nearestFreeColumn(2, span, [])).toBe(2);
-    expect(nearestFreeColumn(2, span, [{ start: 630, end: 700, columns: [2] }])).toBe(1);
-    expect(nearestFreeColumn(2, span, [{ start: 630, end: 700, columns: [2, 1] }])).toBe(3);
-    expect(nearestFreeColumn(0, span, [{ start: 500, end: 700, columns: [0] }])).toBe(1);
-    expect(nearestFreeColumn(1, span, [{ start: 660, end: 700, columns: [1] }])).toBe(1);
+    const at = (col: number, start: number, end: number, slot = 0) => ({ col, slot, start, end });
+    expect(nearestFreeColumn(2, span, [at(2, 630, 700)])).toBe(1);
+    expect(nearestFreeColumn(2, span, [at(2, 630, 700), at(1, 630, 700)])).toBe(3);
+    expect(nearestFreeColumn(0, span, [at(0, 500, 700, 1)])).toBe(1); // any slot takes the column
+    expect(nearestFreeColumn(1, span, [at(1, 660, 700)])).toBe(1);
     expect(nearestFreeColumn(-3.4, span, [])).toBe(0);
+  });
+});
+
+describe("slots (V3.4 T69)", () => {
+  const at = (col: number, slot: number, start: number, end: number): Occupant => ({ col, slot, start, end });
+  const line = (col: number, slot: number) => [at(col, slot, 600, 660)];
+  const nearest = (first: number) => () => slotsNear(first);
+
+  test("a row's parts: straight, one; turned (a column or a slot apart), two at the bend", () => {
+    const span = { startAbs: 600, endAbs: 720, startCol: 1, endCol: 1, startSlot: 0, endSlot: 0, turnMin: null };
+    expect(partsOf(span)).toEqual([at(1, 0, 600, 720)]);
+    expect(partsOf({ ...span, endSlot: 1, turnMin: 20 })).toEqual([at(1, 0, 600, 620), at(1, 1, 620, 720)]);
+    expect(partsOf({ ...span, endCol: 3 })).toEqual([at(1, 0, 600, 660), at(3, 0, 660, 720)]);
+  });
+
+  test("slots nearest a slot, it first; on a tie, the left", () => {
+    expect([slotsNear(0), slotsNear(1), slotsNear(-1)]).toEqual([[0, -1, 1], [1, 0, -1], [-1, 0, 1]]);
+  });
+
+  test("a column with nothing else in it: the centre, wherever the pointer (Q40)", () => {
+    expect(landing(2, nearest(1), line, [at(2, 0, 500, 600), at(3, 0, 600, 660)])).toEqual({ col: 2, slot: 0 });
+  });
+
+  test("a shared column: the free slot first in the order (nearest the pointer, Q37 case 1)", () => {
+    expect(landing(2, nearest(1), line, [at(2, 0, 630, 700)])).toEqual({ col: 2, slot: 1 });
+    expect(landing(2, nearest(-1), line, [at(2, 0, 630, 700)])).toEqual({ col: 2, slot: -1 });
+    expect(landing(2, nearest(1), line, [at(2, 0, 630, 700), at(2, 1, 600, 610)])).toEqual({ col: 2, slot: -1 });
+  });
+
+  test("a full column (three slots taken): the nearest column with room, left first (Q5)", () => {
+    const full = [at(2, -1, 600, 700), at(2, 0, 600, 700), at(2, 1, 600, 700)];
+    expect(landing(2, nearest(0), line, full)).toEqual({ col: 1, slot: 0 });
+    expect(landing(0, nearest(0), line, [at(0, -1, 600, 700), at(0, 0, 600, 700), at(0, 1, 600, 700)])).toEqual({ col: 1, slot: 0 });
+  });
+
+  test("every part must be free: a turned Line's end part blocks a slot only after its bend", () => {
+    const make = (col: number, slot: number) => partsOf({ startAbs: 600, endAbs: 720, startCol: col, endCol: col, startSlot: slot, endSlot: slot, turnMin: null });
+    expect(landing(1, nearest(0), make, [at(1, 0, 700, 800)])).toEqual({ col: 1, slot: -1 });
+    expect(landing(1, nearest(0), make, [at(1, 0, 720, 800)])).toEqual({ col: 1, slot: 0 }); // touching only
+  });
+
+  test("occupants: placed rows' parts with their slots; unplaced rows hold nothing", () => {
+    const row = { start_col: 2, end_col: 2, turn_min: null, start_slot: 1, end_slot: 1 };
+    expect(memberOccupants([{ ...row, offset_min: 60, duration_min: 30 }, { ...row, start_col: null, offset_min: 0, duration_min: 10 }])).toEqual([at(2, 1, 60, 90)]);
+    const ao = { ...row, id: 1, start_at: "2026-01-01T00:00:00.000Z", end_at: "2026-01-01T01:00:00.000Z" } as never;
+    expect(activityOccupants([ao]).map((o) => [o.col, o.slot, o.end - o.start])).toEqual([[2, 1, 60]]);
   });
 });

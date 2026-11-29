@@ -19,12 +19,12 @@ async function seed() {
   const work = await createCategory({ name: "Work" });
   const dev = await createCategory({ name: "Dev", parent_id: work.id });
   const a = await createActivity({ start_at: "2026-01-01T00:00:00.000Z", end_at: "2026-01-01T01:00:00.000Z", topic: "Code" });
-  await updateActivity(a.id, { category_ids: [dev.id, work.id], start_col: 2, end_col: 0, turn_min: 20 });
+  await updateActivity(a.id, { category_ids: [dev.id, work.id], start_col: 2, end_col: 0, turn_min: 20, start_slot: 1, end_slot: -1 });
   const b = await createActivity({ start_at: "2026-01-01T01:00:00.000Z", end_at: "open", topic: "Doing" });
   const t = await createTemplate();
   await updateTemplate(t.id, { topic: "Tpl", category_ids: [work.id] });
   const g = await createGroup();
-  await insertMember(g.id, { topic: "Run", colour: "#123456", note: null, category_ids: [dev.id], offset_min: 0, duration_min: 30, start_col: 1, end_col: 1 });
+  await insertMember(g.id, { topic: "Run", colour: "#123456", note: null, category_ids: [dev.id], offset_min: 0, duration_min: 30, start_col: 1, end_col: 1, start_slot: -1, end_slot: 0 });
   await createPlan("Plan", "2026-01-01T00:00:00.000Z", [a.id, b.id]);
   return { a, work, dev };
 }
@@ -39,11 +39,11 @@ async function snapshot() {
       topic: r.topic,
       end: r.end_at,
       tags: names(r.category_ids),
-      line: [r.start_col, r.end_col, r.turn_min],
+      line: [r.start_col, r.end_col, r.turn_min, r.start_slot, r.end_slot],
     })),
     categories: cats.map((c) => [c.name, c.parent_id != null]),
     templates: (await listLiveTemplates()).map((t) => [t.topic, names(t.category_ids)]),
-    members: (await Promise.all((await listLiveGroups()).map((g) => listLiveMembers(g.id)))).flat().map((m) => [m.topic, names(m.category_ids), m.start_col, m.end_col, m.turn_min]),
+    members: (await Promise.all((await listLiveGroups()).map((g) => listLiveMembers(g.id)))).flat().map((m) => [m.topic, names(m.category_ids), m.start_col, m.end_col, m.turn_min, m.start_slot, m.end_slot]),
     planLinks: (await listLivePlans()).flatMap((p) => p.member_ids).length,
   };
 }
@@ -53,28 +53,28 @@ describe("export → replace import", () => {
     await seed();
     const before = await snapshot();
     const text = stringifyExportBundle(await buildExportBundle());
-    expect(JSON.parse(text).format_version).toBe(4);
+    expect(JSON.parse(text).format_version).toBe(5);
     await freshDb();
     const stats = await applyImportBundle(parseExportBundle(text), "replace");
     expect(stats).toMatchObject({ activitiesInserted: 2, categoriesInserted: 2, templatesInserted: 1, groupsInserted: 1, plansInserted: 1 });
     expect(before.activities.map((a) => a.tags)).toEqual([["Dev", "Work"], []]);
-    expect(before.activities.map((a) => a.line)).toEqual([[2, 0, 20], [null, null, null]]);
-    expect(before.members).toEqual([["Run", ["Dev"], 1, 1, null]]);
+    expect(before.activities.map((a) => a.line)).toEqual([[2, 0, 20, 1, -1], [null, null, null, 0, 0]]);
+    expect(before.members).toEqual([["Run", ["Dev"], 1, 1, null, -1, 0]]);
     expect(await snapshot()).toEqual(before);
   });
 
-  test("a version 3 file imports its rows unplaced (V3.4 T62)", async () => {
+  test("a version 3 file imports its rows unplaced, in the centre slot (V3.4 T62, T69)", async () => {
     await seed();
     const v3 = JSON.parse(stringifyExportBundle(await buildExportBundle()));
     v3.format_version = 3;
-    const unplace = (row: Record<string, unknown>) => ["start_col", "end_col", "turn_min"].forEach((k) => delete row[k]);
+    const unplace = (row: Record<string, unknown>) => ["start_col", "end_col", "turn_min", "start_slot", "end_slot"].forEach((k) => delete row[k]);
     v3.activities.forEach(unplace);
     v3.group_templates[0].members.forEach(unplace);
     await freshDb();
     await applyImportBundle(parseExportBundle(JSON.stringify(v3)), "replace");
     const after = await snapshot();
-    expect(after.activities.map((a) => a.line)).toEqual([[null, null, null], [null, null, null]]);
-    expect(after.members).toEqual([["Run", ["Dev"], null, null, null]]);
+    expect(after.activities.map((a) => a.line)).toEqual([[null, null, null, 0, 0], [null, null, null, 0, 0]]);
+    expect(after.members).toEqual([["Run", ["Dev"], null, null, null, 0, 0]]);
   });
 });
 
