@@ -1039,6 +1039,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
         columnsOf,
         joinScale: (node) => motion.joinScaleForNode(node),
         labelOpen: (id, open) => motion.labelOpenFor(id, open),
+        moving: (id) => manip.value?.id === id || pendingSpans.has(id) || pendingColumns.has(id) || motion.coords.isTravelling(id),
         hoveredId: manip.value ? null : (hoverHit.value?.id ?? null),
         softJoin: liveSoftJoin(),
         selectedId: opts.selectedId(),

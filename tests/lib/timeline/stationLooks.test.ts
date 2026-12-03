@@ -13,11 +13,13 @@ import {
   type BandStation,
 } from "../../../src/lib/timeline/canvasKit/stationLooks";
 
+/** A station drawn at `x`; its stored slot from where it sits beside column 0's centre line (110). */
 const at = (id: number, key: BandStation["key"], minutes: number, x: number, col = 0): BandStation => ({
   id,
   key,
   minutes,
   col,
+  slot: Math.round((x - 110) / 9.5),
   x,
   y: minutes,
   colour: `#${id}`,
@@ -57,6 +59,11 @@ describe("stationShapes", () => {
     expect(stationShapes(pair, [run(1, 480, 720), run(2, 720, 780), run(3, 700, 760)], [node([1, 2], 720, 110)])[0].look).toBe("stop");
     const across = [at(1, "end", 780, 110), at(2, "start", 780, 110), at(3, "start", 780, 119.5)];
     expect(stationShapes(across, [], [node([1, 2, 3], 780, 110)])).toMatchObject([{ look: "capsule", x0: 110, x1: 119.5 }]);
+  });
+
+  test("a station easing into a join, drawn apart but stored in one slot, stays one ring: never a passing capsule (T65 Q92)", () => {
+    const easing = [at(1, "end", 720, 110), { ...at(2, "start", 720, 117), slot: 0 }];
+    expect(stationShapes(easing, [], [node([1, 2], 720, 110)])).toMatchObject([{ look: "ring", x0: 110 }]);
   });
 
   test("a capsule stacks a slot's stations, the ending one on top, and grows to hold them (Q67 f)", () => {

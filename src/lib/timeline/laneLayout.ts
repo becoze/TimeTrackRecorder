@@ -147,17 +147,3 @@ export function laneIndexFromContentX(
   const pitch = laneColW + laneGap;
   return Math.max(0, Math.round((contentX - origin - laneColW / 2) / pitch));
 }
-
-/** Continuous spine X from content X (stepless column drag). */
-export function spineXFromContentX(
-  contentX: number,
-  axisWidth: number,
-  blockInset: number,
-  spineX: number,
-  cssW: number,
-  leftGutter = 0,
-): number {
-  const minX = axisWidth + blockInset + leftGutter + spineX;
-  const maxX = Math.max(minX, cssW - blockInset - 8);
-  return Math.min(maxX, Math.max(minX, contentX));
-}

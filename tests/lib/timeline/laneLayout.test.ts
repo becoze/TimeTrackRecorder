@@ -4,7 +4,6 @@ import {
   assignLanes,
   laneIndexFromContentX,
   spansOverlap,
-  spineXFromContentX,
 } from "../../../src/lib/timeline/laneLayout";
 
 const lanes = (items: Parameters<typeof assignLanes>[0]) =>
@@ -65,12 +64,9 @@ describe("assignLanes", () => {
 });
 
 describe("snap helpers", () => {
-  test("content X → column index and clamped spine X", () => {
+  test("content X → column index", () => {
     // origin = axis 56 + inset 8 + gutter 0 = 64; pitch = 24 + 8
     expect(laneIndexFromContentX(60, 56, 8, 24, 8)).toBe(0);
     expect(laneIndexFromContentX(64 + 12 + 32, 56, 8, 24, 8)).toBe(1);
-    expect(spineXFromContentX(0, 56, 8, 12, 400)).toBe(76);
-    expect(spineXFromContentX(1000, 56, 8, 12, 400)).toBe(384);
-    expect(spineXFromContentX(200, 56, 8, 12, 400)).toBe(200);
   });
 });

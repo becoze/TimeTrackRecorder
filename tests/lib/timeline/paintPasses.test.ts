@@ -219,6 +219,12 @@ describe("paintBandBodies: sub-lanes (V3.4 T69)", () => {
     expect(log.filter((l) => l === "lineWidth=2").length).toBeGreaterThan(1); // marks
   });
 
+  test("a Line still moving wears no marks and makes no crossing edges until it rests (T65 Q92)", () => {
+    const moving = paint({ moving: (id) => id === 7 || id === 8 }); // Walk, and Focus under the capsule
+    expect(moving.filter((l) => l === "lineWidth=14")).toHaveLength(0);
+    expect(moving.filter((l) => l === "lineWidth=2").length).toBeLessThan(paint().filter((l) => l === "lineWidth=2").length);
+  });
+
   test("the selected station's Red ring hugs a stop, and follows a capsule (Q32)", () => {
     expect(arcs(paint({ selectedId: 2, selectedStation: "start" }), 6)).toHaveLength(1);
     const capsule = paint({ selectedId: 5, selectedStation: "end" });

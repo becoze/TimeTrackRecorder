@@ -42,7 +42,8 @@ describe("geometry and snapping", () => {
   test("lane X positions and ghost clamp", () => {
     expect(laneOriginX(0)).toBe(96);
     expect(laneSpineX(1)).toBe(96 + 64 + 14);
-    expect(clampGhostSpineX(0, 600)).toBe(110);
+    expect(clampGhostSpineX(0, 600)).toBe(68 + 9.75); // a ring clear of the axis, left of column 0's left slot (T65 Q92)
+    expect(clampGhostSpineX(100, 600)).toBe(100);
     expect(clampGhostSpineX(9999, 600)).toBe(582);
   });
 

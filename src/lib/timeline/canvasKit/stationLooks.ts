@@ -10,12 +10,13 @@ import { DOT_RADIUS, LINE_STROKE_W, RING_STROKE_W } from "./metrics";
 
 export type StationLook = "ring" | "stop" | "small" | "capsule";
 
-/** One station in a band: its activity, which station, its minute (band minutes), column and place drawn. */
+/** One station in a band: its activity, which station, its minute (band minutes), column, stored slot and place drawn. */
 export interface BandStation {
   id: number;
   key: "start" | "end" | "dot";
   minutes: number;
   col: number;
+  slot: number;
   x: number;
   y: number;
   colour: string;
@@ -57,15 +58,15 @@ export const STACK_STEP = 2 * CAPSULE_DOT_R + 1.5;
 /** A capsule outline's corner radius, px: a ring's path. */
 export const CAPSULE_CORNER = DOT_RADIUS - RING_STROKE_W / 2;
 
-/** Stations (or anything with an `x`) by slot, left to right, each slot's in the order given. */
-export function slotsOf<T extends { x: number }>(items: T[]): T[][] {
+/** Stations (or anything with a stored `slot`) by slot, left to right, each slot's in the order given. */
+export function slotsOf<T extends { slot: number }>(items: T[]): T[][] {
   const slots: T[][] = [];
   for (const it of items) {
-    const slot = slots.find((g) => Math.abs(g[0].x - it.x) < 1);
+    const slot = slots.find((g) => g[0].slot === it.slot);
     if (slot) slot.push(it);
     else slots.push([it]);
   }
-  return slots.sort((a, b) => a[0].x - b[0].x);
+  return slots.sort((a, b) => a[0].slot - b[0].slot);
 }
 
 /** A capsule's reach above and below its centre line when a slot stacks `most` dots (Q67 f). */
@@ -102,7 +103,8 @@ function shapeOf(members: BandStation[], node: JunctionNode | null, runs: BandRu
   if (node?.joiningActive) return { ...base, look: "ring", x0: node.cx, x1: node.cx, r: RING_R, h: RING_R };
   const x0 = Math.min(...xs);
   const x1 = Math.max(...xs);
-  if (x1 - x0 > 1) {
+  // By the slots it is stored in, not where it is drawn: a station easing in to a join never makes a capsule (T65 Q92).
+  if (new Set(members.map((s) => s.slot)).size > 1) {
     const most = Math.max(...slotsOf(members).map((g) => g.length));
     return { ...base, look: "capsule", x0, x1, r: RING_R, h: capsuleReach(most) };
   }

@@ -20,6 +20,8 @@ export interface AoCoords {
 
 type Key = keyof AoCoords;
 const KEYS: Key[] = ["startX", "endX", "startAbs", "endAbs", "labelX"];
+/** Where a row's stations are: its place, without the label's slide. */
+const STATION_KEYS: Key[] = ["startX", "endX", "startAbs", "endAbs"];
 
 /**
  * - `follow`: a held drag, stiff and critically damped (95% of the way in about 120 ms).
@@ -119,6 +121,12 @@ export function createAoMotion() {
     return !!item && KEYS.some((k) => !item.springs[k].atRest);
   }
 
+  /** A row's stations are still on their way (a label sliding doesn't count; V3.4 T65 Q92). */
+  function isTravelling(id: number): boolean {
+    const item = items.get(id);
+    return !!item && STATION_KEYS.some((k) => !item.springs[k].atRest);
+  }
+
   /** Advances every spring by `dt` seconds (capped); true while any still moves. */
   function step(dt: number): boolean {
     const capped = Math.min(Math.max(0, dt), MAX_STEP_S);
@@ -142,6 +150,7 @@ export function createAoMotion() {
     has: (id: number) => items.has(id),
     ids: () => [...items.keys()],
     isMoving,
+    isTravelling,
     movingIds: () => [...items.keys()].filter(isMoving),
     anyMoving: () => [...items.keys()].some(isMoving),
     step,

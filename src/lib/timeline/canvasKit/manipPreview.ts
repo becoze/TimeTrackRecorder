@@ -1,7 +1,5 @@
-import {
-  laneIndexFromContentX,
-  spineXFromContentX,
-} from "../laneLayout";
+import { laneIndexFromContentX } from "../laneLayout";
+import { clampGhostSpineX } from "./laneGeometry";
 import {
   AXIS_WIDTH,
   BLOCK_INSET,
@@ -9,7 +7,6 @@ import {
   LANE0_GUTTER,
   LANE_COL_W,
   LANE_GAP,
-  SPINE_X,
 } from "./metrics";
 import type { Clock, ManipState } from "./types";
 
@@ -56,14 +53,7 @@ function previewRange(manip: ManipState, clock: Clock, curAbs: number): void {
 
 /** Every drag follows the pointer's lane (a station drag too, V3.4 T65 Q4); past the threshold it marks a lane move. */
 function previewLane(manip: ManipState, contentX: number, clientDx: number, cssW: number): void {
-  manip.previewSpineX = spineXFromContentX(
-    contentX + manip.grabOffsetX,
-    AXIS_WIDTH,
-    BLOCK_INSET,
-    SPINE_X,
-    cssW,
-    LANE0_GUTTER,
-  );
+  manip.previewSpineX = clampGhostSpineX(contentX + manip.grabOffsetX, cssW);
   if (Math.abs(clientDx) > DOT_DRAG_PX) {
     manip.laneMoved = true;
   }

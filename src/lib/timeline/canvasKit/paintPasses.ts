@@ -212,6 +212,8 @@ export interface BodyContext<R> {
   hoveredId?: number | null;
   /** How far a label is open (0 closed … 1 open), heading for `open`; absent: at once. */
   labelOpen?: (id: number, open: boolean) => number;
+  /** A row held, settling or easing: it wears no marks and makes none until it rests (V3.4 T65 Q92). */
+  moving?: (id: number) => boolean;
 }
 
 /**
@@ -233,7 +235,9 @@ export function paintBandBodies<R>(frame: PaintFrame, band: LaneBand<R>, bc: Bod
   ).filter((shape) => !shape.node || band.ownsJunction(shape.node.minutes));
   const drawnBy = shapeOwners(shapes);
   const order = paintOrder(places);
-  const lines: DrawnLine[] = order.filter((p) => !p.en.seg.isDot).map((p) => ({ id: p.en.id, pts: p.pts }));
+  // Marks and crossing edges only between Lines at rest: none flash while a row moves (T65 Q92).
+  const still = (id: number) => !bc.moving?.(id);
+  const lines: DrawnLine[] = order.filter((p) => !p.en.seg.isDot && still(p.en.id)).map((p) => ({ id: p.en.id, pts: p.pts }));
   const crossing = crossingMarks(lines);
   for (const place of order) {
     for (const edge of crossing.edges.get(place.en.id) ?? []) paintAlong(frame.ctx, edge, EDGE_W);
@@ -241,7 +245,7 @@ export function paintBandBodies<R>(frame: PaintFrame, band: LaneBand<R>, bc: Bod
     for (const m of crossing.marks) if (m.id === place.en.id) paintAlong(frame.ctx, stretchOf(place.pts, m.at - m.half, m.at + m.half), 2);
   }
   const covered = new Set<StationShape>();
-  for (const m of stationMarks(lines, shapes)) {
+  for (const m of stationMarks(lines, shapes.filter((sh) => [...sh.ids].every(still)))) {
     const line = lines.find((l) => l.id === m.id);
     if (line) paintAlong(frame.ctx, stretchOf(line.pts, m.at - m.half, m.at + m.half), 2);
     covered.add(m.shape);
@@ -407,11 +411,11 @@ function bandStations<R>(frame: PaintFrame, band: LaneBand<R>, p: EntryPlace<R>,
   const y1 = band.yAt(en.seg.endMinutes);
   const at = (y: number) => (p.rail ? xAtY(p.rail, y) : p.spine);
   const base = { id: en.id, colour };
-  if (en.seg.isDot) return [{ ...base, key: "dot", minutes: en.startAbs - band.dayStartAbs, col: st.startCol, x: p.spine, y: y0 }];
+  if (en.seg.isDot) return [{ ...base, key: "dot", minutes: en.startAbs - band.dayStartAbs, col: st.startCol, slot: st.startSlot, x: p.spine, y: y0 }];
   const out: BandStation[] = [];
-  if (!en.seg.openTop) out.push({ ...base, key: "start", minutes: en.startAbs - band.dayStartAbs, col: st.startCol, x: at(y0), y: y0 });
+  if (!en.seg.openTop) out.push({ ...base, key: "start", minutes: en.startAbs - band.dayStartAbs, col: st.startCol, slot: st.startSlot, x: at(y0), y: y0 });
   const doing = bc.hooks.blockDoing?.(frame, en, false) != null;
-  if (!en.seg.openBottom && !doing) out.push({ ...base, key: "end", minutes: en.endAbs - band.dayStartAbs, col: st.endCol, x: at(y1), y: y1 });
+  if (!en.seg.openBottom && !doing) out.push({ ...base, key: "end", minutes: en.endAbs - band.dayStartAbs, col: st.endCol, slot: st.endSlot, x: at(y1), y: y1 });
   return out;
 }
 
@@ -493,7 +497,7 @@ function paintShapeLook<R>(frame: PaintFrame, band: LaneBand<R>, bc: BodyContext
   }
   const colours = shapeColours(band, bc, shape);
   if (shape.look === "capsule") {
-    const dots = shape.members.map((s, i) => ({ x: s.x, colour: colours[i] }));
+    const dots = shape.members.map((s, i) => ({ x: s.x, slot: s.slot, colour: colours[i] }));
     paintCapsule(ctx, shape, slotsOf(dots).map((g) => ({ x: g[0].x, colours: g.map((d) => d.colour) })), c.text);
   } else if (shape.look === "small") {
     paintSmallRing(ctx, shape.x0, shape.y, colours[0]);

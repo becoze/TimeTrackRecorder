@@ -9,11 +9,11 @@
       "uncovered": 737
     },
     "branches": {
-      "pct": 85.36,
+      "pct": 85.38,
       "uncovered": 588
     },
     "functions": {
-      "pct": 93.19,
+      "pct": 93.21,
       "uncovered": 126
     }
   },

@@ -627,6 +627,23 @@ describe("useCanvasShell", () => {
       }
     });
 
+    test("a Line dragged left of column 0's centre line reaches its left slot: the drag goes to the axis edge (T65 Q92)", async () => {
+      const saves: number[][] = [];
+      const s = mountShell(
+        [
+          { id: 1, start: 300, end: 360, topic: "A", col: [0, 0], slot: [1, 1] }, // right slot: held at the centre line, the drop took the centre
+          { id: 2, start: 300, end: 360, topic: "T", col: [2, 2] },
+        ],
+        { persistColumns: async (_id, c) => void saves.push([c.startCol, c.startSlot]) },
+      );
+      s.scroll.down(laneSpineX(2), y(330));
+      s.scroll.move(80, y(330)); // left of column 0's left slot (100.5), right of the axis (68)
+      await s.scroll.up(80, y(330));
+      runFrames(2);
+      await flush();
+      expect(saves).toEqual([[0, -1]]);
+    });
+
     test("case 2: a start moved to the other side of a Line in its column; the Line bends across, under it (T69 Q37, Q42)", async () => {
       const s = mountShell([
         { id: 1, start: 300, end: 420, topic: "A", col: [0, 0], slot: [1, 1] },
