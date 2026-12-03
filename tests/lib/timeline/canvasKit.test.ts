@@ -128,12 +128,19 @@ describe("hitTestSpans grid", () => {
     expect(out).toMatchSnapshot();
   });
 
-  test("a press on a junction picks the selected activity's own station, else the later start (V3.4 T65 Q3)", () => {
+  test("a press on a junction in one slot picks by height, the ending station on top; dead centre, the selected one's, else the later start (V3.4 T65 Q3, Q109)", () => {
     const spans = scenes["end meets start, same spine"];
-    expect(hitTestSpans(110, 195, spans, { showExpand: () => false })).toEqual({ id: 2, zone: "endpoint-start" });
-    expect(hitTestSpans(110, 205, spans, { showExpand: () => false, selectedId: 1 })).toEqual({ id: 1, zone: "endpoint-end" });
-    expect(hitTestSpans(110, 195, spans, { showExpand: () => false, selectedId: 2 })).toEqual({ id: 2, zone: "endpoint-start" });
-    expect(hitTestSpans(110, 200, spans, { showExpand: () => false, selectedId: 7 })).toEqual({ id: 2, zone: "endpoint-start" });
+    const none = { showExpand: () => false };
+    expect([hitTestSpans(110, 196, spans, none), hitTestSpans(110, 204, spans, none)]).toEqual([
+      { id: 1, zone: "endpoint-end" },
+      { id: 2, zone: "endpoint-start" },
+    ]);
+    expect(hitTestSpans(110, 204, spans, { ...none, selectedId: 1 })).toEqual({ id: 2, zone: "endpoint-start" }); // height wins
+    expect(hitTestSpans(110, 200, spans, { ...none, selectedId: 1 })).toEqual({ id: 1, zone: "endpoint-end" });
+    expect(hitTestSpans(110, 200, spans, { ...none, selectedId: 7 })).toEqual({ id: 2, zone: "endpoint-start" });
+    // Two ends at one minute, dead centre, nothing selected: the first of them.
+    const ends = [line(1, 110, 100, 200, 60, 120), line(2, 110, 120, 200, 72, 120)];
+    expect(hitTestSpans(110, 200, ends, none)).toMatchObject({ zone: "endpoint-end" });
   });
 
   // V3.3 T43 Step 0: junction branches the grid above doesn't reach, pinned before the refactor.

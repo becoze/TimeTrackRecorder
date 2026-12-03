@@ -483,19 +483,30 @@ function inJunctionMode<R>(band: LaneBand<R>, bc: BodyContext<R>, shape: Station
 /** One shape: a junction's ring as before; a ring a mark ran under, drawn again on top; a stop, small Dot or capsule. */
 function paintShape<R>(frame: PaintFrame, band: LaneBand<R>, bc: BodyContext<R>, shape: StationShape, covered: boolean) {
   paintShapeLook(frame, band, bc, shape, covered);
+  if (shape.aim) {
+    // The join aimed at one station of a junction: its ring grows there (V3.4 T65 Q110).
+    const shown = bc.hooks.nodeColours ? bc.hooks.nodeColours(shape.aim.node, band) : shape.aim.node;
+    paintJunctionNode(frame.ctx, shape.aim.x, shape.aim.y, shown, bc.joinScale(shape.aim.node));
+  }
   if (inJunctionMode(band, bc, shape)) paintJunctionModeRing(frame.ctx, shape, frame.c.select);
+}
+
+/** A ring: a junction's (a drag aiming into it keeps its size, only the aimed station's ring grows, Q110), or one a mark ran under, again. */
+function paintRingLook<R>(frame: PaintFrame, band: LaneBand<R>, bc: BodyContext<R>, shape: StationShape, covered: boolean) {
+  const { ctx, c } = frame;
+  if (shape.node) {
+    const shown = bc.hooks.nodeColours ? bc.hooks.nodeColours(shape.node, band) : shape.node;
+    paintJunctionNode(ctx, shape.x0, band.yAt(shape.node.minutes), shown, shape.aim ? 1 : bc.joinScale(shape.node));
+  } else if (covered) {
+    paintStationRing(ctx, shape.x0, shape.y, shapeColours(band, bc, shape)[0], 1);
+    if (selectedIn(bc, shape)) paintSelectRingAt(ctx, shape.x0, shape.y, c.select);
+  }
 }
 
 function paintShapeLook<R>(frame: PaintFrame, band: LaneBand<R>, bc: BodyContext<R>, shape: StationShape, covered: boolean) {
   const { ctx, c } = frame;
   if (shape.look === "ring") {
-    if (shape.node) {
-      const shown = bc.hooks.nodeColours ? bc.hooks.nodeColours(shape.node, band) : shape.node;
-      paintJunctionNode(ctx, shape.node.cx, band.yAt(shape.node.minutes), shown, bc.joinScale(shape.node));
-    } else if (covered) {
-      paintStationRing(ctx, shape.x0, shape.y, shapeColours(band, bc, shape)[0], 1);
-      if (selectedIn(bc, shape)) paintSelectRingAt(ctx, shape.x0, shape.y, c.select);
-    }
+    paintRingLook(frame, band, bc, shape, covered);
     return;
   }
   const colours = shapeColours(band, bc, shape);
@@ -536,6 +547,8 @@ function bandJunctions<R>(band: LaneBand<R>, bc: BodyContext<R>, accent: string)
       colour: en.colour || accent,
       lane: st?.startCol ?? 0,
       endLane: st?.endCol,
+      startSlot: st?.startSlot,
+      endSlot: st?.endSlot,
     };
   });
   const nodes = layoutJunctions(spans, (lane) => laneSpineX(lane), bc.softJoin).nodes;

@@ -20,6 +20,8 @@ export const JOIN_SCALE_ACTIVE = 2;
  * three slots (V3.4 T69: 19px), far short of the next column (64px).
  */
 const JOIN_OMIT_PROXIMITY_PX = 24;
+/** A slot's weight against minutes when choosing a partner: far below a minute, so time still decides first. */
+const SLOT_TIE = 0.001;
 
 export type JunctionRole = "start" | "end" | "dot";
 
@@ -32,6 +34,9 @@ export interface JunctionSpanInput {
   lane: number;
   /** The end station's column when it differs (a turned Line, V3.4 T62); default `lane`. */
   endLane?: number;
+  /** Each station's slot in its column (V3.4 T69); default 0. */
+  startSlot?: number;
+  endSlot?: number;
 }
 
 export interface JunctionColourSeg {
@@ -60,6 +65,8 @@ export interface JunctionNode {
    * drives the enlarged joining indicator.
    */
   joiningActive: boolean;
+  /** While aiming: the dragged activity, and the station it aims at (V3.4 T65 Q110). */
+  aim?: { movingId: number; id: number; minutes: number };
 }
 
 export interface JunctionLayoutResult {
@@ -82,6 +89,11 @@ export interface SoftJoinContext {
    * Q68): its stations meet only stations in these. Absent: their own columns.
    */
   aim?: { start: number; end: number };
+  /**
+   * The slot nearest the pointer in the column aimed at (V3.4 T65 Q110): among stations at one time,
+   * the join aims at the one in the nearest slot. Absent: the first found.
+   */
+  aimSlot?: number;
 }
 
 interface Touch {
@@ -89,6 +101,7 @@ interface Touch {
   minutes: number;
   colour: string;
   lane: number;
+  slot: number;
   role: JunctionRole;
   duration: number;
 }
@@ -118,6 +131,7 @@ function touchesFor(span: JunctionSpanInput): Touch[] {
         minutes: span.start,
         colour: span.colour,
         lane: span.lane,
+        slot: span.startSlot ?? 0,
         role: "dot",
         duration,
       },
@@ -129,6 +143,7 @@ function touchesFor(span: JunctionSpanInput): Touch[] {
       minutes: span.start,
       colour: span.colour,
       lane: span.lane,
+      slot: span.startSlot ?? 0,
       role: "start",
       duration,
     },
@@ -137,6 +152,7 @@ function touchesFor(span: JunctionSpanInput): Touch[] {
       minutes: span.end,
       colour: span.colour,
       lane: span.endLane ?? span.lane,
+      slot: span.endSlot ?? 0,
       role: "end",
       duration,
     },
@@ -297,7 +313,10 @@ export interface JoinSnapTarget {
   applyTo: "start" | "end";
 }
 
-/** The nearest partner touch the moving touch meets, if nearer than `bestDist`. */
+/**
+ * The nearest partner touch the moving touch meets, if nearer than `bestDist`: by time; among
+ * stations at one time, the one in the slot nearest the pointer (V3.4 T65 Q110).
+ */
 function nearerSnap(
   moving: Touch,
   all: Touch[],
@@ -309,7 +328,8 @@ function nearerSnap(
   for (const other of all) {
     if (other.id === moving.id) continue;
     if (!touchesMeet(moving, other, soft).meet) continue;
-    const dist = Math.abs(moving.minutes - other.minutes);
+    const bySlot = soft.aimSlot == null ? 0 : Math.abs(other.slot - soft.aimSlot) * SLOT_TIE;
+    const dist = Math.abs(moving.minutes - other.minutes) + bySlot;
     if (dist >= limit) continue;
     limit = dist;
     best = {
@@ -481,9 +501,16 @@ export function layoutJunctions(
         find(parent, touchKey(e.b)) === root,
     );
     const node = nodeOf(members, joinAnchorMinutes(memberEdges), soft, spineXForLane);
+    if (node?.joiningActive && soft) node.aim = aimOf(spans, soft);
     if (node) nodes.push(node);
   }
   return { nodes };
+}
+
+/** The station an aiming drag joins: the commit's own partner (`findJoinSnapTarget`). */
+function aimOf(spans: JunctionSpanInput[], soft: SoftJoinContext): JunctionNode["aim"] {
+  const snap = findJoinSnapTarget(spans, soft);
+  return snap ? { movingId: soft.aoId, id: snap.partnerId, minutes: snap.snapTo } : undefined;
 }
 
 /**

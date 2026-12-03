@@ -646,6 +646,29 @@ describe("useCanvasShell", () => {
       expect(saves).toEqual([[0, -1]]);
     });
 
+    test("a start dragged to a junction joins the station in the slot nearest the pointer, and lands in it (T65 Q110)", async () => {
+      for (const [slot, partner] of [[-1, 1], [1, 2]] as const) {
+        scope?.stop();
+        const joins: (number | undefined)[][] = [];
+        const s = mountShell(
+          [
+            { id: 1, start: 300, end: 400, topic: "A", col: [0, 0], slot: [-1, -1] },
+            { id: 2, start: 320, end: 400, topic: "B", col: [0, 0], slot: [1, 1] },
+            { id: 3, start: 430, end: 470, topic: "C", col: [2, 2] },
+          ],
+          { selectedId: () => 3, persistSettle: async (d) => void joins.push([d.commitStartAbs, d.joinedTo, d.columns?.startCol, d.columns?.startSlot]) },
+        );
+        const x = laneSpineX(0) + slot * 9.5;
+        s.scroll.down(laneSpineX(2), y(430));
+        s.scroll.move(x, y(403));
+        runFrames(1);
+        await s.scroll.up(x, y(403));
+        runFrames(2);
+        await flush();
+        expect(joins).toEqual([[400, partner, 0, slot]]);
+      }
+    });
+
     test("case 2: a start moved to the other side of a Line in its column; the Line bends across, under it (T69 Q37, Q42)", async () => {
       const s = mountShell([
         { id: 1, start: 300, end: 420, topic: "A", col: [0, 0], slot: [1, 1] },
@@ -1029,6 +1052,52 @@ describe("useCanvasShell", () => {
           { startAbs: 450, endAbs: 540 },
         ]);
         expect(s.shell.displayedX(2)?.startX).toBe(s.shell.displayedX(1)?.endX); // one slot: the same place
+      });
+
+      test("with Home's selection catching up late, a drag on another member's dot still moves the whole junction (developer video 10)", async () => {
+        // Home selects a moment after the press: here, never. The mode must not hang on the selection.
+        const rows: Row[] = [
+          { id: 1, start: 300, end: 420, topic: "A", col: [0, 0], slot: [-1, -1] },
+          { id: 2, start: 330, end: 420, topic: "B", col: [0, 0], slot: [1, 1] },
+          { id: 3, start: 420, end: 500, topic: "C", col: [0, 0] },
+          { id: 4, start: 200, end: 260, topic: "D", col: [3, 3] },
+        ];
+        const s = mountPair(rows, { selectedId: () => 3, onSelect: () => {} });
+        s.shell.menuAct("start", "junction", false);
+        await drag(s, [laneSpineX(0) - 9.5, y(420)], [laneSpineX(0) - 9.5, y(440)]); // A's end, the left dot
+        expect(s.groups).toEqual([{ moves: [[1, 300, 440], [2, 330, 440], [3, 440, 500]], owner: "1:end" }]);
+        await drag(s, [laneSpineX(0) + 9.5, y(440)], [laneSpineX(0) + 9.5, y(430)]); // B's end, the right dot: still on
+        expect(s.groups[1].moves).toEqual([[1, 300, 430], [2, 330, 430], [3, 430, 500]]);
+        s.scroll.down(laneSpineX(3), y(230)); // a press on another activity ends it
+        await s.scroll.up(laneSpineX(3), y(230));
+        await flush();
+        runFrames(1);
+        expect(s.shell.menus.value?.menus.find((m) => m.station === "start")?.pressed ?? []).toEqual([]);
+      });
+
+      test("the mode ends when the selection moves to a non-member or to none, and stays for a member (Q37)", async () => {
+        const sel = ref<number | null>(1);
+        const rows = [...pair(), { id: 9, start: 100, end: 160, topic: "Z", col: [3, 3] as [number, number] }];
+        const s = mountPair(rows, { selectedId: () => sel.value, onSelect: (id) => (sel.value = id) });
+        const on = () => {
+          runFrames(1);
+          return (s.shell.menus.value?.menus ?? []).some((m) => m.pressed.includes("junction"));
+        };
+        s.shell.menuAct("end", "junction", false);
+        sel.value = 2; // the partner (by the editor, say)
+        await flush();
+        expect(on()).toBe(true);
+        sel.value = 9;
+        await flush();
+        sel.value = 1;
+        await flush();
+        expect(on()).toBe(false);
+        s.shell.menuAct("end", "junction", false);
+        sel.value = null;
+        await flush();
+        sel.value = 1;
+        await flush();
+        expect(on()).toBe(false);
       });
 
       test("a hinge stops 5 minutes before a Line would be shorter (Q40)", async () => {

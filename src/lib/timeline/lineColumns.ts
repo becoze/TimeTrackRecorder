@@ -210,10 +210,10 @@ export function slotsNear(slot: number): number[] {
   return [...SLOTS].sort((a, b) => Math.abs(a - slot) - Math.abs(b - slot) || a - b);
 }
 
-/** Where a Line may land in one column: the centre when nothing else runs there, else the first free slot of `order`. */
-function slotIn(col: number, order: number[], make: (col: number, slot: number) => Occupant[], others: Occupant[]): number | null {
+/** Where a Line may land in one column: the centre when nothing else runs there (unless `centre` is off), else the first free slot of `order`. */
+function slotIn(col: number, order: number[], make: (col: number, slot: number) => Occupant[], others: Occupant[], centre = true): number | null {
   const parts = (slot: number) => make(col, slot);
-  if (parts(0).every((p) => p.col >= 0 && !others.some((q) => q.col === p.col && overlaps(p, q)))) return 0;
+  if (centre && parts(0).every((p) => p.col >= 0 && !others.some((q) => q.col === p.col && overlaps(p, q)))) return 0;
   const free = order.find((slot) =>
     parts(slot).every((p) => p.col >= 0 && p.slot >= -1 && p.slot <= 1 && !others.some((q) => q.col === p.col && q.slot === p.slot && overlaps(p, q))),
   );
@@ -231,11 +231,13 @@ export function landing(
   order: (col: number) => number[],
   make: (col: number, slot: number) => Occupant[],
   others: Occupant[],
+  /** False for a join (V3.4 T65 Q110): the partner's slot first, even when nothing else runs there. */
+  centreWhenAlone = true,
 ): { col: number; slot: number } {
   const want = Math.max(0, Math.round(aim));
   for (let d = 0; d < 1000; d++) {
     for (const col of d === 0 ? [want] : [want - d, want + d]) {
-      const slot = col < 0 ? null : slotIn(col, order(col), make, others);
+      const slot = col < 0 ? null : slotIn(col, order(col), make, others, centreWhenAlone || col !== want);
       if (slot != null) return { col, slot };
     }
   }

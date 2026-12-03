@@ -1,6 +1,7 @@
 import { JUNCTION_EPS } from "../junctionLayout";
 import { distanceToPath, xAtY } from "../linePath";
 import { DOT_RADIUS } from "./metrics";
+import { STACK_STEP } from "./stationLooks";
 import type { HitResult, HitSpan, KitHitZone } from "./types";
 
 export function hitTestSpans(
@@ -167,14 +168,23 @@ function touchesOf(spans: HitSpan[]): Touch[] {
   return touches;
 }
 
+const ENDING: Record<Touch["role"], number> = { end: 2, dot: 1, start: 0 };
+
 /**
- * A press on a junction (V3.4 T65 Q3): the already-selected activity's station when it is one of
- * the two, else the later start (painted on top). A junction is one minute in one column (Q71):
- * stations meeting in different columns are each their own.
+ * A press on stations sharing one slot at one minute (V3.4 T65 Q109): the one drawn nearest the
+ * pointer's height, as a capsule stacks them (the ending one on top) and a ring splits them (the
+ * ending half on top). Dead centre: the already-selected activity's station, else the later start
+ * (Q3). Stations in other slots or columns are each their own (Q71).
  */
-function pickJunctionTouch(group: Touch[], selectedId: number | null): HitResult {
-  const own = group.find((t) => t.id === selectedId);
-  const pick = own ?? group.find((t) => t.role === "start" || t.role === "dot") ?? group[0];
+function pickJunctionTouch(group: Touch[], selectedId: number | null, contentY: number): HitResult {
+  const stacked = [...group].sort((a, b) => ENDING[b.role] - ENDING[a.role]);
+  const dy = contentY - group[0].y;
+  let pick: Touch | undefined;
+  if (Math.abs(dy) >= 0.5) {
+    const at = (i: number) => (i - (stacked.length - 1) / 2) * STACK_STEP;
+    pick = stacked.reduce((best, t, i) => (Math.abs(dy - at(i)) < Math.abs(dy - at(stacked.indexOf(best))) ? t : best), stacked[0]);
+  }
+  pick ??= group.find((t) => t.id === selectedId) ?? group.find((t) => t.role === "start" || t.role === "dot") ?? group[0];
   return { id: pick.id, zone: ZONE_OF[pick.role] };
 }
 
@@ -201,5 +211,5 @@ function hitTestJunction(
   const { minutes, cx } = near[0];
   const group = near.filter((t) => Math.abs(t.minutes - minutes) < JUNCTION_EPS && Math.abs(t.cx - cx) < 2);
   if (new Set(group.map((t) => t.id)).size < 2) return null;
-  return pickJunctionTouch(group, selectedId);
+  return pickJunctionTouch(group, selectedId, contentY);
 }

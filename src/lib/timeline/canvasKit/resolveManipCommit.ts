@@ -11,12 +11,13 @@ import type { ManipState } from "./types";
 export function softJoinContextFromManip(
   m: ManipState | null,
   aim?: SoftJoinContext["aim"],
+  aimSlot?: number,
 ): SoftJoinContext | null {
   if (!m || !m.moved) return null;
   let moving: SoftJoinMoving = "both";
   if (m.mode === "resize-start") moving = "start";
   else if (m.mode === "resize-end") moving = "end";
-  return aim ? { aoId: m.id, moving, aim } : { aoId: m.id, moving };
+  return { aoId: m.id, moving, ...(aim ? { aim } : {}), ...(aimSlot == null ? {} : { aimSlot }) };
 }
 
 /**
@@ -43,8 +44,8 @@ function pullOntoPartner(
 }
 
 /** The activity a drop's soft join pulls onto, if any (its history step is a Join, V3.4 T63 Q24). */
-export function softJoinPartner(m: ManipState, spans: JunctionSpanInput[], aim?: SoftJoinContext["aim"]): number | null {
-  const soft = softJoinContextFromManip(m, aim);
+export function softJoinPartner(m: ManipState, spans: JunctionSpanInput[], aim?: SoftJoinContext["aim"], aimSlot?: number): number | null {
+  const soft = softJoinContextFromManip(m, aim, aimSlot);
   return soft ? (findJoinSnapTarget(spans, soft)?.partnerId ?? null) : null;
 }
 
@@ -58,10 +59,11 @@ export function applySoftJoinSnap(
   spans: JunctionSpanInput[],
   step: number,
   aim?: SoftJoinContext["aim"],
+  aimSlot?: number,
 ): { startAbs: number; endAbs: number } {
   const snapAbs = (abs: number) => snapAbsMinutes(abs, step);
   let raw = { startAbs: m.previewStartAbs, endAbs: m.previewEndAbs };
-  const soft = softJoinContextFromManip(m, aim);
+  const soft = softJoinContextFromManip(m, aim, aimSlot);
   const snap = soft ? findJoinSnapTarget(spans, soft) : null;
   if (snap) {
     raw = pullOntoPartner(m.mode, snap.applyTo, joinDayStartAbs + snap.snapTo, raw.startAbs, raw.endAbs);

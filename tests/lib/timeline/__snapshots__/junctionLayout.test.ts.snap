@@ -46,6 +46,11 @@ exports[`layoutJunctions: T43 gap cases > every gap case 1`] = `
     "case": "two 5-min Lines stacked mid-drag (each end soft-joins the other's start)",
     "nodes": [
       {
+        "aim": {
+          "id": 1,
+          "minutes": 0,
+          "movingId": 2,
+        },
         "cx": 100,
         "joiningActive": true,
         "lane": 0,
@@ -74,6 +79,11 @@ exports[`layoutJunctions: T43 gap cases > every gap case 1`] = `
     "case": "one Line's start and end in one join (a dragged end and a Dot bridge them)",
     "nodes": [
       {
+        "aim": {
+          "id": 1,
+          "minutes": 105,
+          "movingId": 2,
+        },
         "cx": 100,
         "joiningActive": true,
         "lane": 0,
@@ -136,6 +146,11 @@ exports[`layoutJunctions: grid snapshot > every case 1`] = `
     "case": "A[0-60 L0] B[60 120 L0] soft=start",
     "nodes": [
       {
+        "aim": {
+          "id": 1,
+          "minutes": 60,
+          "movingId": 2,
+        },
         "cx": 100,
         "joiningActive": true,
         "lane": 0,
@@ -164,6 +179,11 @@ exports[`layoutJunctions: grid snapshot > every case 1`] = `
     "case": "A[0-60 L0] B[60 120 L0] soft=both",
     "nodes": [
       {
+        "aim": {
+          "id": 1,
+          "minutes": 60,
+          "movingId": 2,
+        },
         "cx": 100,
         "joiningActive": true,
         "lane": 0,
@@ -220,6 +240,11 @@ exports[`layoutJunctions: grid snapshot > every case 1`] = `
     "case": "A[0-60 L0] B[60 dot L0] soft=start",
     "nodes": [
       {
+        "aim": {
+          "id": 1,
+          "minutes": 60,
+          "movingId": 2,
+        },
         "cx": 100,
         "joiningActive": true,
         "lane": 0,
@@ -248,6 +273,11 @@ exports[`layoutJunctions: grid snapshot > every case 1`] = `
     "case": "A[0-60 L0] B[60 dot L0] soft=both",
     "nodes": [
       {
+        "aim": {
+          "id": 1,
+          "minutes": 60,
+          "movingId": 2,
+        },
         "cx": 100,
         "joiningActive": true,
         "lane": 0,
@@ -304,6 +334,11 @@ exports[`layoutJunctions: grid snapshot > every case 1`] = `
     "case": "A[0-60 L0] B[62 122 L0] soft=start",
     "nodes": [
       {
+        "aim": {
+          "id": 1,
+          "minutes": 60,
+          "movingId": 2,
+        },
         "cx": 100,
         "joiningActive": true,
         "lane": 0,
@@ -332,6 +367,11 @@ exports[`layoutJunctions: grid snapshot > every case 1`] = `
     "case": "A[0-60 L0] B[62 122 L0] soft=both",
     "nodes": [
       {
+        "aim": {
+          "id": 1,
+          "minutes": 60,
+          "movingId": 2,
+        },
         "cx": 100,
         "joiningActive": true,
         "lane": 0,
@@ -400,6 +440,11 @@ exports[`layoutJunctions: grid snapshot > every case 1`] = `
     "case": "A[0-60 L0] B[64 124 L0] soft=start",
     "nodes": [
       {
+        "aim": {
+          "id": 1,
+          "minutes": 60,
+          "movingId": 2,
+        },
         "cx": 100,
         "joiningActive": true,
         "lane": 0,
@@ -428,6 +473,11 @@ exports[`layoutJunctions: grid snapshot > every case 1`] = `
     "case": "A[0-60 L0] B[64 124 L0] soft=both",
     "nodes": [
       {
+        "aim": {
+          "id": 1,
+          "minutes": 60,
+          "movingId": 2,
+        },
         "cx": 100,
         "joiningActive": true,
         "lane": 0,

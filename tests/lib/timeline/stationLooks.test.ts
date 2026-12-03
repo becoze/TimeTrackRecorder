@@ -75,6 +75,21 @@ describe("stationShapes", () => {
     expect(slotsOf(shape.members).map((g) => g.map((s) => `${s.id}:${s.key}`))).toEqual([["1:end", "2:start"], ["3:start"]]);
   });
 
+  test("aiming into a junction keeps its look; the growing ring is at the one station aimed at (V3.4 T65 Q110)", () => {
+    const junction = [at(1, "end", 720, 100.5), at(2, "end", 720, 119.5), at(3, "start", 722, 112)];
+    const aiming = { ...node([1, 2, 3], 720, 110, true), aim: { movingId: 3, id: 2, minutes: 720 } };
+    const [shape] = stationShapes(junction, [], [aiming]);
+    expect(shape).toMatchObject({ look: "capsule", x0: 100.5, x1: 119.5, aim: { x: 119.5, y: 720 } });
+    expect([...shape.ids].sort()).toEqual([1, 2, 3]); // the dragged one makes no mark on them
+    // Its ring wears the aimed station and the dragged one, the ending colour on top (developer video 9).
+    expect(shape.aim?.node.segments.map((g) => `${g.id}:${g.role}`)).toEqual(["2:end", "3:start"]);
+    // The dragged station on another day: the ring wears the aimed one alone.
+    const fromElsewhere = { ...aiming, aim: { movingId: 9, id: 2, minutes: 720 } };
+    expect(stationShapes(junction.slice(0, 2), [], [fromElsewhere])[0].aim?.node.segments.map((g) => g.id)).toEqual([2]);
+    const oneToOne = { ...node([1, 3], 720, 110, true), aim: { movingId: 3, id: 1, minutes: 720 } };
+    expect(stationShapes([at(1, "end", 720, 100.5), at(3, "start", 722, 112)], [], [oneToOne])[0]).toMatchObject({ look: "ring", x0: 100.5 });
+  });
+
   test("a join being aimed shows its ring at the junction, whatever the column (T62 B8)", () => {
     const shapes = stationShapes([at(1, "end", 720, 119.5), at(2, "start", 720, 110)], [run(3, 700, 760)], [node([2, 1], 720, 110, true)]);
     expect(shapes).toMatchObject([{ look: "ring", x0: 110 }]);

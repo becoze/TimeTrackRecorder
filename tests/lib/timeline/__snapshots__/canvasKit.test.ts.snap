@@ -47,7 +47,7 @@ exports[`hitTestSpans grid > every scene × pointer grid (expand handles on for 
     "110,180:1/body",
     "124,180:1/body",
     "96,190:2/body",
-    "110,190:2/endpoint-start",
+    "110,190:1/endpoint-end",
     "124,190:2/body",
     "96,200:2/endpoint-start",
     "110,200:2/endpoint-start",

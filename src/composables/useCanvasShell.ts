@@ -233,12 +233,14 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   /** Makes a station the selected one (a menu click, Tab; T65 Q47, Q21). */
   function pickStation(id: number, station: StationKey) {
     picked.value = { id, station };
+    endJunctionUnlessAt(id, station); // Tab or a menu click onto a station outside the junction (Q37)
     invalidate();
   }
 
   /**
-   * A press on an activity picks its station, then selects it. With junction mode on, a press on a
-   * member's body or on the junction picks that member's junction station, so the mode stays (Q59).
+   * A press on an activity picks its station, then selects it. With junction mode on, a press on any
+   * member's station at the junction or on a member's body picks that member's junction station, so
+   * the mode stays and a drag moves the whole junction (Q59; developer video 10); any other press ends it.
    */
   function onSelectHit(id: number, zone: string) {
     if (zone !== "menu") {
@@ -246,6 +248,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
       const member = liveJunction()?.members.find((m) => m.id === id);
       const keeps = member && (zone === "body" || station === member.station);
       picked.value = { id, station: keeps ? member.station : station };
+      if (!keeps) junctionPoint.value = null;
     }
     opts.onSelect(id);
     invalidate();
@@ -276,12 +279,24 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
 
   const samePoint = (a: JunctionPoint, b: JunctionPoint) => Math.abs(a.abs - b.abs) < 0.01 && a.col === b.col;
 
-  /** The junction in junction mode: on only while the selected station is in it (Q37). */
+  /**
+   * The junction in junction mode: its point and the stations there (two or more). The mode remembers
+   * only its point, never asks where the selection is, so Home's selection catching up a moment after
+   * a press can't end it (developer video 10); it ends explicitly (Q37: Esc, the toggle, a press or a
+   * pick off the junction, the selection on a non-member).
+   */
   function liveJunction(): { point: JunctionPoint; members: JunctionMember[] } | null {
     const p = junctionPoint.value;
-    const sel = p ? selectedStation() : null;
-    const j = sel ? junctionOf(sel.id, sel.station) : null;
-    return p && j && samePoint(j.point, p) ? j : null;
+    if (!p) return null;
+    const members = membersAt(junctionRows(p.abs), p);
+    return members.length >= 2 ? { point: p, members } : null;
+  }
+
+  /** Ends junction mode unless this station is at its point. */
+  function endJunctionUnlessAt(id: number, station: StationKey) {
+    const p = junctionPoint.value;
+    const span = p ? stationSpanOf(id) : null;
+    if (p && !(span && samePoint(pointOf(span, station), p))) junctionPoint.value = null;
   }
 
   /** The toggle or a double click (Q27a, Q65): on unless greyed (Q41, Q52); the open session saves first (Q60). */
@@ -541,25 +556,20 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   /** The drop of a group: one held step for every member (CP-31); the mode follows the junction. */
   function commitGroup(m: ManipState, g: GroupDrag) {
     const { moves, point } = groupDrop(m, g);
-    const sel = selectedStation();
     const same = (a: StationSpan, b: StationSpan) => a.startAbs === b.startAbs && a.endAbs === b.endAbs && sameColumns(a, b);
-    if (!sel || moves.every((mv) => same(mv.before, mv.after))) return;
+    if (moves.every((mv) => same(mv.before, mv.after))) return;
     for (const mv of moves) settling.add(mv.id);
-    opts.persistGroup?.(moves, sel);
+    // The station dragged owns the step, whether or not the selection has caught up with the press.
+    opts.persistGroup?.(moves, { id: g.dragged.id, station: g.dragged.station });
     junctionPoint.value = point;
     invalidate();
   }
 
-  // The mode ends when the selection leaves the junction (Q37).
-  watch(
-    () => {
-      const s = selectedStation();
-      return s ? `${s.id}:${s.station}` : "";
-    },
-    () => {
-      if (junctionPoint.value && !liveJunction()) junctionPoint.value = null;
-    },
-  );
+  // The mode ends when the selection moves to an activity that isn't a member, or to none (Q37).
+  watch(opts.selectedId, (id) => {
+    const j = liveJunction();
+    if (junctionPoint.value && (id == null || !j?.members.some((m) => m.id === id))) junctionPoint.value = null;
+  });
 
   // ── Motion: one core, every activity's station coordinates (V3.4 T62 A13) ────────
 
@@ -589,9 +599,22 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     return { start: col, end: Math.max(0, endCol + col - startCol) };
   }
 
+  /**
+   * The slot nearest the pointer in the column the dragged station aims at (V3.4 T65 Q110): among
+   * stations at one time, its join aims at the one there.
+   */
+  function aimSlotOf(m: ManipState): number | undefined {
+    if (m.previewSpineX == null) return undefined;
+    const own = pendingColumns.get(m.id) ?? opts.storedSpan(m.id);
+    const aim = aimOf(m);
+    const col = m.mode === "resize-end" ? (aim?.end ?? own?.endCol ?? 0) : (aim?.start ?? own?.startCol ?? 0);
+    return slotsByX(m.previewSpineX)(col)[0];
+  }
+
   /** The soft join to lay out this frame: the held drag's (aiming), or a settling drop's. */
   function liveSoftJoin(): SoftJoinContext | null {
-    const held = manip.value && !groupOf(manip.value) ? softJoinContextFromManip(manip.value, aimOf(manip.value)) : null;
+    const m = manip.value;
+    const held = m && !groupOf(m) ? softJoinContextFromManip(m, aimOf(m), aimSlotOf(m)) : null;
     if (held) return held;
     if (settleJoin && (pendingSpans.has(settleJoin.aoId) || motion.coords.isMoving(settleJoin.aoId))) return settleJoin;
     settleJoin = null;
@@ -916,7 +939,8 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
       const parts = partsOf(span);
       return [station === "start" ? parts[0] : parts[parts.length - 1]];
     };
-    const place = landing(aim.col, aim.order, (col, slot) => mine(placeStation(before, station, abs, col, slot)), occupantsOf(band, m.id));
+    // A join tries its partner's slot first (Q95, Q110); a plain drop takes the centre when alone (T69).
+    const place = landing(aim.col, aim.order, (col, slot) => mine(placeStation(before, station, abs, col, slot)), occupantsOf(band, m.id), partnerId == null);
     return { before, after: placeStation(before, station, abs, place.col, place.slot) };
   }
 
@@ -949,11 +973,14 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
         colour: en.colour || "#888",
         lane,
         endLane: c.endCol ?? lane,
+        startSlot: c.startSlot,
+        endSlot: c.endSlot,
       };
     });
     const aim = aimOf(m);
-    const partner = softJoinPartner(m, spans, aim);
-    return { ...applySoftJoinSnap(m, band.dayStartAbs, spans, step, aim), ...(partner == null ? {} : { partnerId: partner }) };
+    const slot = aimSlotOf(m);
+    const partner = softJoinPartner(m, spans, aim, slot);
+    return { ...applySoftJoinSnap(m, band.dayStartAbs, spans, step, aim, slot), ...(partner == null ? {} : { partnerId: partner }) };
   }
 
   /** A release: a group's drop (junction mode), a click (a start's opens its join picker, Q98), or a drop. */

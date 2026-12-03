@@ -79,6 +79,22 @@ describe("layoutJunctions: grid snapshot", () => {
     expect(cases.map((c) => ({ case: c.name, ...plain(layoutJunctions(c.spans, spine, c.soft)) }))).toMatchSnapshot();
   });
 
+  test("among stations at one time, a join aims at the one in the slot nearest the pointer; the node names it (V3.4 T65 Q110)", () => {
+    // Two ends at 60 in column 0, left and right slots; the dragged start comes in at 62.
+    const spans = [
+      { ...span(1, 0, 60), startSlot: -1, endSlot: -1 },
+      { ...span(2, 0, 60), startSlot: 1, endSlot: 1 },
+      span(3, 62, 120),
+    ];
+    const toward = (aimSlot: number) => ({ aoId: 3, moving: "start" as const, aimSlot });
+    expect([findJoinSnapTarget(spans, toward(-1))?.partnerId, findJoinSnapTarget(spans, toward(1))?.partnerId]).toEqual([1, 2]);
+    const aiming = layoutJunctions(spans, spine, toward(1)).nodes.find((n) => n.joiningActive);
+    expect(aiming?.aim).toEqual({ movingId: 3, id: 2, minutes: 60 });
+    // Time still comes first: a nearer minute wins over a nearer slot.
+    const later = [{ ...span(1, 0, 61), endSlot: -1 }, { ...span(2, 0, 58), endSlot: 1 }, span(3, 62, 120)];
+    expect(findJoinSnapTarget(later, toward(1))?.partnerId).toBe(1);
+  });
+
   test("findJoinSnapTarget over the same grid", () => {
     expect(
       cases.filter((c) => c.soft).map((c) => ({ case: c.name, target: findJoinSnapTarget(c.spans, c.soft!) })),

@@ -46,6 +46,8 @@ export interface StationShape {
   ids: Set<number>;
   /** The junction it draws, when it is one. */
   node: JunctionNode | null;
+  /** While a drag aims at one of its stations: the growing join ring there (V3.4 T65 Q110). */
+  aim?: { x: number; y: number; node: JunctionNode };
 }
 
 /** Today's ring, outer edge. */
@@ -95,12 +97,33 @@ function nodeMembers(node: JunctionNode, stations: BandStation[]): BandStation[]
   return out;
 }
 
+/**
+ * A join being aimed (T62 B8; V3.4 T65 Q110): one to one, the enlarging ring at the station it joins;
+ * into a junction, the junction keeps its look and the ring grows at the one station aimed at.
+ */
+function aimingShape(members: BandStation[], node: JunctionNode, runs: BandRun[]): StationShape {
+  const aim = node.aim;
+  const others = aim ? members.filter((s) => s.id !== aim.movingId) : [];
+  const near = (s: BandStation) => aim != null && s.id === aim.id && Math.abs(s.minutes - aim.minutes) <= JOIN_TOLERANCE_MINUTES + JUNCTION_EPS;
+  const aimed = others.find(near) ?? others[0];
+  const ids = new Set(members.map((s) => s.id));
+  if (!aimed || others.length < 2) {
+    const sorted = [...members].sort((a, b) => ending(b) - ending(a));
+    const x = aimed?.x ?? node.cx;
+    return { members: sorted, ids, node, y: (aimed ?? members[0]).y, look: "ring", x0: x, x1: x, r: RING_R, h: RING_R };
+  }
+  // The growing ring wears the two stations joining, as a one-to-one join's does: the ending colour on top (developer video 9).
+  const moving = members.find((s) => s.id === aim?.movingId);
+  const pair = [aimed, ...(moving ? [moving] : [])].sort((a, b) => ending(b) - ending(a));
+  const segments = pair.map((s) => ({ colour: s.colour, id: s.id, role: s.key }));
+  return { ...shapeOf(others, { ...node, joiningActive: false }, runs), ids, aim: { x: aimed.x, y: aimed.y, node: { ...node, segments } } };
+}
+
 function shapeOf(members: BandStation[], node: JunctionNode | null, runs: BandRun[]): StationShape {
+  if (node?.joiningActive) return aimingShape(members, node, runs);
   const sorted = [...members].sort((a, b) => ending(b) - ending(a));
   const xs = members.map((s) => s.x);
   const base = { members: sorted, ids: new Set(members.map((s) => s.id)), node, y: members[0].y };
-  // Aiming a join: the enlarging ring shows where it joins (T62 B8).
-  if (node?.joiningActive) return { ...base, look: "ring", x0: node.cx, x1: node.cx, r: RING_R, h: RING_R };
   const x0 = Math.min(...xs);
   const x1 = Math.max(...xs);
   // By the slots it is stored in, not where it is drawn: a station easing in to a join never makes a capsule (T65 Q92).
