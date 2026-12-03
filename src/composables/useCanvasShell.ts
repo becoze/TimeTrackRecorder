@@ -2,7 +2,7 @@
 // used to clone: colours, axis load-in, stored columns, release settle, cursor, rAF loop, scroll and
 // wheel, hit test, commit and the paint order. A canvas differs only by its options: its lane
 // bands, grid style, clock, stores and the paint hooks for its own chrome.
-import { onUnmounted, ref, watch, type Ref } from "vue";
+import { onUnmounted, ref, toRaw, watch, type Ref } from "vue";
 import { useCanvasGestures, type GestureHost } from "./useCanvasGestures";
 import { useCanvasMotion } from "./useCanvasMotion";
 import { endSession } from "./positionSession";
@@ -43,11 +43,16 @@ import { registerCreateAbort } from "../lib/desktop/homeBack";
 import { placeStation, stationOfZone, type StationColumns, type StationKey, type StationSpan } from "../lib/timeline/stationMoves";
 import { MENU_LABEL_SHIFT_PX, type MenuAction } from "../lib/timeline/stationMenu";
 import {
+  carryBy,
+  clampCarry,
   clampShift,
+  groupParts,
+  hingeTo,
   junctionFacts,
   membersAt,
   pointOf,
   shiftPoint,
+  type GroupMove,
   type JunctionMember,
   type JunctionPoint,
   type JunctionRow,
@@ -315,6 +320,105 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     toggleJunction(hit.id, station);
   }
 
+  // ── Junction drags (V3.4 T65 Q38, Q39, Q62, Q85–Q89; CP-31) ────────────────
+
+  /** A drag in junction mode: a press on the ring is a hinge, on a member's body or grip a carry. */
+  interface GroupDrag {
+    kind: "hinge" | "carry";
+    point: JunctionPoint;
+    members: JunctionMember[];
+    dragged: JunctionMember;
+  }
+
+  /** Worked out once per drag, from the junction as it was at the press. */
+  let groupCache: { m: ManipState; group: GroupDrag | null } | null = null;
+
+  function groupOf(m: ManipState | null): GroupDrag | null {
+    if (!m) return null;
+    const raw = toRaw(m);
+    if (groupCache?.m === raw) return groupCache.group;
+    groupCache = { m: raw, group: null }; // reading the rows asks again: no group while it is worked out
+    const j = liveJunction();
+    const dragged = j?.members.find((x) => x.id === m.id);
+    let group: GroupDrag | null = null;
+    if (j && dragged) {
+      const station = { "resize-start": "start", "resize-end": "end", dot: "dot", move: null }[m.mode];
+      if (m.mode === "move") group = { kind: "carry", ...j, dragged };
+      else if (station === dragged.station) group = { kind: "hinge", ...j, dragged };
+    }
+    groupCache = { m: raw, group };
+    return group;
+  }
+
+  const inGroupDrag = (id: number) => !!groupOf(manip.value)?.members.some((x) => x.id === id);
+
+  /**
+   * The time the group moves by, as far as the limits allow (Q40, Q64): following the pointer while
+   * held, snapped to the zoom's unit at the drop (`snap`), as any drop is.
+   */
+  function groupShift(m: ManipState, g: GroupDrag, snap = false): number {
+    const now = opts.nowAbs?.();
+    const limits = { min: 0, max: opts.clock.maxAbs(), now: now == null ? undefined : Math.floor(now) };
+    const at = (abs: number) => (snap ? clock.snap(abs) : abs);
+    if (g.kind === "carry") return clampCarry(g.members, at(m.previewStartAbs) - m.originStartAbs, limits);
+    return clampShift(g.members, at(m.mode === "resize-end" ? m.previewEndAbs : m.previewStartAbs) - g.point.abs, limits);
+  }
+
+  const slotOf = (mb: JunctionMember) => (mb.station === "end" ? mb.span.endSlot : mb.span.startSlot);
+
+  /**
+   * A member while its group is held (follow): its span moved by the group's shift; its stations on the
+   * pointer once the drag has left its press, keeping their places beside the dragged one. Its column
+   * is decided at the drop (Q45).
+   */
+  function groupHeld(id: number): { startAbs: number; endAbs: number; startX: number; endX: number } | null {
+    const m = manip.value;
+    const g = groupOf(m);
+    const mb = g?.members.find((x) => x.id === id);
+    if (!m || !g || !mb) return null;
+    const delta = groupShift(m, g);
+    const after = (g.kind === "carry" ? carryBy([mb], delta, 0) : hingeTo([mb], delta, g.point.col))[0].after;
+    const s = mb.span;
+    let startX = stationX(s.startCol, s.startSlot);
+    let endX = stationX(s.endCol, s.endSlot);
+    if (m.laneMoved && m.previewSpineX != null) {
+      const from = g.kind === "carry" ? stationX(g.dragged.span.startCol, g.dragged.span.startSlot) : stationX(g.point.col, slotOf(g.dragged));
+      const dx = m.previewSpineX - from;
+      if (g.kind === "carry" || mb.station !== "end") startX += dx;
+      if (g.kind === "carry" || mb.station !== "start") endX += dx;
+    }
+    return { startAbs: after.startAbs, endAbs: after.endAbs, startX, endX };
+  }
+
+  /**
+   * Where a group lands (Q85, Q86): its shift, and the nearest column, from the pointer's, where every
+   * member fits in its own slots; no soft join (Q62).
+   */
+  function groupDrop(m: ManipState, g: GroupDrag): { moves: GroupMove[]; point: JunctionPoint } {
+    const delta = groupShift(m, g, true);
+    const others = occupantsOf(opts.bands.bandAtAbs(g.point.abs + delta), new Set(g.members.map((x) => x.id)));
+    const pointer = m.laneMoved && m.previewSpineX != null ? columnAtSpineX(m.previewSpineX) : null;
+    if (g.kind === "hinge") {
+      const col = landing(pointer ?? g.point.col, () => [0], (c) => groupParts(g.members, hingeTo(g.members, delta, c), "hinge"), others).col;
+      return { moves: hingeTo(g.members, delta, col), point: { abs: g.point.abs + delta, col } };
+    }
+    const from = g.dragged.span.startCol;
+    const col = landing(pointer ?? from, () => [0], (c) => groupParts(g.members, carryBy(g.members, delta, c - from), "carry"), others).col;
+    return { moves: carryBy(g.members, delta, col - from), point: { abs: g.point.abs + delta, col: g.point.col + col - from } };
+  }
+
+  /** The drop of a group: one held step for every member (CP-31); the mode follows the junction. */
+  function commitGroup(m: ManipState, g: GroupDrag) {
+    const { moves, point } = groupDrop(m, g);
+    const sel = selectedStation();
+    const same = (a: StationSpan, b: StationSpan) => a.startAbs === b.startAbs && a.endAbs === b.endAbs && sameColumns(a, b);
+    if (!sel || moves.every((mv) => same(mv.before, mv.after))) return;
+    for (const mv of moves) settling.add(mv.id);
+    opts.persistGroup?.(moves, sel);
+    junctionPoint.value = point;
+    invalidate();
+  }
+
   // The mode ends when the selection leaves the junction (Q37).
   watch(
     () => {
@@ -356,7 +460,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
 
   /** The soft join to lay out this frame: the held drag's (aiming), or a settling drop's. */
   function liveSoftJoin(): SoftJoinContext | null {
-    const held = manip.value ? softJoinContextFromManip(manip.value, aimOf(manip.value)) : null;
+    const held = manip.value && !groupOf(manip.value) ? softJoinContextFromManip(manip.value, aimOf(manip.value)) : null;
     if (held) return held;
     if (settleJoin && (pendingSpans.has(settleJoin.aoId) || motion.coords.isMoving(settleJoin.aoId))) return settleJoin;
     settleJoin = null;
@@ -365,7 +469,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
 
   /** How a row moves now: follow while held; settle after a drop until it rests; else change. */
   function kindOf(id: number): MotionKind {
-    if (manip.value?.id === id) return "follow";
+    if (manip.value?.id === id || inGroupDrag(id)) return "follow";
     if (settling.has(id)) {
       if (pendingSpans.has(id) || pendingColumns.has(id) || motion.coords.isMoving(id)) return "settle";
       settling.delete(id);
@@ -393,6 +497,11 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   function targetOf(id: number): { target: AoCoords; exactEnd: boolean; placed: boolean } | null {
     const stored = opts.storedSpan(id);
     if (!stored) return null;
+    const held = groupHeld(id);
+    if (held) {
+      const target = { ...held, labelX: menusOn(id) ? MENU_LABEL_SHIFT_PX : 0 };
+      return { target, exactEnd: stored.keepDoing, placed: true };
+    }
     const m = manip.value?.id === id ? manip.value : null;
     const span = m ? { startAbs: m.previewStartAbs, endAbs: m.previewEndAbs } : (pendingSpans.get(id) ?? stored);
     const cols = pendingColumns.get(id) ?? stored;
@@ -446,10 +555,11 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   }
 
   /** A band's rows as places in time (absolute minutes), all but `skip` (V3.4 T69). */
-  function occupantsOf(band: LaneBand<R>, skip: number): Occupant[] {
+  function occupantsOf(band: LaneBand<R>, skip: number | ReadonlySet<number>): Occupant[] {
     const lanes = lanesOf(band.entries);
+    const skipped = (id: number) => (typeof skip === "number" ? id === skip : skip.has(id));
     return band.entries
-      .filter((en) => en.id !== skip)
+      .filter((en) => !skipped(en.id))
       .flatMap((en) => {
         const c = columnsOf(en);
         const startCol = c.startCol ?? lanes.get(en.id) ?? 0;
@@ -716,6 +826,12 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   }
 
   async function commitManip(m: ManipState) {
+    const group = groupOf(m);
+    if (group) {
+      commitGroup(m, group);
+      manip.value = null;
+      return;
+    }
     const unchanged =
       !m.moved && !m.laneMoved && m.previewStartAbs === m.originStartAbs && m.previewEndAbs === m.originEndAbs;
     if (!unchanged) {
@@ -980,8 +1096,13 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   type GuidePlace = { x: number; y: number; labelTop: number; land: { col: number } };
   let lastGuide: GuidePlace | null = null;
 
-  /** Where a held drag would land: a station's column, or a body's start's. */
+  /** Where a held drag would land: a station's column, or a body's start's; a junction's group, its point's or the carried row's (Q89). */
   function manipLanding(m: ManipState): { col: number } {
+    const group = groupOf(m);
+    if (group) {
+      const drop = groupDrop(m, group);
+      return { col: group.kind === "hinge" ? drop.point.col : (drop.moves.find((mv) => mv.id === m.id)?.after.startCol ?? 0) };
+    }
     const committed = { startAbs: m.previewStartAbs, endAbs: m.previewEndAbs };
     if (m.mode === "resize-start" || m.mode === "resize-end") {
       const after = dropStation(m, committed)?.after;
@@ -1288,7 +1409,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
    * null when it rests on its stored span.
    */
   function movingSpan(id: number): { startAbs: number; endAbs: number } | null {
-    if (manip.value?.id !== id && !motion.coords.isMoving(id) && !pendingSpans.has(id)) return null;
+    if (manip.value?.id !== id && !inGroupDrag(id) && !motion.coords.isMoving(id) && !pendingSpans.has(id)) return null;
     const shown = shownOf(id);
     return shown ? { startAbs: shown.startAbs, endAbs: shown.endAbs } : null;
   }

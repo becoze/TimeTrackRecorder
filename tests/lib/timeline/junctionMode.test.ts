@@ -2,7 +2,11 @@
 // far the point may move, and where each member lands.
 import { describe, expect, test } from "vitest";
 import {
+  carryBy,
+  clampCarry,
   clampShift,
+  groupParts,
+  hingeTo,
   junctionFacts,
   membersAt,
   pointOf,
@@ -66,6 +70,31 @@ describe("moving the point (Q35, Q40, Q64, Q88)", () => {
   test("a running Doing's start: its end counts as now (Q64)", () => {
     const running = membersAt([row(1, span(540, 600)), row(2, span(600, 9999), { running: true })], P);
     expect(clampShift(running, 30, { min: 0, max: 2000, now: 620 })).toBe(15);
+  });
+
+  test("a hinge: every member's station to the new minute and column, its slot kept; the parts that must be free (Q39, Q85)", () => {
+    const rows = [row(1, { ...span(540, 600), endSlot: -1 }), row(2, span(600, 660)), row(3, span(600, 600))];
+    const members = membersAt(rows, P);
+    const moves = hingeTo(members, 10, 1);
+    expect(moves.map((m) => [m.id, m.after.startAbs, m.after.endAbs, m.after.startCol, m.after.endCol, m.after.endSlot])).toEqual([
+      [1, 540, 610, 0, 1, -1],
+      [2, 610, 660, 1, 0, 0],
+      [3, 610, 610, 1, 1, 0],
+    ]);
+    // Each turned Line holds only the part at the point; the Dot itself.
+    expect(groupParts(members, moves, "hinge").map((p) => p.col)).toEqual([1, 1, 1]);
+  });
+
+  test("a carry: every member whole by one shift, columns and slots kept; a running Doing's end stays now (Q38, Q64, Q86)", () => {
+    const members = membersAt([row(1, span(540, 600)), row(2, span(600, 660), { running: true })], P);
+    expect(carryBy(members, 15, 2).map((m) => [m.id, m.after.startAbs, m.after.endAbs, m.after.startCol])).toEqual([
+      [1, 555, 615, 2],
+      [2, 615, 660, 2],
+    ]);
+    expect(groupParts(members, carryBy(members, 0, 0), "carry")).toHaveLength(2);
+    expect(clampCarry(members, 100, { min: 0, max: 2000, now: 640 })).toBe(35); // the running start stays 5 minutes before now
+    expect(clampCarry(members, -600, { min: 0, max: 2000 })).toBe(-540);
+    expect(clampCarry(membersAt([row(1, span(540, 600)), row(2, span(600, 660))], P), 2000, { min: 0, max: 700 })).toBe(40);
   });
 
   test("two starts move alike, a Dot moves whole; a turned Line keeps its bend on the clock (Q7, Q51, Q88)", () => {

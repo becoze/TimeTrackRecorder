@@ -851,14 +851,19 @@ describe("useCanvasShell", () => {
       /** Mounts the pair; a junction move lands in the rows, as the store's hold would. */
       const mountPair = (rows: Row[], patch: Partial<CanvasShellOptions<Row>> = {}) => {
         const groups: { moves: number[][]; owner: string }[] = [];
+        const cols: number[][][] = [];
         const s = mount(rows, {
           persistGroup: (moves, owner) => {
             groups.push({ moves: moves.map((m) => [m.id, m.after.startAbs, m.after.endAbs]), owner: `${owner.id}:${owner.station}` });
-            for (const m of moves) Object.assign(rows.find((r) => r.id === m.id)!, { start: m.after.startAbs, end: m.after.endAbs });
+            cols.push(moves.map((m) => [m.id, m.after.startCol, m.after.endCol]));
+            for (const m of moves) {
+              const at = { start: m.after.startAbs, end: m.after.endAbs, col: [m.after.startCol, m.after.endCol] as [number, number] };
+              Object.assign(rows.find((r) => r.id === m.id)!, at);
+            }
           },
           ...patch,
         });
-        return { ...s, groups };
+        return { ...s, groups, cols };
       };
       const endMenu = (s: ReturnType<typeof mount>) => s.shell.menus.value?.menus.find((m) => m.station === "end");
 
@@ -906,6 +911,58 @@ describe("useCanvasShell", () => {
         runFrames(1);
         expect(s.shell.selectedStation()).toEqual({ id: 2, station: "start" });
         expect(s.shell.menus.value?.menus.find((m) => m.station === "start")?.pressed).toEqual(["junction"]);
+      });
+
+      /** A drag from one point to another, released, with the frames and saves it takes. */
+      const drag = async (s: ReturnType<typeof mount>, from: [number, number], to: [number, number]) => {
+        s.scroll.down(...from);
+        s.scroll.move(...to);
+        runFrames(1);
+        await s.scroll.up(...to);
+        runFrames(2);
+        await flush();
+      };
+
+      test("dragging the junction's ring is a hinge: the point moves, one Line grows, the other shrinks, both turn on a column change (Q39, Q85)", async () => {
+        const s = mountPair(pair());
+        s.shell.menuAct("end", "junction", false);
+        await drag(s, [laneSpineX(0), y(420)], [laneSpineX(0), y(450)]);
+        expect(s.groups).toEqual([{ moves: [[1, 300, 450], [2, 450, 540]], owner: "1:end" }]);
+        expect(s.persisted).toEqual([]); // no one-row drop, no soft join (Q62)
+        await drag(s, [laneSpineX(0), y(450)], [laneSpineX(1), y(450)]);
+        expect(s.cols[1]).toEqual([[1, 0, 1], [2, 1, 0]]);
+        runFrames(1);
+        expect(endMenu(s)?.pressed).toEqual(["junction"]); // the mode follows the junction
+      });
+
+      test("while the ring is held, every member follows the pointer, the partner's station beside the dragged one (Q39)", () => {
+        const s = mountPair(pair());
+        s.shell.menuAct("end", "junction", false);
+        s.scroll.down(laneSpineX(0), y(420));
+        s.scroll.move(laneSpineX(1), y(450));
+        runFrames(1);
+        expect([s.shell.movingSpan(1), s.shell.movingSpan(2)]).toEqual([
+          { startAbs: 300, endAbs: 450 },
+          { startAbs: 450, endAbs: 540 },
+        ]);
+        expect(s.shell.displayedX(2)?.startX).toBe(s.shell.displayedX(1)?.endX); // one slot: the same place
+      });
+
+      test("a hinge stops 5 minutes before a Line would be shorter (Q40)", async () => {
+        const s = mountPair(pair(440));
+        s.shell.menuAct("end", "junction", false);
+        await drag(s, [laneSpineX(0), y(420)], [laneSpineX(0), y(500)]);
+        expect(s.groups.map((g) => g.moves)).toEqual([[[1, 300, 435], [2, 435, 440]]]);
+      });
+
+      test("a member's body carries every member whole, by one shift and one column, still joined (Q38, Q59, Q86)", async () => {
+        const sel = ref(1);
+        const rows = pair().map((r) => ({ ...r, start: r.start - 200, end: r.end - 200 })); // inside the view: no edge scroll
+        const s = mountPair(rows, { selectedId: () => sel.value, onSelect: (id) => (sel.value = id) });
+        s.shell.menuAct("end", "junction", false);
+        await drag(s, [laneSpineX(0), y(280)], [laneSpineX(1), y(310.4)]); // a drop snaps to the minute
+        expect(s.groups).toEqual([{ moves: [[1, 130, 250], [2, 250, 370]], owner: "2:start" }]);
+        expect(s.cols).toEqual([[[1, 1, 1], [2, 1, 1]]]);
       });
 
       test("Esc turns the mode off, keeps the selection and stops there (Q48); Tab to the other station ends it (Q37)", async () => {

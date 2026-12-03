@@ -2,8 +2,11 @@
 // stations of two or more activities at one minute in one column, any roles (Q58, Q70; T69 Q36).
 // With the mode on, ▲ / ▼, the keys and Now move every member's station at the point together: a
 // Dot whole, a Line's start or end alone; nothing merges, and the move stops 5 minutes before any
-// Line would be shorter than 5 minutes (Q40, Q51, Q88). Plain maths on the members' spans; the
-// shell holds the results as one step (CP-31).
+// Line would be shorter than 5 minutes (Q40, Q51, Q88). Dragged, the junction's ring is a hinge (the
+// point moves in time and column) and a member's body or grip carries every member whole (Q38, Q39);
+// each member keeps its slots and the group lands in the nearest column where all fit (Q85, Q86).
+// Plain maths on the members' spans; the shell holds the results as one step (CP-31).
+import { partsOf, type Occupant } from "./lineColumns";
 import { placeStation, type StationKey, type StationSpan } from "./stationMoves";
 
 /** Where a junction is: its minute (absolute) and its column. */
@@ -107,5 +110,67 @@ export function shiftPoint(members: JunctionMember[], delta: number): { id: numb
     if (m.station === "dot") return { id: m.id, before: s, after: { ...s, startAbs: s.startAbs + delta, endAbs: s.endAbs + delta } };
     const abs = (m.station === "start" ? s.startAbs : s.endAbs) + delta;
     return { id: m.id, before: s, after: placeStation(s, m.station, abs, m.station === "start" ? s.startCol : s.endCol) };
+  });
+}
+
+/** One member after a group move. */
+export type GroupMove = { id: number; before: StationSpan; after: StationSpan };
+
+/**
+ * A hinge (Q39, Q85, Q88): every member's station at the point to `point.abs + delta` in column
+ * `col`, each in its own slot; a Dot whole. A column change turns each Line (bend in the middle, Q6).
+ */
+export function hingeTo(members: JunctionMember[], delta: number, col: number): GroupMove[] {
+  return members.map((m) => {
+    const s = m.span;
+    if (m.station === "dot") {
+      const t = s.startAbs + delta;
+      return { id: m.id, before: s, after: { ...s, startAbs: t, endAbs: t, startCol: col, endCol: col } };
+    }
+    const abs = (m.station === "start" ? s.startAbs : s.endAbs) + delta;
+    return { id: m.id, before: s, after: placeStation(s, m.station, abs, col) };
+  });
+}
+
+/**
+ * How far a carry may shift in time (Q38): inside the clock; a running Doing's start stays 5 minutes
+ * before now, its end being now (Q64). 0 when it can't move that way.
+ */
+export function clampCarry(members: JunctionMember[], delta: number, limits: { min: number; max: number; now?: number }): number {
+  let lo = -Infinity;
+  let hi = Infinity;
+  for (const m of members) {
+    lo = Math.max(lo, limits.min - m.span.startAbs);
+    if (m.running && limits.now != null) hi = Math.min(hi, limits.now - JUNCTION_MIN_LEN - m.span.startAbs);
+    else hi = Math.min(hi, limits.max - m.span.endAbs);
+  }
+  const allowed = Math.min(hi, Math.max(lo, delta));
+  return Math.sign(allowed) === Math.sign(delta) ? allowed : 0;
+}
+
+/**
+ * A carry (Q38, Q86): every member whole, by `delta` minutes and `cols` columns, its slots and bend
+ * kept; a running Doing's end stays now (Q64).
+ */
+export function carryBy(members: JunctionMember[], delta: number, cols: number): GroupMove[] {
+  return members.map((m) => {
+    const s = m.span;
+    const endAbs = m.running ? s.endAbs : s.endAbs + delta;
+    const after = { ...s, startAbs: s.startAbs + delta, endAbs, startCol: s.startCol + cols, endCol: s.endCol + cols };
+    return { id: m.id, before: s, after };
+  });
+}
+
+/**
+ * What a group move must find free (Q85, Q86): a hinge, the part each member holds at the point; a
+ * carry, every member's whole Line.
+ */
+export function groupParts(members: JunctionMember[], moves: GroupMove[], kind: "hinge" | "carry"): Occupant[] {
+  return moves.flatMap((mv, i) => {
+    const parts = partsOf(mv.after);
+    if (kind === "carry") return parts;
+    const station = members[i].station;
+    if (station === "start") return [parts[0]];
+    return station === "end" ? [parts[parts.length - 1]] : parts;
   });
 }
