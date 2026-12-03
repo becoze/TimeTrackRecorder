@@ -222,7 +222,7 @@ describe("paintBandBodies: sub-lanes (V3.4 T69)", () => {
   test("the selected station's Red ring hugs a stop, and follows a capsule (Q32)", () => {
     expect(arcs(paint({ selectedId: 2, selectedStation: "start" }), 6)).toHaveLength(1);
     const capsule = paint({ selectedId: 5, selectedStation: "end" });
-    expect(capsule.filter((l) => l.startsWith("arc(") && l.split(",")[2] === String(8 + 2.75))).toHaveLength(2);
+    expect(capsule.filter((l) => l.startsWith("arc(") && l.split(",")[2] === String(8 + 2.75))).toHaveLength(4); // a box's four corners (Q67 f)
   });
 
   test("labels in one column stack, a dot in the Line's colour before a moved one; open, the duration (Q50, Q51, Q58)", () => {

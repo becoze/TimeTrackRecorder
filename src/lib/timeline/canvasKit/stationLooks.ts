@@ -1,6 +1,7 @@
 // The stations of one band as the canvas draws them (V3.4 T69): a station alone in its column at its
 // minute keeps its ring (Q38); in a shared column it is an inset stop, a Dot a small ring (Q23, Q31);
-// joined stations in different slots are one capsule (Q24). And the marks: wherever something of
+// joined stations in different slots are one capsule (Q24), each slot's stations stacked in it, the
+// ending one on top (Q67, picked 2026-12-03: (f) stacked dots). And the marks: wherever something of
 // another activity covers a Line's centre line, centred on the contact (Q48), crossings included
 // (Q42, Q43, Q49). Plain geometry; the paint pass draws it.
 import { JOIN_TOLERANCE_MINUTES, JUNCTION_EPS, type JunctionNode } from "../junctionLayout";
@@ -37,6 +38,8 @@ export interface StationShape {
   y: number;
   /** How far it reaches from its centre line, px. */
   r: number;
+  /** How far it reaches above and below its centre line, px: `r`, or more for a capsule stacking dots. */
+  h: number;
   /** Its stations, the ending one first (Q38: ending colour on top). */
   members: BandStation[];
   ids: Set<number>;
@@ -48,6 +51,28 @@ export interface StationShape {
 export const RING_R = DOT_RADIUS + RING_STROKE_W / 2;
 /** An inset stop or a small Dot: a Line's half width. */
 export const STOP_R = LINE_STROKE_W / 2;
+/** A capsule's dots (Q67 f): their radius, and the step between dots stacked in one slot, px. */
+export const CAPSULE_DOT_R = 3.5;
+export const STACK_STEP = 2 * CAPSULE_DOT_R + 1.5;
+/** A capsule outline's corner radius, px: a ring's path. */
+export const CAPSULE_CORNER = DOT_RADIUS - RING_STROKE_W / 2;
+
+/** Stations (or anything with an `x`) by slot, left to right, each slot's in the order given. */
+export function slotsOf<T extends { x: number }>(items: T[]): T[][] {
+  const slots: T[][] = [];
+  for (const it of items) {
+    const slot = slots.find((g) => Math.abs(g[0].x - it.x) < 1);
+    if (slot) slot.push(it);
+    else slots.push([it]);
+  }
+  return slots.sort((a, b) => a[0].x - b[0].x);
+}
+
+/** A capsule's reach above and below its centre line when a slot stacks `most` dots (Q67 f). */
+function capsuleReach(most: number): number {
+  const half = Math.max(CAPSULE_CORNER, ((most - 1) * STACK_STEP) / 2 + CAPSULE_DOT_R + 2.5);
+  return RING_R + half - CAPSULE_CORNER;
+}
 
 const ENDING: Record<BandStation["key"], number> = { end: 2, dot: 1, start: 0 };
 const ending = (s: BandStation) => ENDING[s.key];
@@ -74,13 +99,16 @@ function shapeOf(members: BandStation[], node: JunctionNode | null, runs: BandRu
   const xs = members.map((s) => s.x);
   const base = { members: sorted, ids: new Set(members.map((s) => s.id)), node, y: members[0].y };
   // Aiming a join: the enlarging ring shows where it joins (T62 B8).
-  if (node?.joiningActive) return { ...base, look: "ring", x0: node.cx, x1: node.cx, r: RING_R };
+  if (node?.joiningActive) return { ...base, look: "ring", x0: node.cx, x1: node.cx, r: RING_R, h: RING_R };
   const x0 = Math.min(...xs);
   const x1 = Math.max(...xs);
-  if (x1 - x0 > 1) return { ...base, look: "capsule", x0, x1, r: RING_R };
+  if (x1 - x0 > 1) {
+    const most = Math.max(...slotsOf(members).map((g) => g.length));
+    return { ...base, look: "capsule", x0, x1, r: RING_R, h: capsuleReach(most) };
+  }
   const at = node ? node.cx : x0;
-  if (!members.some((s) => runOver(runs, s))) return { ...base, look: "ring", x0: at, x1: at, r: RING_R };
-  return { ...base, look: members.every((s) => s.key === "dot") ? "small" : "stop", x0: at, x1: at, r: STOP_R };
+  if (!members.some((s) => runOver(runs, s))) return { ...base, look: "ring", x0: at, x1: at, r: RING_R, h: RING_R };
+  return { ...base, look: members.every((s) => s.key === "dot") ? "small" : "stop", x0: at, x1: at, r: STOP_R, h: STOP_R };
 }
 
 /** Every station's shape: each junction once, then the stations not in one. */
@@ -134,10 +162,11 @@ export function stationMarks(lines: DrawnLine[], shapes: StationShape[]): (Mark 
   for (const line of lines) {
     const box = boxOf(line.pts);
     const near = (sh: StationShape) =>
-      !sh.ids.has(line.id) && sh.y + sh.r > box.y0 && sh.y - sh.r < box.y1 && sh.x1 + sh.r > box.x0 && sh.x0 - sh.r < box.x1;
+      !sh.ids.has(line.id) && sh.y + sh.h > box.y0 && sh.y - sh.h < box.y1 && sh.x1 + sh.r > box.x0 && sh.x0 - sh.r < box.x1;
     for (const shape of shapes.filter(near)) {
       const best = nearestToShape(line.pts, shape);
-      if (best.d < shape.r) out.push({ id: line.id, at: best.at, half: Math.sqrt(shape.r * shape.r - best.d * best.d) + 4, shape });
+      // As long as the shape covers the Line there, its height for one stacking dots, plus 4px each side.
+      if (best.d < shape.r) out.push({ id: line.id, at: best.at, half: shape.h * Math.sqrt(1 - (best.d / shape.r) ** 2) + 4, shape });
     }
   }
   return out;

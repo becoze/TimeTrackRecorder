@@ -4,6 +4,8 @@ import type { JunctionNode } from "../../../src/lib/timeline/junctionLayout";
 import {
   crossingMarks,
   RING_R,
+  slotsOf,
+  STACK_STEP,
   stationMarks,
   stationShapes,
   STOP_R,
@@ -55,6 +57,15 @@ describe("stationShapes", () => {
     expect(stationShapes(pair, [run(1, 480, 720), run(2, 720, 780), run(3, 700, 760)], [node([1, 2], 720, 110)])[0].look).toBe("stop");
     const across = [at(1, "end", 780, 110), at(2, "start", 780, 110), at(3, "start", 780, 119.5)];
     expect(stationShapes(across, [], [node([1, 2, 3], 780, 110)])).toMatchObject([{ look: "capsule", x0: 110, x1: 119.5 }]);
+  });
+
+  test("a capsule stacks a slot's stations, the ending one on top, and grows to hold them (Q67 f)", () => {
+    const one = [at(1, "end", 780, 110), at(3, "start", 780, 119.5)];
+    expect(stationShapes(one, [], [node([1, 3], 780, 110)])[0]).toMatchObject({ look: "capsule", h: RING_R });
+    const two = [at(2, "start", 780, 110), at(1, "end", 780, 110), at(3, "start", 780, 119.5)];
+    const [shape] = stationShapes(two, [], [node([1, 2, 3], 780, 110)]);
+    expect(shape.h).toBe(RING_R + STACK_STEP / 2 + 3.5 + 2.5 - 6.25);
+    expect(slotsOf(shape.members).map((g) => g.map((s) => `${s.id}:${s.key}`))).toEqual([["1:end", "2:start"], ["3:start"]]);
   });
 
   test("a join being aimed shows its ring at the junction, whatever the column (T62 B8)", () => {

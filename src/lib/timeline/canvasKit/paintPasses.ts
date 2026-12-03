@@ -11,7 +11,7 @@ import {
 import { maxLabelWidth, type LabelObstacle } from "../labelLayout";
 import { stretchOf, xAtY, type Pt } from "../linePath";
 import { labelSpineX, railOf, stationsOf, type ColumnsOf, type ShownX, type Stations } from "./stations";
-import { crossingMarks, stationMarks, stationShapes, type BandRun, type BandStation, type DrawnLine, type StationShape } from "./stationLooks";
+import { crossingMarks, slotsOf, stationMarks, stationShapes, type BandRun, type BandStation, type DrawnLine, type StationShape } from "./stationLooks";
 import { EDGE_W, paintAlong, paintCapsule, paintInsetStop, paintShapeSelection, paintSmallRing } from "./paintStops";
 import { paintStationRing } from "./paintStation";
 import { durationText, labelHeight, paintLabel, ROW_PX, stackLabels, twoRows, type LabelPaint, type LabelRow, type LabelSlot } from "./labelPass";
@@ -480,8 +480,8 @@ function paintShape<R>(frame: PaintFrame, band: LaneBand<R>, bc: BodyContext<R>,
   }
   const colours = shapeColours(band, bc, shape);
   if (shape.look === "capsule") {
-    const dots = shape.members.map((s, i) => ({ x: s.x, colour: colours[i] })).filter((d, i, all) => all.findIndex((e) => Math.abs(e.x - d.x) < 1) === i);
-    paintCapsule(ctx, shape, dots, c.text);
+    const dots = shape.members.map((s, i) => ({ x: s.x, colour: colours[i] }));
+    paintCapsule(ctx, shape, slotsOf(dots).map((g) => ({ x: g[0].x, colours: g.map((d) => d.colour) })), c.text);
   } else if (shape.look === "small") {
     paintSmallRing(ctx, shape.x0, shape.y, colours[0]);
   } else {
