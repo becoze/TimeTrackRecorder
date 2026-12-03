@@ -97,6 +97,25 @@ export function paintShapeSelection(
   ctx.stroke();
 }
 
+/** Junction mode's second Red ring (V3.4 T65 Q36, Q87): outside the selection ring, a capsule's outline widened. */
+export function paintJunctionModeRing(
+  ctx: CanvasRenderingContext2D,
+  shape: { look: string; x0: number; x1: number; y: number; h: number },
+  colour: string,
+) {
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = 2;
+  if (shape.look === "capsule") {
+    const r = DOT_RADIUS + 6.75;
+    capsulePath(ctx, shape.x0, shape.x1, shape.y, r, r + shape.h - RING_R);
+    ctx.stroke();
+    return;
+  }
+  ctx.beginPath();
+  ctx.arc(shape.x0, shape.y, shape.look === "ring" ? DOT_RADIUS + 6.75 : STOP_R + 5, 0, Math.PI * 2);
+  ctx.stroke();
+}
+
 /** A stretch along a Line in Paper: the 2px mark (Q48), or the top Line's edges at a crossing (Q43). */
 export function paintAlong(ctx: CanvasRenderingContext2D, pts: Pt[], width: number) {
   if (pts.length < 2) return;

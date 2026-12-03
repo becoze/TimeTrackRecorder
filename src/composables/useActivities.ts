@@ -156,12 +156,27 @@ async function update(
  * user stops moving this activity. Like a saved move, it keeps a new "untitled" (no silent discard).
  */
 function hold(id: number, patch: PositionPatch, hint: StepHint | null = null) {
-  const before = activities.value.find((a) => a.id === id);
-  if (!before) return;
-  const after: ActivityObject = { ...before, ...patch };
-  activities.value = sortActivities(activities.value.map((a) => (a.id === id ? after : a)));
-  if (justCreatedId.value === id) justCreatedId.value = null;
-  holdStep(HOME_HISTORY, `activity:${id}`, { rows: [{ table: "activity", id, before, after }], plans: [], hint });
+  holdMany([{ id, patch }], id, hint);
+}
+
+/**
+ * Several activities moved as one (a junction in junction mode, V3.4 T65; CP-31): one step in the
+ * session of `ownerId`, the selected one.
+ */
+function holdMany(patches: { id: number; patch: PositionPatch }[], ownerId: number, hint: StepHint | null = null) {
+  const changes: { table: "activity"; id: number; before: ActivityObject; after: ActivityObject }[] = [];
+  let next = activities.value;
+  for (const { id, patch } of patches) {
+    const before = next.find((a) => a.id === id);
+    if (!before) continue;
+    const after: ActivityObject = { ...before, ...patch };
+    next = next.map((a) => (a.id === id ? after : a));
+    changes.push({ table: "activity", id, before, after });
+    if (justCreatedId.value === id) justCreatedId.value = null;
+  }
+  if (changes.length === 0) return;
+  activities.value = sortActivities(next);
+  holdStep(HOME_HISTORY, `activity:${ownerId}`, { rows: changes, plans: [], hint });
 }
 
 /**
@@ -235,6 +250,7 @@ export function useActivities() {
     dismiss,
     update,
     hold,
+    holdMany,
     startDoing,
     stopDoing,
     remove,

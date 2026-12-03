@@ -196,6 +196,23 @@ describe("step names (Q24)", () => {
     expect(name({ rows: [{ table: "activity", id: 1, before: a, after: null }], plans: [], hint: null })).toBe('Delete "Reading"');
   });
 
+  test("a junction moved as a whole: both activities, the selected one first, by its station's move (T65 Q42, Q63)", () => {
+    const b = row({ id: 2, topic: "Writing", start_at: "2026-01-01T10:00:00.000Z", end_at: "2026-01-01T11:00:00.000Z" });
+    const moved = (min: number, extra: ActivityObject[] = []): Step => {
+      const t = (iso: string) => new Date(Date.parse(iso) + min * 60_000).toISOString();
+      const changes = [
+        { table: "activity" as const, id: 1, before: a, after: row({ end_at: t(a.end_at) }) },
+        { table: "activity" as const, id: 2, before: b, after: { ...b, start_at: t(b.start_at) } },
+        ...extra.map((r) => ({ table: "activity" as const, id: r.id, before: r, after: r })),
+      ];
+      return { rows: changes, plans: [], hint: { verb: "junction", ownerId: 2, station: "start" } };
+    };
+    expect(name(moved(-3))).toBe('Junction "Writing" / "Reading" −3 min');
+    expect(name(moved(0))).toBe('Junction "Writing" / "Reading" column');
+    expect(name(moved(5, [row({ id: 3, topic: "Call" })]))).toBe('Junction "Writing" / "Reading" +5 min (+1)');
+    expect(name({ ...moved(5), rows: moved(5).rows.slice(0, 1) })).toBe("Edit (1)"); // never one alone
+  });
+
   test("plans", () => {
     const plan = { id: 3, uuid: "p", name: "Morning", origin_at: "2026-01-01T09:00:00.000Z", updated_at: "x", deleted_at: null, member_ids: [1, 2] };
     const gone = (r: ActivityObject) => ({ table: "activity" as const, id: r.id, before: r, after: null });

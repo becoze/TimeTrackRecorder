@@ -3,7 +3,8 @@
 // buttons each side of a selected row's station, centred on it, in the activity's colour with no
 // container (A · Bare). Left acts on the station, right on the Line. The shell lays them out each frame
 // (`MenusView`); a clicked column stays still until the pointer leaves it, then glides back on the
-// time-change spring. Buttons are named, with tooltips, and out of the Tab order (T64 Q19).
+// time-change spring. Buttons are named, with tooltips, and out of the Tab order (T64 Q19). A greyed
+// button is disabled in Grey; the junction-mode toggle, on, is Red and pressed (Q36, style.md §5).
 import { computed, reactive } from "vue";
 import Icon from "../ui/Icon.vue";
 import type { IconName } from "../ui/iconSet";
@@ -52,6 +53,8 @@ function label(action: MenuAction, station: StationKey): string {
       return "Move (drag)";
     case "spread-up":
       return "Spread up: a 10-minute Line ending here";
+    case "junction":
+      return "Junction mode: move the junction as a whole (double-click)";
     default:
       return "Spread down: a 10-minute Line starting here";
   }
@@ -66,6 +69,7 @@ const GLYPH: Record<MenuAction, IconName> = {
   grip: "grip",
   "spread-up": "spread-up",
   "spread-down": "spread-down",
+  junction: "junction",
 };
 
 interface Column {
@@ -73,6 +77,8 @@ interface Column {
   station: StationKey;
   side: "left" | "right";
   actions: MenuAction[];
+  greyed: MenuAction[];
+  pressed: MenuAction[];
   x: number;
   y: number;
 }
@@ -85,7 +91,8 @@ const columns = computed<Column[]>(() =>
       if (actions.length === 0) return [];
       const key = `${props.view?.id}:${m.station}:${side}`;
       const x = side === "left" ? m.x - MENU_OFFSET_PX - MENU_BUTTON_PX : m.x + MENU_OFFSET_PX;
-      return [{ key, station: m.station, side, actions, x, y: held.get(key) ?? m.y - (actions.length * MENU_BUTTON_PX) / 2 }];
+      const y = held.get(key) ?? m.y - (actions.length * MENU_BUTTON_PX) / 2;
+      return [{ key, station: m.station, side, actions, greyed: m.greyed, pressed: m.pressed, x, y }];
     }),
   ),
 );
@@ -134,7 +141,12 @@ function onPress(c: Column, action: MenuAction, e: PointerEvent) {
         type="button"
         tabindex="-1"
         class="station-menu__btn"
-        :class="{ 'station-menu__btn--grip': action === 'grip' }"
+        :class="{
+          'station-menu__btn--grip': action === 'grip',
+          'station-menu__btn--on': c.pressed.includes(action),
+        }"
+        :disabled="c.greyed.includes(action)"
+        :aria-pressed="action === 'junction' ? c.pressed.includes(action) : undefined"
         :aria-label="label(action, c.station)"
         :title="label(action, c.station)"
         @pointerdown="onPress(c, action, $event)"
@@ -189,5 +201,16 @@ function onPress(c: Column, action: MenuAction, e: PointerEvent) {
 
 .station-menu__btn--grip {
   cursor: grab;
+}
+
+/* Lit when on: an icon in an active state is Red (style.md §5). */
+.station-menu__btn--on {
+  color: var(--color-mark);
+}
+
+.station-menu__btn:disabled {
+  color: var(--color-text-muted);
+  background: transparent;
+  cursor: default;
 }
 </style>

@@ -55,6 +55,7 @@ function fakeScrollEl() {
     down: (x: number, yy: number) => listeners.get("pointerdown")?.(pointer(x, yy)),
     move: (x: number, yy: number) => listeners.get("pointermove")?.(pointer(x, yy)),
     up: (x: number, yy: number) => listeners.get("pointerup")?.(pointer(x, yy)),
+    dbl: (x: number, yy: number) => listeners.get("dblclick")?.(pointer(x, yy)),
   };
 }
 
@@ -709,8 +710,8 @@ describe("useCanvasShell", () => {
       expect(s.shell.menus.value).toEqual({
         id: 1,
         menus: [
-          { station: "start", x: laneSpineX(0), y: menuY(300), left: ["up", "down"], right: ["grip"] },
-          { station: "end", x: laneSpineX(0), y: menuY(420), left: ["up", "down"], right: ["grip"] },
+          { station: "start", x: laneSpineX(0), y: menuY(300), left: ["up", "down"], right: ["grip"], greyed: [], pressed: [] },
+          { station: "end", x: laneSpineX(0), y: menuY(420), left: ["up", "down"], right: ["grip"], greyed: [], pressed: [] },
         ],
       });
     });
@@ -718,7 +719,7 @@ describe("useCanvasShell", () => {
     test("Auto: a short Line shows the selected station's menus alone; Home adds Now and play", () => {
       const s = mount([{ ...line, end: 310 }], { nowAbs: () => 2000, canPlay: () => true });
       expect(s.shell.menus.value?.menus).toEqual([
-        { station: "end", x: laneSpineX(0), y: menuY(310), left: ["up", "down", "play", "now"], right: ["grip"] },
+        { station: "end", x: laneSpineX(0), y: menuY(310), left: ["up", "down", "play", "now"], right: ["grip"], greyed: [], pressed: [] },
       ]);
     });
 
@@ -786,7 +787,7 @@ describe("useCanvasShell", () => {
       const doing: string[] = [];
       const s = mount([{ ...line, end: 300 }], { nowAbs: () => 2000, canPlay: () => true, onDoing: (id, a) => doing.push(`${a}:${id}`) });
       expect(s.shell.menus.value?.menus).toEqual([
-        { station: "dot", x: laneSpineX(0), y: menuY(300), left: ["up", "down", "play", "now"], right: ["grip", "spread-up", "spread-down"] },
+        { station: "dot", x: laneSpineX(0), y: menuY(300), left: ["up", "down", "play", "now"], right: ["grip", "spread-up", "spread-down"], greyed: [], pressed: [] },
       ]);
       s.shell.menuAct("dot", "play", false);
       s.shell.menuAct("dot", "spread-up", false);
@@ -822,6 +823,112 @@ describe("useCanvasShell", () => {
       expect(s.persisted).toEqual([{ start: 330, end: 450 }]);
       expect(s.settledColumns).toEqual([{ startCol: 1, endCol: 1, startSlot: 0, endSlot: 0 }]);
       expect(s.shell.selectedStation()).toEqual({ id: 1, station: "start" });
+    });
+
+    describe("junction mode (Q27a–Q65, CP-31)", () => {
+      // A ends where B starts, in column 0: a junction at 420.
+      const pair = (bEnd = 540): Row[] => [
+        { id: 1, start: 300, end: 420, topic: "A", col: [0, 0] },
+        { id: 2, start: 420, end: bEnd, topic: "B", col: [0, 0] },
+      ];
+      /** Mounts the pair; a junction move lands in the rows, as the store's hold would. */
+      const mountPair = (rows: Row[], patch: Partial<CanvasShellOptions<Row>> = {}) => {
+        const groups: { moves: number[][]; owner: string }[] = [];
+        const s = mount(rows, {
+          persistGroup: (moves, owner) => {
+            groups.push({ moves: moves.map((m) => [m.id, m.after.startAbs, m.after.endAbs]), owner: `${owner.id}:${owner.station}` });
+            for (const m of moves) Object.assign(rows.find((r) => r.id === m.id)!, { start: m.after.startAbs, end: m.after.endAbs });
+          },
+          ...patch,
+        });
+        return { ...s, groups };
+      };
+      const endMenu = (s: ReturnType<typeof mount>) => s.shell.menus.value?.menus.find((m) => m.station === "end");
+
+      test("a junction station shows the toggle last; on, it is pressed, play and Spread grey, and a second Red ring marks the junction (Q36)", () => {
+        const s = mountPair(pair(), { nowAbs: () => 2000, canPlay: () => true });
+        expect(endMenu(s)).toMatchObject({ left: ["up", "down", "play", "now", "junction"], greyed: [], pressed: [] });
+        s.shell.menuAct("end", "junction", false);
+        runFrames(1);
+        expect(endMenu(s)).toMatchObject({ greyed: ["play"], pressed: ["junction"] });
+        expect(s.log.some((l) => l.startsWith(`arc(${laneSpineX(0)},875,14.75,`))).toBe(true);
+      });
+
+      test("with the mode on, ▲ / ▼ and the keys move the whole junction, each a held step of the selected row (Q35, CP-31)", () => {
+        const s = mountPair(pair());
+        s.shell.menuAct("end", "junction", false);
+        s.shell.menuAct("end", "up", false);
+        s.shell.onStationKey(key("ArrowDown", true));
+        expect(s.groups).toEqual([
+          { moves: [[1, 300, 419], [2, 419, 540]], owner: "1:end" },
+          { moves: [[1, 300, 424], [2, 424, 540]], owner: "1:end" },
+        ]);
+        expect(s.persisted).toEqual([]); // never a one-row move
+        runFrames(1);
+        expect(endMenu(s)?.pressed).toEqual(["junction"]); // the mode follows the junction
+      });
+
+      test("a move stops 5 minutes before a Line would be shorter than 5 minutes; nothing merges (Q40)", () => {
+        const s = mountPair(pair(426));
+        s.shell.menuAct("end", "junction", false);
+        s.shell.menuAct("end", "down", true); // 5 asked, 1 allowed: B keeps 5 minutes
+        s.shell.menuAct("end", "down", false);
+        expect(s.groups.map((g) => g.moves)).toEqual([[[1, 300, 421], [2, 421, 426]]]);
+      });
+
+      test("Now moves the junction to now; a press on the partner's body picks its junction station and keeps the mode (Q35, Q59)", async () => {
+        const sel = ref(1);
+        const rows = pair();
+        const s = mountPair(rows, { nowAbs: () => 400.5, selectedId: () => sel.value, onSelect: (id) => (sel.value = id) });
+        s.shell.menuAct("end", "junction", false);
+        s.shell.menuAct("end", "now", false);
+        expect(s.groups.map((g) => g.moves)).toEqual([[[1, 300, 400], [2, 400, 540]]]);
+        s.scroll.down(laneSpineX(0), y(480));
+        await s.scroll.up(laneSpineX(0), y(480));
+        await flush();
+        runFrames(1);
+        expect(s.shell.selectedStation()).toEqual({ id: 2, station: "start" });
+        expect(s.shell.menus.value?.menus.find((m) => m.station === "start")?.pressed).toEqual(["junction"]);
+      });
+
+      test("Esc turns the mode off, keeps the selection and stops there (Q48); Tab to the other station ends it (Q37)", async () => {
+        const s = mountPair(pair());
+        s.shell.menuAct("end", "junction", false);
+        const stop = vi.fn();
+        s.shell.onStationKey({ ...key("Escape"), stopPropagation: stop } as unknown as KeyboardEvent);
+        runFrames(1);
+        expect(stop).toHaveBeenCalled();
+        expect(endMenu(s)?.pressed).toEqual([]);
+        expect(s.shell.selectedStation()).toEqual({ id: 1, station: "end" });
+
+        s.shell.menuAct("end", "junction", false);
+        s.shell.onStationKey(key("Tab"));
+        await flush();
+        s.shell.onStationKey(key("Tab"));
+        await flush();
+        runFrames(1);
+        expect(endMenu(s)?.pressed).toEqual([]);
+        s.shell.menuAct("end", "up", false); // off: the end alone, pulling the junction apart
+        expect(s.persisted).toEqual([{ start: 300, end: 419 }]);
+      });
+
+      test("a double click on the junction toggles the mode; a plan member greys the toggle and it stays off (Q41, Q65)", () => {
+        const s = mountPair(pair());
+        s.scroll.dbl(laneSpineX(0), y(420));
+        runFrames(1);
+        expect(endMenu(s)?.pressed).toEqual(["junction"]);
+        s.scroll.dbl(laneSpineX(0), y(420));
+        runFrames(1);
+        expect(endMenu(s)?.pressed).toEqual([]);
+
+        scope.stop();
+        const locked = mountPair(pair(), { lockStationTime: (id) => id === 2 });
+        expect(endMenu(locked)?.greyed).toEqual(["junction"]);
+        locked.shell.menuAct("end", "junction", false);
+        locked.scroll.dbl(laneSpineX(0), y(420));
+        runFrames(1);
+        expect(endMenu(locked)?.pressed).toEqual([]);
+      });
     });
   });
 

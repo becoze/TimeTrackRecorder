@@ -1,10 +1,11 @@
 // The station menus (V3.4 T65): which buttons a station shows, where each action puts it, and when
 // both stations of the selected Line show theirs. Plain maths on one row's span; the shell turns the
 // results into a held move (T68), the component draws the buttons (T64's pick: A · Bare, Auto, centred).
+import type { JunctionFacts } from "./junctionMode";
 import { placeStation, type StationKey, type StationSpan } from "./stationMoves";
 
-/** A menu button, in the order it shows (T64 Q15). */
-export type MenuAction = "up" | "down" | "play" | "pause" | "now" | "grip" | "spread-up" | "spread-down";
+/** A menu button, in the order it shows (T64 Q15); `junction` toggles junction mode (Q27a). */
+export type MenuAction = "up" | "down" | "play" | "pause" | "now" | "grip" | "spread-up" | "spread-down" | "junction";
 
 /** What a station's menus depend on. */
 export interface MenuFacts {
@@ -17,10 +18,19 @@ export interface MenuFacts {
   clock: boolean;
   /** Doing may start here (`canStartDoing`): no play on a future activity or a plan member (Q15). */
   canPlay: boolean;
+  /** The station is in a junction: its mode's facts (Q36); absent otherwise. */
+  junction?: JunctionFacts | null;
 }
 
-/** A station's two columns: left acts on the station, right on the Line (Q9, Q12, Q13, Q15, Q16). */
-export function menuColumns(f: MenuFacts): { left: MenuAction[]; right: MenuAction[] } {
+/** A station's buttons: two columns, and which of them are greyed or pressed. */
+export interface MenuColumns {
+  left: MenuAction[];
+  right: MenuAction[];
+  greyed: MenuAction[];
+  pressed: MenuAction[];
+}
+
+function baseColumns(f: MenuFacts): { left: MenuAction[]; right: MenuAction[] } {
   // A Doing can always be stopped, a plan member's too (its times stay the plan's).
   if (f.running && f.station === "end") return { left: ["pause"], right: ["grip"] };
   if (f.timesLocked) return { left: [], right: ["grip"] };
@@ -29,6 +39,22 @@ export function menuColumns(f: MenuFacts): { left: MenuAction[]; right: MenuActi
   if (f.clock && f.station !== "start" && f.canPlay) left.push("play");
   if (f.clock) left.push("now");
   return { left, right };
+}
+
+/**
+ * A station's two columns: left acts on the station, right on the Line (Q9, Q12, Q13, Q15, Q16). A
+ * junction station adds the junction-mode toggle last on the left, greyed when locked, pressed when
+ * on (Q36, Q41, Q52); with the mode on play and Spread grey, and Now when a running start is in it
+ * (Q27b, Q61, Q64).
+ */
+export function menuColumns(f: MenuFacts): MenuColumns {
+  const { left, right } = baseColumns(f);
+  const j = f.junction;
+  if (!j) return { left, right, greyed: [], pressed: [] };
+  left.push("junction");
+  const greyed: MenuAction[] = j.locked ? ["junction"] : [];
+  if (j.on) greyed.push("play", "spread-up", "spread-down", ...(j.nowBlocked ? (["now"] as const) : []));
+  return { left, right, greyed: greyed.filter((a) => left.includes(a) || right.includes(a)), pressed: j.on ? ["junction"] : [] };
 }
 
 /** ▲ / ▼ move 1 minute, with Shift 5, at any zoom (Q22). */

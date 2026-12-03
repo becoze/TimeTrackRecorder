@@ -23,7 +23,9 @@ export type StepHint =
   | { verb: "template"; name: string }
   | { verb: "blank" }
   | { verb: "pomodoro" }
-  | { verb: "import"; name: string };
+  | { verb: "import"; name: string }
+  /** A junction moved as a whole (V3.4 T65 Q42, Q63): named by the selected row and its station there. */
+  | { verb: "junction"; ownerId: number; station: "start" | "end" | "dot" };
 
 export interface Step {
   rows: RowChange[];

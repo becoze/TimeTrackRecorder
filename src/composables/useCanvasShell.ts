@@ -42,6 +42,16 @@ import { dayHeightPx, hourHeightPx, hourLabelStep, showHalfHourTicks, snapStepFo
 import { registerCreateAbort } from "../lib/desktop/homeBack";
 import { placeStation, stationOfZone, type StationColumns, type StationKey, type StationSpan } from "../lib/timeline/stationMoves";
 import { MENU_LABEL_SHIFT_PX, type MenuAction } from "../lib/timeline/stationMenu";
+import {
+  clampShift,
+  junctionFacts,
+  membersAt,
+  pointOf,
+  shiftPoint,
+  type JunctionMember,
+  type JunctionPoint,
+  type JunctionRow,
+} from "../lib/timeline/junctionMode";
 
 /** The camera a canvas scrolls and zooms with (Home: date axis; Group: relative days). */
 export interface CanvasCamera {
@@ -152,6 +162,11 @@ export interface CanvasShellOptions<R> {
   canPlay?: (id: number) => boolean;
   /** Play or pause from a station menu (Home, T65 Q16). */
   onDoing?: (id: number, action: "play" | "pause") => void;
+  /**
+   * A junction moved as a whole (V3.4 T65 junction mode; CP-31): every member's new span, held as one
+   * step in the session of `owner`, the selected station's row.
+   */
+  persistGroup?: (moves: { id: number; before: StationSpan; after: StationSpan }[], owner: SelectedStation) => void;
   hooks?: ShellHooks<R>;
 }
 
@@ -211,12 +226,105 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     invalidate();
   }
 
-  /** A press on an activity picks its station, then selects it. */
+  /**
+   * A press on an activity picks its station, then selects it. With junction mode on, a press on a
+   * member's body or on the junction picks that member's junction station, so the mode stays (Q59).
+   */
   function onSelectHit(id: number, zone: string) {
-    if (zone !== "menu") picked.value = { id, station: stationOfZone(zone, isDotNow(id)) };
+    if (zone !== "menu") {
+      const station = stationOfZone(zone, isDotNow(id));
+      const member = liveJunction()?.members.find((m) => m.id === id);
+      const keeps = member && (zone === "body" || station === member.station);
+      picked.value = { id, station: keeps ? member.station : station };
+    }
     opts.onSelect(id);
     invalidate();
   }
+
+  // ── Junction mode (V3.4 T65 Q27a–Q64; CP-31) ───────────────────────────────
+
+  /** The junction selected as a whole: its point, or null. A selection state, never saved (Q37). */
+  const junctionPoint = ref<JunctionPoint | null>(null);
+
+  /** The rows that may have a station at `abs`: its day's, and the day before's (a Line ending at midnight). */
+  function junctionRows(abs: number): JunctionRow[] {
+    const ids = new Set([...opts.bands.bandAtAbs(abs).entries, ...opts.bands.bandAtAbs(abs - 1).entries].map((en) => en.id));
+    return [...ids].flatMap((id) => {
+      const span = stationSpanOf(id);
+      return span ? [{ id, span, running: span.running, timesLocked: !!opts.lockStationTime?.(id) }] : [];
+    });
+  }
+
+  /** A station's junction: its point and its members (two or more rows), or null. */
+  function junctionOf(id: number, station: StationKey): { point: JunctionPoint; members: JunctionMember[] } | null {
+    const span = stationSpanOf(id);
+    if (!span) return null;
+    const point = pointOf(span, station);
+    const members = membersAt(junctionRows(point.abs), point);
+    return members.length >= 2 && members.some((m) => m.id === id) ? { point, members } : null;
+  }
+
+  const samePoint = (a: JunctionPoint, b: JunctionPoint) => Math.abs(a.abs - b.abs) < 0.01 && a.col === b.col;
+
+  /** The junction in junction mode: on only while the selected station is in it (Q37). */
+  function liveJunction(): { point: JunctionPoint; members: JunctionMember[] } | null {
+    const p = junctionPoint.value;
+    const sel = p ? selectedStation() : null;
+    const j = sel ? junctionOf(sel.id, sel.station) : null;
+    return p && j && samePoint(j.point, p) ? j : null;
+  }
+
+  /** The toggle or a double click (Q27a, Q65): on unless greyed (Q41, Q52); the open session saves first (Q60). */
+  function toggleJunction(id: number, station: StationKey) {
+    const j = junctionOf(id, station);
+    if (!j) return;
+    const on = liveJunction();
+    if (!on && junctionFacts(j.members, false).locked) return;
+    void endSession();
+    junctionPoint.value = on && samePoint(on.point, j.point) ? null : j.point;
+    invalidate();
+  }
+
+  /**
+   * With the mode on, ▲ / ▼, the keys and Now: every member's station at the point moves by `delta`,
+   * as far as the 5-minute rule and the clock allow (Q35, Q40, Q64), held as one step (CP-31).
+   */
+  function moveJunction(delta: number) {
+    const j = liveJunction();
+    const sel = selectedStation();
+    if (!j || !sel) return;
+    const now = opts.nowAbs?.();
+    const allowed = clampShift(j.members, delta, { min: 0, max: opts.clock.maxAbs(), now: now == null ? undefined : Math.floor(now) });
+    if (allowed === 0) return;
+    opts.persistGroup?.(shiftPoint(j.members, allowed), sel);
+    junctionPoint.value = { ...j.point, abs: j.point.abs + allowed };
+    invalidate();
+  }
+
+  /** A double click on a junction station toggles the mode (Q65); elsewhere it is two clicks. */
+  function onDoubleClick(e: MouseEvent) {
+    const el = scrollEl.value;
+    if (!el || manip.value) return;
+    const rect = el.getBoundingClientRect();
+    const hit = hitTest(e.clientX - rect.left, e.clientY - rect.top + el.scrollTop);
+    if (!hit || hit.zone === "menu" || hit.zone === "body") return;
+    const station = stationOfZone(hit.zone, isDotNow(hit.id));
+    const j = junctionOf(hit.id, station);
+    if (!j || (!liveJunction() && junctionFacts(j.members, false).locked)) return;
+    picked.value = { id: hit.id, station };
+    toggleJunction(hit.id, station);
+  }
+
+  // The mode ends when the selection leaves the junction (Q37).
+  watch(
+    () => {
+      const s = selectedStation();
+      return s ? `${s.id}:${s.station}` : "";
+    },
+    () => {
+      if (junctionPoint.value && !liveJunction()) junctionPoint.value = null;
+    },
+  );
 
   // ── Motion: one core, every activity's station coordinates (V3.4 T62 A13) ────────
 
@@ -760,6 +868,14 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     canPlay: opts.canPlay,
     onDoing: opts.onDoing,
     persist: persistMove,
+    junction: (id, station) => {
+      const j = junctionOf(id, station);
+      if (!j) return null;
+      const on = liveJunction();
+      return junctionFacts(j.members, !!on && samePoint(on.point, j.point));
+    },
+    toggleJunction,
+    moveJunction,
   });
 
   /** Where the selected row's stations are shown this frame (view px), or null while the menus hide. */
@@ -797,9 +913,19 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     pickStation(id, station);
   }
 
-  /** ↑ / ↓ and Tab on the canvas or its menus (Q21, Q46); undo's guard, and nothing mid-drag. */
+  /**
+   * ↑ / ↓ and Tab on the canvas or its menus (Q21, Q46); undo's guard, and nothing mid-drag. Esc with
+   * junction mode on turns it off and keeps the selection: the editor never sees it (Q48).
+   */
   function onStationKey(e: KeyboardEvent) {
     if (manip.value != null || overlayOwnsKeys()) return;
+    if (e.key === "Escape" && liveJunction()) {
+      e.preventDefault();
+      e.stopPropagation();
+      junctionPoint.value = null;
+      invalidate();
+      return;
+    }
     if (stationMenus.onKey(e)) invalidate();
   }
 
@@ -917,6 +1043,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
         softJoin: liveSoftJoin(),
         selectedId: opts.selectedId(),
         selectedStation: selectedStation()?.station ?? null,
+        junctionMode: liveJunction()?.point ?? null,
         showHandles,
         stamp: opts.stamp,
         hooks,
@@ -1110,6 +1237,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     el.addEventListener("pointerup", onPointerUp);
     el.addEventListener("pointercancel", onPointerCancel);
     el.addEventListener("pointerleave", onPointerLeave);
+    el.addEventListener("dblclick", onDoubleClick);
     window.addEventListener("keydown", onKeydown, true);
   }
 
@@ -1147,6 +1275,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
       el.removeEventListener("pointerup", onPointerUp);
       el.removeEventListener("pointercancel", onPointerCancel);
       el.removeEventListener("pointerleave", onPointerLeave);
+      el.removeEventListener("dblclick", onDoubleClick);
     }
     window.removeEventListener("keydown", onKeydown, true);
     resizeObserver?.disconnect();

@@ -1,7 +1,8 @@
 // The station menus' state and actions (V3.4 T65 Q28, contract CP-29): one per canvas shell. Each
 // frame the shell hands in where the selected row's stations are shown; `StationMenus.vue` draws the
 // buttons from `view`. ▲ / ▼, the keys, Now and Spread become one held move through the canvas's own
-// store write (T68's position session); play and pause go to the canvas.
+// store write (T68's position session); play and pause go to the canvas. On a junction station the
+// toggle switches junction mode; with it on, ▲ / ▼, the keys and Now move the whole junction (Q35).
 import { shallowRef } from "vue";
 import {
   bothMenusFit,
@@ -13,15 +14,18 @@ import {
   type MenuAction,
   type MenuFacts,
 } from "../lib/timeline/stationMenu";
+import type { JunctionFacts } from "../lib/timeline/junctionMode";
 import type { StationKey, StationSpan } from "../lib/timeline/stationMoves";
 
-/** One station's menus as drawn: where its ring is (view px) and its two columns. */
+/** One station's menus as drawn: where its ring is (view px), its two columns, the greyed and pressed buttons. */
 export interface StationMenuView {
   station: StationKey;
   x: number;
   y: number;
   left: MenuAction[];
   right: MenuAction[];
+  greyed: MenuAction[];
+  pressed: MenuAction[];
 }
 
 /** The selected row's menus this frame. */
@@ -50,6 +54,12 @@ export interface StationMenusHost {
   onDoing?: (id: number, action: "play" | "pause") => void;
   /** One held move of a row (T68). */
   persist(id: number, before: StationSpan, after: StationSpan): void;
+  /** A station's junction-mode facts, or null when it is in no junction (Q36). */
+  junction?: (id: number, station: StationKey) => JunctionFacts | null;
+  /** The toggle or a double click (Q27a, Q65). */
+  toggleJunction?: (id: number, station: StationKey) => void;
+  /** With the mode on: the junction's point moves by `delta` minutes, as one held step (Q35, CP-31). */
+  moveJunction?: (delta: number) => void;
 }
 
 const atStation = (span: StationSpan, station: StationKey) => (station === "end" ? span.endAbs : span.startAbs);
@@ -65,6 +75,7 @@ export function createStationMenus(host: StationMenusHost) {
       running,
       clock: host.nowAbs != null,
       canPlay: host.canPlay?.(id) ?? false,
+      junction: host.junction?.(id, station) ?? null,
     };
   }
 
@@ -107,11 +118,27 @@ export function createStationMenus(host: StationMenusHost) {
     host.persist(id, span, after);
   }
 
-  /** A menu button on a station of the selected row (Q47: the station becomes the selected one first). */
+  /** With the mode on, ▲ / ▼ and Now move the junction (Q35); true when they did. */
+  function actOnJunction(id: number, station: StationKey, span: StationSpan, action: MenuAction, shift: boolean): boolean {
+    if (!host.junction?.(id, station)?.on) return false;
+    if (action === "up" || action === "down") host.moveJunction?.(nudgeMinutes(action, shift));
+    else if (action === "now") {
+      const now = host.nowAbs?.();
+      if (now != null) host.moveJunction?.(Math.floor(now) - atStation(span, station));
+    } else return false;
+    return true;
+  }
+
+  /** A menu button on a station of the selected row (Q47: the station becomes the selected one first); a greyed one does nothing. */
   function act(id: number, station: StationKey, action: MenuAction, shift = false) {
     const span = host.span(id);
-    if (!span) return;
+    if (!span || menuColumns(facts(id, station, span.running)).greyed.includes(action)) return;
     host.pick(id, station);
+    if (action === "junction") {
+      host.toggleJunction?.(id, station);
+      return;
+    }
+    if (actOnJunction(id, station, span, action, shift)) return;
     if (action === "up" || action === "down") {
       moveTo(id, station, span, atStation(span, station) + nudgeMinutes(action, shift));
     } else if (action === "now") {
@@ -134,7 +161,7 @@ export function createStationMenus(host: StationMenusHost) {
     if (e.key === "ArrowUp" || e.key === "ArrowDown") {
       e.preventDefault();
       const action = e.key === "ArrowUp" ? "up" : "down";
-      if (s.cols.left.includes(action)) act(s.sel.id, s.sel.station, action, e.shiftKey);
+      if (s.cols.left.includes(action) && !s.cols.greyed.includes(action)) act(s.sel.id, s.sel.station, action, e.shiftKey);
       return true;
     }
     if (e.key === "Tab" && s.sel.station !== "dot") {

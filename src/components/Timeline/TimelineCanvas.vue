@@ -5,7 +5,7 @@ import CanvasViewport from "./CanvasViewport.vue";
 import NowCluster from "./NowCluster.vue";
 import StationMenus from "./StationMenus.vue";
 import { useActivities } from "../../composables/useActivities";
-import { useCanvasShell, type DropCommit, type ShellHooks } from "../../composables/useCanvasShell";
+import { useCanvasShell, type DropCommit, type SelectedStation, type ShellHooks } from "../../composables/useCanvasShell";
 import { useCreateMethod } from "../../composables/useCreateMethod";
 import { useNowCluster } from "../../composables/useNowCluster";
 import { usePlans } from "../../composables/usePlans";
@@ -55,7 +55,7 @@ import {
 } from "../../lib/timeline/timeMath";
 import type { ActivityObject } from "../../lib/models/types";
 import type { StepHint } from "../../lib/history/step";
-import { stationFields } from "../../lib/timeline/stationMoves";
+import { stationFields, type StationSpan } from "../../lib/timeline/stationMoves";
 import {
   buildDayIndex,
   dayEntriesFrom,
@@ -84,6 +84,7 @@ const {
   select,
   dismiss,
   hold,
+  holdMany,
   startDoing,
   stopDoing,
   showSaveError,
@@ -182,17 +183,23 @@ function storedSpanAbs(ao: ActivityObject): AbsSpan {
  * session (V3.4 T62; T68): saved once when the user stops moving it.
  */
 function holdSpan(settled: DropCommit, hint: StepHint | null) {
-  const encoded = encodeAbsSpan(settled.commitStartAbs, settled.commitEndAbs);
-  const live = activities.value.find((a) => a.id === settled.id);
-  hold(
-    settled.id,
-    {
-      start_at: encoded.start_at,
-      end_at: live && isDoingEnd(live.end_at) ? DOING_END : encoded.end_at,
-      ...stationFields(settled),
-    },
-    hint,
-  );
+  hold(settled.id, { ...spanFields(settled.id, settled.commitStartAbs, settled.commitEndAbs), ...stationFields(settled) }, hint);
+}
+
+/** A span as an activity's fields: a Doing's open end stays open. */
+function spanFields(id: number, startAbs: number, endAbs: number) {
+  const encoded = encodeAbsSpan(startAbs, endAbs);
+  const live = activities.value.find((a) => a.id === id);
+  return { start_at: encoded.start_at, end_at: live && isDoingEnd(live.end_at) ? DOING_END : encoded.end_at };
+}
+
+/** A junction moved as a whole (V3.4 T65 junction mode; CP-31): every member in one held step. */
+function holdJunction(moves: { id: number; after: StationSpan }[], owner: SelectedStation) {
+  const patches = moves.map(({ id, after }) => ({
+    id,
+    patch: { ...spanFields(id, after.startAbs, after.endAbs), ...stationFields({ columns: after, turnMin: after.turnMin }) },
+  }));
+  holdMany(patches, owner.id, { verb: "junction", ownerId: owner.id, station: owner.station });
 }
 
 
@@ -485,6 +492,7 @@ const shell = useCanvasShell<ActivityObject>({
   persistColumns: async (id, columns) => {
     hold(id, stationFields({ columns }));
   },
+  persistGroup: holdJunction,
   persistSettle: async (settled) => {
     const instanceId = linkOf(settled.id);
     if (instanceId != null) {

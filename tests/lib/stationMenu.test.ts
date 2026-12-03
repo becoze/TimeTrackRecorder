@@ -19,11 +19,13 @@ const limits = { min: 0, max: 10_000 };
 
 describe("menuColumns (Q9, Q10, Q12, Q13, Q15, Q16)", () => {
   test("Home: the order of T64 Q15; play on an end and a Dot, never a start", () => {
-    expect(menuColumns({ ...home, station: "start" })).toEqual({ left: ["up", "down", "now"], right: ["grip"] });
-    expect(menuColumns({ ...home, station: "end" })).toEqual({ left: ["up", "down", "play", "now"], right: ["grip"] });
+    expect(menuColumns({ ...home, station: "start" })).toEqual({ left: ["up", "down", "now"], right: ["grip"], greyed: [], pressed: [] });
+    expect(menuColumns({ ...home, station: "end" })).toEqual({ left: ["up", "down", "play", "now"], right: ["grip"], greyed: [], pressed: [] });
     expect(menuColumns({ ...home, station: "dot" })).toEqual({
       left: ["up", "down", "play", "now"],
       right: ["grip", "spread-up", "spread-down"],
+      greyed: [],
+      pressed: [],
     });
   });
 
@@ -32,14 +34,14 @@ describe("menuColumns (Q9, Q10, Q12, Q13, Q15, Q16)", () => {
   });
 
   test("a running Doing: its end shows pause alone, a plan member's too; its start keeps ▲ / ▼ and Now", () => {
-    expect(menuColumns({ ...home, station: "end", running: true })).toEqual({ left: ["pause"], right: ["grip"] });
-    expect(menuColumns({ ...home, station: "end", running: true, timesLocked: true })).toEqual({ left: ["pause"], right: ["grip"] });
+    expect(menuColumns({ ...home, station: "end", running: true })).toEqual({ left: ["pause"], right: ["grip"], greyed: [], pressed: [] });
+    expect(menuColumns({ ...home, station: "end", running: true, timesLocked: true })).toEqual({ left: ["pause"], right: ["grip"], greyed: [], pressed: [] });
     expect(menuColumns({ ...home, station: "start", running: true }).left).toEqual(["up", "down", "now"]);
   });
 
   test("a plan member: no left column, no Spread; the grip moves the plan", () => {
     for (const station of ["start", "end", "dot"] as const) {
-      expect(menuColumns({ ...home, station, timesLocked: true })).toEqual({ left: [], right: ["grip"] });
+      expect(menuColumns({ ...home, station, timesLocked: true })).toEqual({ left: [], right: ["grip"], greyed: [], pressed: [] });
     }
   });
 
@@ -47,7 +49,36 @@ describe("menuColumns (Q9, Q10, Q12, Q13, Q15, Q16)", () => {
     expect(menuColumns({ ...home, station: "dot", clock: false })).toEqual({
       left: ["up", "down"],
       right: ["grip", "spread-up", "spread-down"],
+      greyed: [],
+      pressed: [],
     });
+  });
+});
+
+describe("the junction-mode toggle (Q27b, Q36, Q41, Q52, Q61, Q64)", () => {
+  const off = { on: false, locked: false, nowBlocked: false };
+
+  test("last on the left of a junction station; greyed when locked, even on a plan member", () => {
+    expect(menuColumns({ ...home, station: "end", junction: off })).toEqual({
+      left: ["up", "down", "play", "now", "junction"],
+      right: ["grip"],
+      greyed: [],
+      pressed: [],
+    });
+    expect(menuColumns({ ...home, station: "start", timesLocked: true, junction: { ...off, locked: true } })).toEqual({
+      left: ["junction"],
+      right: ["grip"],
+      greyed: ["junction"],
+      pressed: [],
+    });
+  });
+
+  test("on: pressed; play and Spread grey, and Now with a running start in it", () => {
+    expect(menuColumns({ ...home, station: "dot", junction: { ...off, on: true } })).toMatchObject({
+      greyed: ["play", "spread-up", "spread-down"],
+      pressed: ["junction"],
+    });
+    expect(menuColumns({ ...home, station: "end", junction: { ...off, on: true, nowBlocked: true } }).greyed).toEqual(["play", "now"]);
   });
 });
 

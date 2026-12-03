@@ -12,7 +12,7 @@ import { maxLabelWidth, type LabelObstacle } from "../labelLayout";
 import { stretchOf, xAtY, type Pt } from "../linePath";
 import { labelSpineX, railOf, stationsOf, type ColumnsOf, type ShownX, type Stations } from "./stations";
 import { crossingMarks, slotsOf, stationMarks, stationShapes, type BandRun, type BandStation, type DrawnLine, type StationShape } from "./stationLooks";
-import { EDGE_W, paintAlong, paintCapsule, paintInsetStop, paintShapeSelection, paintSmallRing } from "./paintStops";
+import { EDGE_W, paintAlong, paintCapsule, paintInsetStop, paintJunctionModeRing, paintShapeSelection, paintSmallRing } from "./paintStops";
 import { paintStationRing } from "./paintStation";
 import { durationText, labelHeight, paintLabel, ROW_PX, stackLabels, twoRows, type LabelPaint, type LabelRow, type LabelSlot } from "./labelPass";
 import type { GridDay, LoadInSlot } from "./axisLoadIn";
@@ -202,6 +202,8 @@ export interface BodyContext<R> {
   selectedId: number | null;
   /** The selected row's station (V3.4 T65 Q2): only it wears the Red ring. */
   selectedStation?: "start" | "end" | "dot" | null;
+  /** Junction mode's point (absolute minutes, column): its junction wears a second Red ring (T65 Q36). */
+  junctionMode?: { abs: number; col: number } | null;
   showHandles: (id: number) => boolean;
   /** Time stamp for absolute minutes (Home: wall clock; Group: relative). */
   stamp: (abs: number) => string;
@@ -465,8 +467,19 @@ function selectedIn<R>(bc: BodyContext<R>, shape: StationShape): BandStation | u
   );
 }
 
+/** The shape is the junction in junction mode (T65 Q36, Q87). */
+function inJunctionMode<R>(band: LaneBand<R>, bc: BodyContext<R>, shape: StationShape): boolean {
+  const p = bc.junctionMode;
+  return !!p && shape.ids.size > 1 && shape.members.some((s) => Math.abs(s.minutes + band.dayStartAbs - p.abs) < 0.01 && s.col === p.col);
+}
+
 /** One shape: a junction's ring as before; a ring a mark ran under, drawn again on top; a stop, small Dot or capsule. */
 function paintShape<R>(frame: PaintFrame, band: LaneBand<R>, bc: BodyContext<R>, shape: StationShape, covered: boolean) {
+  paintShapeLook(frame, band, bc, shape, covered);
+  if (inJunctionMode(band, bc, shape)) paintJunctionModeRing(frame.ctx, shape, frame.c.select);
+}
+
+function paintShapeLook<R>(frame: PaintFrame, band: LaneBand<R>, bc: BodyContext<R>, shape: StationShape, covered: boolean) {
   const { ctx, c } = frame;
   if (shape.look === "ring") {
     if (shape.node) {

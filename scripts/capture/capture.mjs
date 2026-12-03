@@ -497,6 +497,18 @@ async function homeScenes(page, manifest, dir) {
     await page.mouse.click(c.x(0), c.y(hm("11:00")));
     await page.mouse.move(c.x(4), c.y(hm("13:00")));
   });
+  // Junction mode (V3.4 T65 Q66): Morning run's end and Deep work's start at 08:00, double-clicked:
+  // the toggle lit Red, a second Red ring round the junction, play greyed. Esc turns it off after.
+  await scene(page, dir, "home-junction-mode", async () => {
+    const c = await openPointer();
+    await page.mouse.dblclick(c.x(0), c.y(hm("08:00")));
+    await sleep(300);
+    await page.mouse.move(c.x(4), c.y(hm("13:00")));
+    return async () => {
+      await page.keyboard.press("Escape");
+      await sleep(300);
+    };
+  });
   // Sub-lanes (V3.4 T69): Standup dropped just right of Deep work, in its column: it takes the right
   // slot, its stations inset stops; undone afterwards, so the scenes after see the fixture as it was.
   await scene(page, dir, "home-sub-lanes", async () => {

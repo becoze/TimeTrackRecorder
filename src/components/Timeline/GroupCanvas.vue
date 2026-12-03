@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import CanvasViewport from "./CanvasViewport.vue";
 import StationMenus from "./StationMenus.vue";
-import { useCanvasShell, type DropCommit } from "../../composables/useCanvasShell";
+import { useCanvasShell, type DropCommit, type SelectedStation } from "../../composables/useCanvasShell";
 import { useGroupCreateMethod } from "../../composables/useGroupCreateMethod";
 import { useGroupMembers } from "../../composables/useGroupMembers";
 import { groupHistory } from "../../composables/canvasHistory";
@@ -17,7 +17,7 @@ import { formatRelHourLabel, formatRelStamp } from "../../lib/timeline/relAxis";
 import { MINUTES_PER_DAY } from "../../lib/timeline/timeMath";
 import type { GroupTemplateMember } from "../../lib/models/types";
 import type { StepHint } from "../../lib/history/step";
-import { stationFields } from "../../lib/timeline/stationMoves";
+import { stationFields, type StationSpan } from "../../lib/timeline/stationMoves";
 
 const props = defineProps<{
   groupId: number;
@@ -38,7 +38,7 @@ const canvasEl = computed(() => host.value?.canvasEl ?? null);
 
 const camera = useGroupSandboxCamera();
 const { contentHeight, spacerPx, yAtAbs, absAtY, resetSession, jumpToDay } = camera;
-const { create: createMember, hold: holdMember } = useGroupMembers();
+const { create: createMember, hold: holdMember, holdMany: holdMembers } = useGroupMembers();
 
 function clampAbs(minutes: number): number {
   return Math.min(GROUP_MAX_ABS_MIN, Math.max(0, minutes));
@@ -134,9 +134,23 @@ const groupGrid: GridStyle = {
 
 /** A settled move or resize, with a drop's columns and bend, held in the member's position session (V3.4 T68, T65). */
 function holdSpan(settled: DropCommit, hint: StepHint | null) {
-  const start = clampAbs(Math.min(settled.commitStartAbs, settled.commitEndAbs));
-  const end = clampAbs(Math.max(settled.commitStartAbs, settled.commitEndAbs));
-  holdMember(settled.id, { offset_min: start, duration_min: Math.max(0, end - start), ...stationFields(settled) }, hint);
+  holdMember(settled.id, { ...memberSpan(settled.commitStartAbs, settled.commitEndAbs), ...stationFields(settled) }, hint);
+}
+
+/** A span as a member's fields, inside the workspace. */
+function memberSpan(a: number, b: number) {
+  const start = clampAbs(Math.min(a, b));
+  const end = clampAbs(Math.max(a, b));
+  return { offset_min: start, duration_min: Math.max(0, end - start) };
+}
+
+/** A junction moved as a whole (V3.4 T65 junction mode; CP-31): every member in one held step. */
+function holdJunction(moves: { id: number; after: StationSpan }[], owner: SelectedStation) {
+  const patches = moves.map(({ id, after }) => ({
+    id,
+    patch: { ...memberSpan(after.startAbs, after.endAbs), ...stationFields({ columns: after, turnMin: after.turnMin }) },
+  }));
+  holdMembers(patches, owner.id, { verb: "junction", ownerId: owner.id, station: owner.station });
 }
 
 const shell = useCanvasShell<GroupTemplateMember>({
@@ -189,6 +203,7 @@ const shell = useCanvasShell<GroupTemplateMember>({
   persistColumns: async (id, columns) => {
     holdMember(id, stationFields({ columns }));
   },
+  persistGroup: holdJunction,
   persistSettle: async (settled) => {
     const partner = settled.joinedTo == null ? undefined : props.members.find((m) => m.id === settled.joinedTo);
     holdSpan(settled, partner ? { verb: "join", partner } : null);

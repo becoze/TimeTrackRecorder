@@ -160,11 +160,24 @@ async function update(id: number, patch: MemberPatch, opts: RecordOptions = {}):
 
 /** A canvas move of a member, held (V3.4 T68): shown at once, saved when the user stops moving it. */
 function hold(id: number, patch: MemberPosition, hint: StepHint | null = null) {
-  const before = rows.value.find((r) => r.id === id);
-  if (!before || groupId.value == null) return;
-  const after: GroupTemplateMember = { ...before, ...patch };
-  rows.value = sortRows(rows.value.map((r) => (r.id === id ? after : r)));
-  holdStep(groupHistory(groupId.value), `member:${id}`, { rows: [{ table: "member", id, before, after }], plans: [], hint });
+  holdMany([{ id, patch }], id, hint);
+}
+
+/** Several members moved as one (a junction in junction mode, V3.4 T65; CP-31): one step in the session of `ownerId`. */
+function holdMany(patches: { id: number; patch: MemberPosition }[], ownerId: number, hint: StepHint | null = null) {
+  if (groupId.value == null) return;
+  const changes: { table: "member"; id: number; before: GroupTemplateMember; after: GroupTemplateMember }[] = [];
+  let next = rows.value;
+  for (const { id, patch } of patches) {
+    const before = next.find((r) => r.id === id);
+    if (!before) continue;
+    const after: GroupTemplateMember = { ...before, ...patch };
+    next = next.map((r) => (r.id === id ? after : r));
+    changes.push({ table: "member", id, before, after });
+  }
+  if (changes.length === 0) return;
+  rows.value = sortRows(next);
+  holdStep(groupHistory(groupId.value), `member:${ownerId}`, { rows: changes, plans: [], hint });
 }
 
 async function remove(id: number): Promise<void> {
@@ -215,6 +228,7 @@ export function useGroupMembers() {
     addPomodoro,
     update,
     hold,
+    holdMany,
     remove,
     saveAsTemplate,
     dropTags,

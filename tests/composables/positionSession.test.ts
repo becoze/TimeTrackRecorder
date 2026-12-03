@@ -99,6 +99,26 @@ describe("one session, one write, one step (Q1, Q10)", () => {
     await homeMatchesDb();
   });
 
+  test("a junction moved as a whole: every member in one batch and one step, named for it, undone as one (T65, CP-31)", async () => {
+    const a = await seed("A");
+    const b = await createActivity({ start_at: E, end_at: by(E, 60), topic: "B", start_col: 0, end_col: 0 });
+    await useActivities().refresh();
+    const hint = { verb: "junction" as const, ownerId: a.id, station: "end" as const };
+    const move = (min: number) =>
+      useActivities().holdMany([{ id: a.id, patch: { end_at: by(E, min) } }, { id: b.id, patch: { start_at: by(E, min) } }], a.id, hint);
+    const calls = await callsOf(async () => {
+      move(-1);
+      move(-3);
+      await endSession();
+    });
+    expect(calls).toEqual(["db_batch"]);
+    expect(names()).toEqual(['Junction "A" / "B" −3 min']);
+    await homeMatchesDb();
+    await H.undo(HOME_HISTORY);
+    expect((await listActivities()).map((r) => [r.end_at, r.start_at])).toEqual([[E, S], [by(E, 60), E]]);
+    await homeMatchesDb();
+  });
+
   test("a new hold while the save is in flight keeps the newer value", async () => {
     const a = await seed();
     nudge(a.id, 5);
@@ -240,6 +260,21 @@ describe("plans and the sandbox", () => {
     expect(usePlans().plans.value[0].origin_at).toBe(S);
     expect(names()).toEqual([]);
     await homeMatchesDb();
+  });
+
+  test("a sandbox junction: its members in one batch and one step (T65, CP-31)", async () => {
+    const { g, m } = await openGroupWithMember();
+    await insertMember(g.id, { topic: "Rest", colour: "#222222", note: null, category_ids: [], offset_min: 30, duration_min: 30 });
+    await useGroupMembers().refresh();
+    const rest = useGroupMembers().rows.value.find((r) => r.topic === "Rest")!;
+    const calls = await callsOf(async () => {
+      useGroupMembers().holdMany([{ id: m.id, patch: { duration_min: 25 } }, { id: rest.id, patch: { offset_min: 25, duration_min: 35 } }], m.id, { verb: "junction", ownerId: m.id, station: "end" });
+      useGroupMembers().holdMany([{ id: 999, patch: { offset_min: 1 } }], m.id); // a row it doesn't hold: nothing
+      await endSession();
+    });
+    expect(calls).toEqual(["db_batch"]);
+    expect(names(groupHistory(g.id))).toEqual(['Junction "Run" / "Rest" −5 min']);
+    expect(useGroupMembers().rows.value).toEqual(await listLiveMembers(g.id));
   });
 
   test("a sandbox member: one batch, the group stamped, its own history", async () => {

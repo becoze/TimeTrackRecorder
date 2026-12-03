@@ -121,10 +121,29 @@ function planName(step: Step): StepName | null {
   return null;
 }
 
+/**
+ * A junction moved as a whole (V3.4 T65 Q42, Q63): "Junction [AO] / [AO] +3 min", the selected row
+ * first, by how far its station there moved; "… column" when only columns changed; "(+1)" for each
+ * activity past two.
+ */
+function junctionName(step: Step, ownerId: number, station: "start" | "end" | "dot"): StepName {
+  const live = step.rows.filter((c) => c.before && c.after);
+  const owner = live.find((c) => c.id === ownerId) ?? live[0];
+  const other = live.find((c) => c !== owner);
+  if (!owner?.before || !owner.after || !other?.after) return [`Edit (${step.rows.length})`];
+  const a = span(owner.before);
+  const b = span(owner.after);
+  const moved = station === "end" && a.end != null && b.end != null ? b.end - a.end : b.start - a.start;
+  const extra = live.length > 2 ? ` (+${live.length - 2})` : "";
+  const amount = moved === 0 ? " column" : ` ${formatAmount(moved)}`;
+  return ["Junction ", { ao: aoRef(owner.after) }, " / ", { ao: aoRef(other.after) }, amount + extra];
+}
+
 /** The name of a step, from its changes and the caller's hint (T63 Q24). */
 export function stepName(step: Step, tag: (id: number) => string): StepName {
   const fromPlan = planName(step);
   if (fromPlan) return fromPlan;
+  if (step.hint?.verb === "junction") return junctionName(step, step.hint.ownerId, step.hint.station);
   if (step.hint?.verb === "pomodoro") return [`Add Pomodoro (${step.rows.length})`];
   if (step.hint?.verb === "import") return [`Import ${step.hint.name}`];
   if (step.rows.length === 1) return oneRowName(step.rows[0], step, tag);
