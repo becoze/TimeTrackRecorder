@@ -2,7 +2,7 @@
 // used to clone: colours, axis load-in, stored columns, release settle, cursor, rAF loop, scroll and
 // wheel, hit test, commit and the paint order. A canvas differs only by its options: its lane
 // bands, grid style, clock, stores and the paint hooks for its own chrome.
-import { onUnmounted, ref, toRaw, watch, type Ref } from "vue";
+import { computed, onUnmounted, ref, toRaw, watch, type Ref } from "vue";
 import { useCanvasGestures, type GestureHost } from "./useCanvasGestures";
 import { useCanvasMotion } from "./useCanvasMotion";
 import { endSession } from "./positionSession";
@@ -42,6 +42,11 @@ import { dayHeightPx, hourHeightPx, hourLabelStep, showHalfHourTicks, snapStepFo
 import { registerCreateAbort } from "../lib/desktop/homeBack";
 import { placeStation, stationOfZone, type StationColumns, type StationKey, type StationSpan } from "../lib/timeline/stationMoves";
 import { MENU_LABEL_SHIFT_PX, type MenuAction } from "../lib/timeline/stationMenu";
+import { canPick, ghostPath, joinCandidates, type JoinCandidate, type JoinKind, type JoinRow } from "../lib/timeline/joinPicker";
+import { GHOST_DIM, ghostAt, paintGhostLines, paintGhostRings, type GhostPaint } from "../lib/timeline/canvasKit/joinGhosts";
+import { RING_R } from "../lib/timeline/canvasKit/stationLooks";
+import { distanceToPath, type Pt } from "../lib/timeline/linePath";
+import { formatAmount } from "../lib/history/stepName";
 import {
   carryBy,
   clampCarry,
@@ -318,6 +323,132 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     if (!j || (!liveJunction() && junctionFacts(j.members, false).locked)) return;
     picked.value = { id: hit.id, station };
     toggleJunction(hit.id, station);
+  }
+
+  // ── The join picker (V3.4 T65 Q14, Q31, Q94–Q106; CP-32) ────────────────────
+
+  /** The open picker: the clicked station and its offers, nearest first. */
+  const joinPicker = ref<{ id: number; station: StationKey; candidates: JoinCandidate[] } | null>(null);
+  /** The ghost under the pointer, -1 for none (Q104). */
+  const joinHover = ref(-1);
+  /** The ghost pressed: its bubble, at the press (view px; Q23 of T64). */
+  const joinChoice = ref<{ index: number; x: number; y: number } | null>(null);
+  /** The ghosts last painted, for their fade after the picker closes (Q97). */
+  let lastGhosts: GhostPaint[] = [];
+
+  /** The rows within 6 hours of `abs`: its day's and the days either side. */
+  function joinRowsNear(abs: number): JoinRow[] {
+    const entries = new Map<number, CanvasEntry<R>>();
+    for (const at of [abs - 360, abs, abs + 360]) for (const en of opts.bands.bandAtAbs(at).entries) entries.set(en.id, en);
+    return [...entries.values()].flatMap((en) => {
+      const span = stationSpanOf(en.id);
+      return span ? [{ id: en.id, span, topic: en.topic || "untitled", running: span.running, timesLocked: !!opts.lockStationTime?.(en.id) }] : [];
+    });
+  }
+
+  /** A click on a station opens its picker when it may join and has offers (Q31, Q94, Q98). */
+  function openJoinPicker(id: number, station: StationKey) {
+    const span = stationSpanOf(id);
+    if (!span) return;
+    const rows = joinRowsNear(station === "end" ? span.endAbs : span.startAbs);
+    const row = rows.find((r) => r.id === id);
+    if (!row || !canPick(row, station, junctionOf(id, station) != null)) return;
+    const inJunction = (rid: number, st: StationKey) => junctionOf(rid, st) != null;
+    const candidates = joinCandidates(row, station, rows, inJunction, (at) => occupantsOf(opts.bands.bandAtAbs(at), id));
+    joinPicker.value = candidates.length > 0 ? { id, station, candidates } : null;
+    joinHover.value = -1;
+    joinChoice.value = null;
+    invalidate();
+  }
+
+  function closeJoinPicker() {
+    if (!joinPicker.value) return;
+    joinPicker.value = null;
+    joinHover.value = -1;
+    joinChoice.value = null;
+    invalidate();
+  }
+
+  /** Each offer's ghost, content px: from the clicked station as shown to where it would land (Q101). */
+  function ghostPaths(dayH: number): { pts: Pt[]; kind: JoinKind }[] {
+    const p = joinPicker.value;
+    const span = p ? stationSpanOf(p.id) : null;
+    if (!p || !span) return [];
+    const shown = displayedX(p.id);
+    const end = p.station === "end";
+    const x = end ? (shown?.endX ?? stationX(span.endCol, span.endSlot)) : (shown?.startX ?? stationX(span.startCol, span.startSlot));
+    const from = { x, y: opts.contentYAtAbs(end ? span.endAbs : span.startAbs, dayH) };
+    return p.candidates.map((c) => ({ kind: c.kind, pts: ghostPath(from, { x: stationX(c.col, c.slot), y: opts.contentYAtAbs(c.abs, dayH) }) }));
+  }
+
+  /**
+   * The ghost under a pointer event, -1 for none: drawn out, and never on the clicked station's ring,
+   * so a press there drags the station (as in the T64 playground).
+   */
+  function ghostIndexAt(e: PointerEvent): number {
+    const el = scrollEl.value;
+    if (!el) return -1;
+    const rect = el.getBoundingClientRect();
+    const dayH = dayHeightPx(camera.zoomPercent.value, Math.max(1, camera.viewportHeight.value));
+    const paths = ghostPaths(dayH);
+    const at = { x: e.clientX - rect.left, y: e.clientY - rect.top + el.scrollTop };
+    const from = paths[0]?.pts[0];
+    if (!from || Math.hypot(at.x - from.x, at.y - from.y) <= RING_R + 4) return -1;
+    const i = ghostAt(paths, at, distanceToPath);
+    return i >= 0 && (lastGhosts[i]?.draw ?? 1) >= 0.95 ? i : -1;
+  }
+
+  /** This frame's ghosts (view px): drawn out one after another, nearest first; a hovered one's stroke growing, the others dimmed (Q97, Q104). */
+  function frameGhosts(frame: PaintFrame): number {
+    const p = joinPicker.value;
+    const fade = motion.ghostFadeFor(p != null);
+    if (p) {
+      const lit = joinChoice.value?.index ?? joinHover.value;
+      lastGhosts = ghostPaths(frame.dayH).map((g, i) => {
+        const key = `${p.id}:${p.station}:${i}`;
+        const draw = motion.ghostDrawFor(key, i * 60);
+        const settled = draw >= 1 ? 1 : 0;
+        return {
+          kind: g.kind,
+          pts: g.pts.map((q) => ({ x: q.x, y: q.y - frame.top })),
+          draw,
+          settle: g.kind === "same" ? motion.ghostToward(`${key}:settle`, settled, 0) : 0,
+          hover: motion.ghostToward(`${key}:hover`, i === lit ? 1 : 0, 0),
+          dim: motion.ghostToward(`${key}:dim`, lit >= 0 && i !== lit ? GHOST_DIM : 1, 1),
+        };
+      });
+    }
+    if (fade <= 0) lastGhosts = [];
+    return fade;
+  }
+
+  let ghostFade = 0;
+  let ghostLinesPainted = false;
+
+  /** The ghosts' Lines, once a frame, in the first band: after its Lines, under every station (as in the T64 playground). */
+  function paintGhostsUnder(frame: PaintFrame) {
+    if (ghostLinesPainted) return;
+    ghostLinesPainted = true;
+    paintGhostLines(frame.ctx, lastGhosts, ghostFade, frame.c.muted);
+  }
+
+  /** The bubble of the pressed ghost (Q105): the partner and its station, the time, how far the clicked station moves. */
+  const joinBubble = computed(() => {
+    const c = joinChoice.value;
+    const cand = c ? joinPicker.value?.candidates[c.index] : undefined;
+    if (!c || !cand) return null;
+    return { x: c.x, y: c.y, topic: cand.topic, station: cand.station, time: opts.stamp(cand.abs).slice(0, 5), amount: formatAmount(cand.amount) };
+  });
+
+  /** The tick: the clicked station onto the partner, one held join (Q32, Q95, Q102). */
+  function joinTick() {
+    const p = joinPicker.value;
+    const c = joinChoice.value;
+    const cand = p && c ? p.candidates[c.index] : undefined;
+    const span = p ? stationSpanOf(p.id) : null;
+    closeJoinPicker();
+    if (!p || !cand || !span) return;
+    persistMove(p.id, span, cand.after, cand.id);
   }
 
   // ── Junction drags (V3.4 T65 Q38, Q39, Q62, Q85–Q89; CP-31) ────────────────
@@ -825,32 +956,31 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     return { ...applySoftJoinSnap(m, band.dayStartAbs, spans, step, aim), ...(partner == null ? {} : { partnerId: partner }) };
   }
 
+  /** A release: a group's drop (junction mode), a click (a start's opens its join picker, Q98), or a drop. */
   async function commitManip(m: ManipState) {
     const group = groupOf(m);
-    if (group) {
-      commitGroup(m, group);
-      manip.value = null;
-      return;
-    }
     const unchanged =
       !m.moved && !m.laneMoved && m.previewStartAbs === m.originStartAbs && m.previewEndAbs === m.originEndAbs;
-    if (!unchanged) {
-      const step = snapStep();
-      const commit = opts.commitSnap?.(m, step) ?? softJoinCommit(m, step);
-      if (m.mode === "resize-start" || m.mode === "resize-end") {
-        settling.add(m.id);
-        commitStation(m, commit);
-        manip.value = null;
-        return;
-      }
-      const sideways = m.laneMoved && (m.mode === "move" || m.mode === "dot");
-      const committed = commit === "skip" ? { startAbs: m.previewStartAbs, endAbs: m.previewEndAbs } : commit;
-      const columns = sideways && m.previewSpineX != null ? dropColumns(m, m.previewSpineX, committed) : null;
-      settling.add(m.id); // from the drag's follow to the drop's settle, without a seam (G2)
-      if (commit !== "skip" && !isParked(m, commit)) saveDrop(m, commit, columns);
-      else if (columns) saveColumns(m.id, columns);
-    }
+    if (group) commitGroup(m, group);
+    else if (!unchanged) commitDrop(m);
+    else if (m.mode === "resize-start") openJoinPicker(m.id, "start");
     manip.value = null;
+  }
+
+  /** A drop: a station's, or a body's (its time through the snap and soft join, its columns if sideways). */
+  function commitDrop(m: ManipState) {
+    const step = snapStep();
+    const commit = opts.commitSnap?.(m, step) ?? softJoinCommit(m, step);
+    settling.add(m.id); // from the drag's follow to the drop's settle, without a seam (G2)
+    if (m.mode === "resize-start" || m.mode === "resize-end") {
+      commitStation(m, commit);
+      return;
+    }
+    const sideways = m.laneMoved && (m.mode === "move" || m.mode === "dot");
+    const committed = commit === "skip" ? { startAbs: m.previewStartAbs, endAbs: m.previewEndAbs } : commit;
+    const columns = sideways && m.previewSpineX != null ? dropColumns(m, m.previewSpineX, committed) : null;
+    if (commit !== "skip" && !isParked(m, commit)) saveDrop(m, commit, columns);
+    else if (columns) saveColumns(m.id, columns);
   }
 
   /** Dropped where it started, on its stored span: nothing to settle or save. */
@@ -913,6 +1043,10 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     rejectCreateAt: opts.rejectCreateAt,
     onCreated: opts.onCreated,
     onCommitManip: commitManip,
+    onPendingEndClick: async (id, zone) => {
+      openJoinPicker(id, stationOfZone(zone, isDotNow(id))); // a click on an end or a Dot (Q98)
+      return true;
+    },
     onManipPreview: () => motion.ensureMotionLoop(),
     onSpecialHit: opts.onSpecialHit,
     blockEndDrag: opts.blockEndDrag,
@@ -956,11 +1090,12 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     };
   }
 
-  /** A station move from a menu or a key: one held move, as a drop (T68). */
-  function persistMove(id: number, before: StationSpan, after: StationSpan) {
+  /** A station move from a menu, a key or the join picker's tick: one held move, as a drop (T68); `joinedTo` names a join. */
+  function persistMove(id: number, before: StationSpan, after: StationSpan, joinedTo?: number) {
     const columnsMoved = !sameColumns(after, before);
     void opts.persistSettle({
       id,
+      ...(joinedTo == null ? {} : { joinedTo }),
       commitStartAbs: after.startAbs,
       commitEndAbs: after.endAbs,
       originStartAbs: before.startAbs,
@@ -992,6 +1127,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     },
     toggleJunction,
     moveJunction,
+    hideRight: (id, station) => joinPicker.value?.id === id && joinPicker.value.station === station,
   });
 
   /** Where the selected row's stations are shown this frame (view px), or null while the menus hide. */
@@ -1035,6 +1171,12 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
    */
   function onStationKey(e: KeyboardEvent) {
     if (manip.value != null || overlayOwnsKeys()) return;
+    if (e.key === "Escape" && joinPicker.value) {
+      e.preventDefault();
+      e.stopPropagation();
+      closeJoinPicker();
+      return;
+    }
     if (e.key === "Escape" && liveJunction()) {
       e.preventDefault();
       e.stopPropagation();
@@ -1161,6 +1303,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
         joinScale: (node) => motion.joinScaleForNode(node),
         labelOpen: (id, open) => motion.labelOpenFor(id, open),
         moving: (id) => manip.value?.id === id || pendingSpans.has(id) || pendingColumns.has(id) || motion.coords.isTravelling(id),
+        afterLines: paintGhostsUnder,
         hoveredId: manip.value ? null : (hoverHit.value?.id ?? null),
         softJoin: liveSoftJoin(),
         selectedId: opts.selectedId(),
@@ -1212,7 +1355,11 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     const bands = opts.bands.paintBands(frame.top, frame.cssH, frame.dayH);
     for (const band of bands) paintGrid(frame, band.days, opts.grid, loadIn.slot);
     paintGuide(frame);
+    ghostFade = frameGhosts(frame);
+    ghostLinesPainted = false;
     for (const band of bands) paintBodies(frame, band);
+    if (!ghostLinesPainted) paintGhostLines(frame.ctx, lastGhosts, ghostFade, frame.c.muted); // no band drew
+    paintGhostRings(frame.ctx, lastGhosts, ghostFade, frame.c.muted); // over the station each would join
     motion.pruneAfterPaint();
     hooks.afterBodies?.(frame);
     paintLiveChrome(frame);
@@ -1295,7 +1442,31 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   function onCanvasPointerDown(e: PointerEvent) {
     scrollCoast.stop();
     focusCanvas();
+    if (joinPicker.value) {
+      const i = ghostIndexAt(e);
+      if (i >= 0) {
+        const el = scrollEl.value!;
+        const rect = el.getBoundingClientRect();
+        joinChoice.value = { index: i, x: e.clientX - rect.left, y: e.clientY - rect.top };
+        e.preventDefault?.();
+        invalidate();
+        return;
+      }
+      closeJoinPicker(); // a press elsewhere (Q98)
+    }
     onPointerDown(e);
+  }
+
+  /** Hovering a ghost strengthens it (Q104). */
+  function onCanvasPointerMove(e: PointerEvent) {
+    if (joinPicker.value) {
+      const i = ghostIndexAt(e);
+      if (i !== joinHover.value) {
+        joinHover.value = i;
+        invalidate();
+      }
+    }
+    onPointerMove(e);
   }
 
   function onWheel(e: WheelEvent) {
@@ -1335,6 +1506,19 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     void endSession(); // the selection left the row: its held moves save (V3.4 T68 rule 4)
     invalidate();
   });
+  // The picker closes when the selection leaves its station, or a drag or a draw begins (Q98).
+  watch(
+    () => {
+      const s = selectedStation();
+      return `${s?.id}:${s?.station}:${!!(manip.value?.moved || preview.value)}`;
+    },
+    () => {
+      const p = joinPicker.value;
+      const s = selectedStation();
+      if (p && (manip.value?.moved || preview.value || s?.id !== p.id || s.station !== p.station)) closeJoinPicker();
+    },
+  );
+
   watch(opts.createMethod, () => {
     if (precision.value.phase !== "idle") abortPrecision();
     invalidate();
@@ -1355,7 +1539,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     el.addEventListener("scroll", onScroll, { passive: true });
     el.addEventListener("wheel", onWheel, { passive: false });
     el.addEventListener("pointerdown", onCanvasPointerDown);
-    el.addEventListener("pointermove", onPointerMove);
+    el.addEventListener("pointermove", onCanvasPointerMove);
     el.addEventListener("pointerup", onPointerUp);
     el.addEventListener("pointercancel", onPointerCancel);
     el.addEventListener("pointerleave", onPointerLeave);
@@ -1393,7 +1577,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
       el.removeEventListener("wheel", onWheel);
       el.removeEventListener("pointerdown", onCanvasPointerDown);
       scrollCoast.dispose();
-      el.removeEventListener("pointermove", onPointerMove);
+      el.removeEventListener("pointermove", onCanvasPointerMove);
       el.removeEventListener("pointerup", onPointerUp);
       el.removeEventListener("pointercancel", onPointerCancel);
       el.removeEventListener("pointerleave", onPointerLeave);
@@ -1423,6 +1607,9 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     displayedX,
     selectedStation,
     menus: stationMenus.view,
+    joinBubble,
+    joinTick,
+    joinCancel: closeJoinPicker,
     menuAct,
     gripDown,
     onStationKey,

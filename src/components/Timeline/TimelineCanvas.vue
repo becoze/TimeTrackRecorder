@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import CanvasViewport from "./CanvasViewport.vue";
 import NowCluster from "./NowCluster.vue";
-import StationMenus from "./StationMenus.vue";
+import StationOverlay from "./StationOverlay.vue";
 import { useActivities } from "../../composables/useActivities";
 import { useCanvasShell, type DropCommit, type SelectedStation, type ShellHooks } from "../../composables/useCanvasShell";
 import { useCreateMethod } from "../../composables/useCreateMethod";
@@ -599,13 +599,7 @@ onUnmounted(() => {
 
 <template>
   <CanvasViewport ref="host" :content-height="contentHeight" @keydown="shell.onStationKey">
-    <StationMenus
-      :view="shell.menus.value"
-      :colour="selectedRow?.colour ?? ''"
-      :topic="selectedRow?.topic || 'untitled'"
-      @act="shell.menuAct"
-      @grip="shell.gripDown"
-    />
+    <StationOverlay :shell="shell" :colour="selectedRow?.colour ?? ''" :topic="selectedRow?.topic || 'untitled'" />
     <NowCluster
       :viewport-y="nowViewportY"
       :visible="clockVisible"

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import CanvasViewport from "./CanvasViewport.vue";
-import StationMenus from "./StationMenus.vue";
+import StationOverlay from "./StationOverlay.vue";
 import { useCanvasShell, type DropCommit, type SelectedStation } from "../../composables/useCanvasShell";
 import { useGroupCreateMethod } from "../../composables/useGroupCreateMethod";
 import { useGroupMembers } from "../../composables/useGroupMembers";
@@ -260,12 +260,6 @@ defineExpose({ abortIncompleteCreate: shell.abortIncompleteCreate });
 
 <template>
   <CanvasViewport ref="host" :content-height="contentHeight" @keydown="shell.onStationKey">
-    <StationMenus
-      :view="shell.menus.value"
-      :colour="selectedRow?.colour ?? ''"
-      :topic="selectedRow?.topic || 'untitled'"
-      @act="shell.menuAct"
-      @grip="shell.gripDown"
-    />
+    <StationOverlay :shell="shell" :colour="selectedRow?.colour ?? ''" :topic="selectedRow?.topic || 'untitled'" />
   </CanvasViewport>
 </template>

@@ -6,6 +6,8 @@ import { useCanvasShell, type CanvasShellOptions } from "../../src/composables/u
 import type { CreateMethod } from "../../src/composables/useCreateMethod";
 import type { CanvasEntry, LaneBand } from "../../src/lib/timeline/canvasKit/bands";
 import { laneSpineX } from "../../src/lib/timeline/canvasKit/laneGeometry";
+import { ghostPath } from "../../src/lib/timeline/joinPicker";
+import { stretchOf } from "../../src/lib/timeline/linePath";
 import { planDragCommit } from "../../src/lib/timeline/planMath";
 import { setSettingsReduceMotion } from "../../src/lib/timeline/spring";
 import { recordingCtx, stubTokens } from "../support/canvas";
@@ -842,6 +844,87 @@ describe("useCanvasShell", () => {
       expect(s.shell.selectedStation()).toEqual({ id: 1, station: "start" });
     });
 
+    describe("the join picker (Q94–Q106, CP-32)", () => {
+      // A ends at 360 in column 0; B starts at 400 in column 1.
+      const two = (): Row[] => [
+        { id: 1, start: 300, end: 360, topic: "A", col: [0, 0] },
+        { id: 2, start: 400, end: 500, topic: "B", col: [1, 1] },
+      ];
+      const mountTwo = (selected: number) => {
+        const joins: number[][] = [];
+        const s = mount(two(), {
+          selectedId: () => selected,
+          persistSettle: async (d) => void joins.push([d.id, d.commitStartAbs, d.commitEndAbs, d.joinedTo ?? -1, d.columns?.startCol ?? -1]),
+        });
+        return { ...s, joins };
+      };
+      const click = async (s: ReturnType<typeof mount>, x: number, yy: number) => {
+        s.scroll.down(x, yy);
+        await s.scroll.up(x, yy);
+        await flush();
+        runFrames(1);
+      };
+      const rightOf = (s: ReturnType<typeof mount>, station: string) => s.shell.menus.value?.menus.find((m) => m.station === station)?.right;
+
+      test("a click on a start opens it; a press on a ghost opens the bubble; the tick joins, one held move (Q32, Q95, Q98, Q105)", async () => {
+        const s = mountTwo(2);
+        await click(s, laneSpineX(1), y(400));
+        expect(rightOf(s, "start")).toEqual([]); // its right column hides (Q23)
+        expect(s.log).toContain("lineWidth=10"); // the chain ghost
+        const path = ghostPath({ x: laneSpineX(1), y: y(400) }, { x: laneSpineX(0), y: y(360) });
+        const len = path.slice(1).reduce((n, p, i) => n + Math.hypot(p.x - path[i].x, p.y - path[i].y), 0);
+        const near = stretchOf(path, 0, len - 10);
+        const at = near[near.length - 1];
+        s.scroll.move(at.x, at.y); // hover
+        s.scroll.down(at.x, at.y);
+        expect(s.shell.joinBubble.value).toMatchObject({ topic: "A", station: "end", time: "t360", amount: "−40 min" });
+        s.shell.joinTick();
+        expect(s.joins).toEqual([[2, 360, 500, 1, 0]]); // onto A's end, in its column: a Join step
+        expect(s.shell.joinBubble.value).toBeNull();
+      });
+
+      test("an end opens it on a click; Esc closes it first; a drag closes it (Q48, Q98)", async () => {
+        const s = mountTwo(1);
+        await click(s, laneSpineX(0), y(360));
+        expect(rightOf(s, "end")).toEqual([]);
+        const stop = vi.fn();
+        s.shell.onStationKey({ ...key("Escape"), stopPropagation: stop } as unknown as KeyboardEvent);
+        runFrames(1);
+        expect(stop).toHaveBeenCalled();
+        expect(rightOf(s, "end")).toEqual(["grip"]);
+
+        await click(s, laneSpineX(0), y(360));
+        expect(rightOf(s, "end")).toEqual([]);
+        s.scroll.down(laneSpineX(0), y(330));
+        s.scroll.move(laneSpineX(0), y(320));
+        runFrames(1);
+        await s.scroll.up(laneSpineX(0), y(320));
+        await flush();
+        runFrames(2);
+        expect(rightOf(s, "end")).toEqual(["grip"]);
+        expect(s.shell.joinBubble.value).toBeNull();
+      });
+
+      test("with the picker open, a press on the clicked station drags it: no bubble (developer image 9)", async () => {
+        const s = mountTwo(2);
+        await click(s, laneSpineX(1), y(400));
+        s.scroll.down(laneSpineX(1), y(400));
+        expect(s.shell.joinBubble.value).toBeNull();
+        s.scroll.move(laneSpineX(1), y(390));
+        runFrames(1);
+        await s.scroll.up(laneSpineX(1), y(390));
+        runFrames(2);
+        await flush();
+        expect(s.joins).toEqual([[2, 390, 500, -1, -1]]); // a plain station drop
+      });
+
+      test("a station with nothing to join opens nothing", async () => {
+        const s = mount([{ id: 1, start: 300, end: 360, topic: "A", col: [0, 0] }]);
+        await click(s, laneSpineX(0), y(300));
+        expect(rightOf(s, "start")).toEqual(["grip"]);
+      });
+    });
+
     describe("junction mode (Q27a–Q65, CP-31)", () => {
       // A ends where B starts, in column 0: a junction at 420.
       const pair = (bEnd = 540): Row[] => [
@@ -1037,6 +1120,49 @@ describe("useCanvasShell", () => {
       s.scroll.move(laneSpineX(4), y(800)); // away
       for (let i = 0; i < 30; i++) frame(s);
       expect(s.log.some((l) => l.startsWith("fillText(2 Hr."))).toBe(false);
+    });
+
+    test("the join picker's ghosts draw out one after another, nearest first, and fade out in 160 ms when it closes (T65 Q97)", async () => {
+      vi.stubGlobal("document", { querySelector: () => null });
+      const s = mountShell(
+        [
+          { id: 1, start: 300, end: 360, topic: "A", col: [0, 0] },
+          { id: 2, start: 250, end: 330, topic: "C", col: [2, 2] },
+          { id: 3, start: 400, end: 500, topic: "B", col: [1, 1] },
+        ],
+        { selectedId: () => 3 },
+      );
+      s.shell.startLoop();
+      frame(s);
+      s.scroll.down(laneSpineX(1), y(400));
+      await s.scroll.up(laneSpineX(1), y(400));
+      await flush();
+      // A chain ghost drawn out waits with a Grey ring where it would join (radius 6.25).
+      const rings = () => s.log.filter((l) => /^arc\([^,]+,[^,]+,6\.25,/.test(l)).length;
+      const seen: number[] = [];
+      for (let i = 0; i < 50; i++) {
+        frame(s);
+        seen.push(rings());
+      }
+      expect(seen[0]).toBe(0); // drawing out
+      expect(seen).toContain(1); // the nearest first...
+      expect(seen[seen.length - 1]).toBe(2); // ...then the next, 60 ms behind
+      for (let i = 0; i < 60; i++) frame(s); // the thin ghosts settle to their 40px, and everything rests (Q108)
+      // Hovered, a darker stroke (40%) grows along the nearest ghost from the clicked station.
+      const ghost = ghostPath({ x: laneSpineX(1), y: y(400) }, { x: laneSpineX(0), y: y(360) });
+      const tip = ghost[ghost.length - 2];
+      s.scroll.move(tip.x, tip.y);
+      const grown = () => s.log.filter((l) => l === "globalAlpha=0.4").length;
+      frame(s);
+      for (let i = 0; i < 30; i++) frame(s);
+      expect(grown()).toBe(1);
+      s.shell.joinTick(); // no ghost pressed: nothing joins
+      expect(s.persisted).toEqual([]);
+      s.shell.onStationKey({ key: "Escape", preventDefault() {}, stopPropagation() {} } as unknown as KeyboardEvent);
+      frame(s);
+      expect(rings()).toBe(2); // fading
+      for (let i = 0; i < 12; i++) frame(s);
+      expect(rings()).toBe(0);
     });
 
     test("a time edit grows on the change spring, slow–fast–slow, and comes to rest", () => {

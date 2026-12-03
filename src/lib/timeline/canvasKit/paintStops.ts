@@ -123,6 +123,12 @@ export function paintAlong(ctx: CanvasRenderingContext2D, pts: Pt[], width: numb
   ctx.lineWidth = width;
   ctx.lineCap = "butt";
   ctx.lineJoin = "round";
+  strokePath(ctx, pts);
+}
+
+/** A polyline stroked in the context's current style (the join picker's ghosts too). */
+export function strokePath(ctx: CanvasRenderingContext2D, pts: Pt[]) {
+  if (pts.length < 2) return;
   ctx.beginPath();
   ctx.moveTo(pts[0].x, pts[0].y);
   for (const p of pts.slice(1)) ctx.lineTo(p.x, p.y);

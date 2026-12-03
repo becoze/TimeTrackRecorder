@@ -509,6 +509,18 @@ async function homeScenes(page, manifest, dir) {
       await sleep(300);
     };
   });
+  // The join picker (V3.4 T65 Q34, Q94): Deep work's end clicked, its ghost Lines to the stations it
+  // may join drawn out; Esc closes it after.
+  await scene(page, dir, "home-join-picker", async () => {
+    const c = await openPointer();
+    await page.mouse.click(c.x(0), c.y(hm("10:30")));
+    await sleep(500);
+    await page.mouse.move(c.x(4), c.y(hm("13:00")));
+    return async () => {
+      await page.keyboard.press("Escape");
+      await sleep(300);
+    };
+  });
   // Sub-lanes (V3.4 T69): Standup dropped just right of Deep work, in its column: it takes the right
   // slot, its stations inset stops; undone afterwards, so the scenes after see the fixture as it was.
   await scene(page, dir, "home-sub-lanes", async () => {

@@ -219,6 +219,13 @@ describe("paintBandBodies: sub-lanes (V3.4 T69)", () => {
     expect(log.filter((l) => l === "lineWidth=2").length).toBeGreaterThan(1); // marks
   });
 
+  test("the join picker's ghosts paint after the Lines and under every station (T65, as the T64 playground)", () => {
+    const log = paint({ afterLines: (f) => f.ctx.fillText("GHOSTS", 0, 0) });
+    const at = log.indexOf("fillText(GHOSTS,0,0)");
+    expect(at).toBeGreaterThan(log.indexOf("lineWidth=10"));
+    expect(at).toBeLessThan(log.findIndex((l) => l.startsWith("arc(") && l.split(",")[2] === "2")); // the first inset stop
+  });
+
   test("a Line still moving wears no marks and makes no crossing edges until it rests (T65 Q92)", () => {
     const moving = paint({ moving: (id) => id === 7 || id === 8 }); // Walk, and Focus under the capsule
     expect(moving.filter((l) => l === "lineWidth=14")).toHaveLength(0);

@@ -60,6 +60,8 @@ export interface StationMenusHost {
   toggleJunction?: (id: number, station: StationKey) => void;
   /** With the mode on: the junction's point moves by `delta` minutes, as one held step (Q35, CP-31). */
   moveJunction?: (delta: number) => void;
+  /** A station whose join picker is open: its right column hides (Q23). */
+  hideRight?: (id: number, station: StationKey) => boolean;
 }
 
 const atStation = (span: StationSpan, station: StationKey) => (station === "end" ? span.endAbs : span.startAbs);
@@ -96,7 +98,9 @@ export function createStationMenus(host: StationMenusHost) {
       const stations: StationKey[] = span.endAbs - span.startAbs < 0.01 ? ["dot"] : ["start", "end"];
       let menus = stations.map((station) => {
         const at = station === "end" ? anchors.end : anchors.start;
-        return { station, x: Math.round(at.x * 10) / 10, y: Math.round(at.y * 10) / 10, ...menuColumns(facts(anchors.id, station, span.running)) };
+        const cols = menuColumns(facts(anchors.id, station, span.running));
+        const right = host.hideRight?.(anchors.id, station) ? [] : cols.right;
+        return { station, x: Math.round(at.x * 10) / 10, y: Math.round(at.y * 10) / 10, ...cols, right };
       });
       if (menus.length === 2 && !bothMenusFit({ y: menus[0].y, h: menuHeight(menus[0]) }, { y: menus[1].y, h: menuHeight(menus[1]) })) {
         menus = menus.filter((m) => m.station === selected);
