@@ -53,7 +53,7 @@ export function placeStation(before: StationSpan, station: "start" | "end", abs:
 }
 
 /** Where the bend sits (absolute minutes): `turnMin` after the start, or the middle. */
-export function bendAbs(span: StationSpan): number {
+export function bendAbs(span: Pick<StationSpan, "startAbs" | "endAbs" | "turnMin">): number {
   const duration = span.endAbs - span.startAbs;
   if (span.turnMin == null) return span.startAbs + duration / 2;
   return span.startAbs + Math.min(duration, Math.max(0, span.turnMin));

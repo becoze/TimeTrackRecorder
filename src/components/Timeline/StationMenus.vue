@@ -55,12 +55,14 @@ function label(action: MenuAction, station: StationKey): string {
       return "Spread up: a 10-minute Line ending here";
     case "junction":
       return "Junction mode: move the junction as a whole (double-click)";
+    case "straighten":
+      return "Straighten the Line";
     default:
       return "Spread down: a 10-minute Line starting here";
   }
 }
 
-const GLYPH: Record<MenuAction, IconName> = {
+const GLYPH: Record<MenuAction, IconName<"canvas">> = {
   up: "up",
   down: "down",
   now: "now",
@@ -70,6 +72,7 @@ const GLYPH: Record<MenuAction, IconName> = {
   "spread-up": "spread-up",
   "spread-down": "spread-down",
   junction: "junction",
+  straighten: "straighten",
 };
 
 interface Column {
@@ -152,7 +155,7 @@ function onPress(c: Column, action: MenuAction, e: PointerEvent) {
         @pointerdown="onPress(c, action, $event)"
         @click="onClick(c, action, $event)"
       >
-        <Icon :name="GLYPH[action]" />
+        <Icon set="canvas" :name="GLYPH[action]" />
       </button>
     </div>
   </div>

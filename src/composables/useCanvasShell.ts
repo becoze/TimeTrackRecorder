@@ -33,14 +33,14 @@ import { snapAbsMinutes } from "../lib/timeline/canvasKit/clock";
 import { applySoftJoinSnap, softJoinContextFromManip, softJoinPartner } from "../lib/timeline/canvasKit/resolveManipCommit";
 import type { Clock, HitResult, HitSpan, ManipState } from "../lib/timeline/canvasKit/types";
 import { createScrollCoast, wheelDeltaPixels } from "../lib/timeline/inertialCoast";
-import { landing, packBand, partsOf, SLOTS, type Occupant } from "../lib/timeline/lineColumns";
+import { landing, packBand, partsOf, SLOTS, straightenSpan, type Occupant } from "../lib/timeline/lineColumns";
 import type { SoftJoinContext } from "../lib/timeline/junctionLayout";
 import type { AoCoords, MotionKind } from "../lib/motion/aoMotion";
 import { laneSpineX, stationX } from "../lib/timeline/canvasKit/laneGeometry";
 import { prefersReducedMotion } from "../lib/timeline/spring";
 import { dayHeightPx, hourHeightPx, hourLabelStep, showHalfHourTicks, snapStepFor } from "../lib/timeline/timeMath";
 import { registerCreateAbort } from "../lib/desktop/homeBack";
-import { placeStation, stationOfZone, type StationColumns, type StationKey, type StationSpan } from "../lib/timeline/stationMoves";
+import { bendAbs, placeStation, stationOfZone, type StationColumns, type StationKey, type StationSpan } from "../lib/timeline/stationMoves";
 import { MENU_LABEL_SHIFT_PX, type MenuAction } from "../lib/timeline/stationMenu";
 import { canPick, ghostPath, joinCandidates, type JoinCandidate, type JoinKind, type JoinRow } from "../lib/timeline/joinPicker";
 import { GHOST_DIM, ghostAt, paintGhostLines, paintGhostRings, type GhostPaint } from "../lib/timeline/canvasKit/joinGhosts";
@@ -116,6 +116,8 @@ export interface DropCommit {
   joinedTo?: number;
   /** A station drop's new bend (V3.4 T65 Q6, Q7); absent = unchanged. */
   turnMin?: number | null;
+  /** A Straighten from the menus (V3.4 T66 Q18): its step is "Straighten for [AO]". */
+  straightened?: true;
 }
 
 /** Paint points a canvas may add to, on top of the body hooks. */
@@ -468,7 +470,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     const span = p ? stationSpanOf(p.id) : null;
     closeJoinPicker();
     if (!p || !cand || !span) return;
-    persistMove(p.id, span, cand.after, cand.id);
+    persistMove(p.id, span, cand.after, { joinedTo: cand.id });
   }
 
   // ── Sort (V3.4 T66; CP-35) ─────────────────────────────────────────────────
@@ -564,7 +566,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
    * pointer once the drag has left its press, keeping their places beside the dragged one. Its column
    * is decided at the drop (Q45).
    */
-  function groupHeld(id: number): { startAbs: number; endAbs: number; startX: number; endX: number } | null {
+  function groupHeld(id: number): { startAbs: number; endAbs: number; startX: number; endX: number; bendMin: number } | null {
     const m = manip.value;
     const g = groupOf(m);
     const mb = g?.members.find((x) => x.id === id);
@@ -580,7 +582,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
       if (g.kind === "carry" || mb.station !== "end") startX += dx;
       if (g.kind === "carry" || mb.station !== "start") endX += dx;
     }
-    return { startAbs: after.startAbs, endAbs: after.endAbs, startX, endX };
+    return { startAbs: after.startAbs, endAbs: after.endAbs, startX, endX, bendMin: bendAbs(after) - after.startAbs };
   }
 
   /**
@@ -709,8 +711,11 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     const startCol = cols.startCol ?? 0;
     const { startX, endX } = heldX(m, stationX(startCol, cols.startSlot), stationX(cols.endCol ?? startCol, cols.endSlot));
     const labelX = menusOn(id) ? MENU_LABEL_SHIFT_PX : 0; // the label makes room for the menus (T64 Q21)
+    const startAbs = Math.min(span.startAbs, span.endAbs);
+    const endAbs = Math.max(span.startAbs, span.endAbs);
+    const bendMin = bendAbs({ startAbs, endAbs, turnMin: stored.turnMin }) - startAbs;
     return {
-      target: { startX, endX, startAbs: Math.min(span.startAbs, span.endAbs), endAbs: Math.max(span.startAbs, span.endAbs), labelX },
+      target: { startX, endX, startAbs, endAbs, labelX, bendMin },
       exactEnd: stored.keepDoing && !m,
       placed: cols.startCol != null,
     };
@@ -729,10 +734,10 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   }
 
   /** Where a row's two stations are shown now, and its label's slide; null for a row not placed yet (drawn in its band's column). */
-  function displayedX(id: number): { startX: number; endX: number; labelX: number } | null {
+  function displayedX(id: number): { startX: number; endX: number; labelX: number; bendMin: number } | null {
     const shown = shownOf(id);
     if (!shown || targetOf(id)?.placed === false) return null;
-    return { startX: shown.startX, endX: shown.endX, labelX: shown.labelX };
+    return { startX: shown.startX, endX: shown.endX, labelX: shown.labelX, bendMin: shown.bendMin };
   }
 
   /** After a store change: re-aim the rows on screen, so a change grows or slides from where it was. */
@@ -1164,12 +1169,12 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     };
   }
 
-  /** A station move from a menu, a key or the join picker's tick: one held move, as a drop (T68); `joinedTo` names a join. */
-  function persistMove(id: number, before: StationSpan, after: StationSpan, joinedTo?: number) {
+  /** A station move from a menu, a key or the join picker's tick: one held move, as a drop (T68); `joinedTo` names a join, `straightened` a Straighten. */
+  function persistMove(id: number, before: StationSpan, after: StationSpan, extra: Pick<DropCommit, "joinedTo" | "straightened"> = {}) {
     const columnsMoved = !sameColumns(after, before);
     void opts.persistSettle({
       id,
-      ...(joinedTo == null ? {} : { joinedTo }),
+      ...extra,
       commitStartAbs: after.startAbs,
       commitEndAbs: after.endAbs,
       originStartAbs: before.startAbs,
@@ -1202,6 +1207,8 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     toggleJunction,
     moveJunction,
     hideRight: (id, station) => joinPicker.value?.id === id && joinPicker.value.station === station,
+    // Among the start's day's rows, as a drop (an overnight Line's other day: MF-77).
+    straighten: (id, before) => persistMove(id, before, straightenSpan(before, occupantsOf(opts.bands.bandAtAbs(before.startAbs), id)), { straightened: true }),
   });
 
   /** Where the selected row's stations are shown this frame (view px), or null while the menus hide. */

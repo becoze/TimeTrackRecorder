@@ -2,7 +2,7 @@
 import { describe, expect, test } from "vitest";
 import { createAoMotion, type AoCoords } from "../../src/lib/motion/aoMotion";
 
-const at = (x: number, startAbs: number, endAbs: number): AoCoords => ({ startX: x, endX: x, startAbs, endAbs, labelX: 0 });
+const at = (x: number, startAbs: number, endAbs: number, bendMin = 0): AoCoords => ({ startX: x, endX: x, startAbs, endAbs, labelX: 0, bendMin });
 /** Steps `ms` of time in 16 ms frames. */
 const run = (core: ReturnType<typeof createAoMotion>, ms: number) => {
   for (let t = 0; t < ms; t += 16) core.step(0.016);
@@ -82,6 +82,20 @@ describe("aoMotion", () => {
     core.aim(1, at(110, 600, 660), "change");
     expect(core.aim(1, at(110, 600, 700), "change", { exact: ["endAbs"] }).endAbs).toBe(700);
     expect(core.aim(1, at(174, 650, 700), "change", { instant: true })).toEqual(at(174, 650, 700));
+  });
+
+  test("the bend's time glides on the time spring (a Straighten, V3.4 T66 Q8); under reduced motion it jumps", () => {
+    const core = createAoMotion();
+    core.aim(1, at(110, 600, 720, 30), "change");
+    core.aim(1, at(110, 600, 720, 60), "change");
+    run(core, 96);
+    const mid = core.displayed(1)?.bendMin ?? 0;
+    expect(mid).toBeGreaterThan(30);
+    expect(mid).toBeLessThan(60);
+    expect(core.isTravelling(1)).toBe(true);
+    run(core, 900);
+    expect(core.displayed(1)?.bendMin).toBeCloseTo(60, 1);
+    expect(core.aim(1, at(110, 600, 720, 10), "change", { instant: true }).bendMin).toBe(10);
   });
 
   test("an activity not aimed since the last prune is forgotten", () => {

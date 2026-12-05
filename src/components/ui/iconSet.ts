@@ -11,37 +11,14 @@
 // play and pause are its P1, the old canvas shapes with rounded corners. Junction mode: the same
 // playground's round 3, ring 3 (picked 2026-11-27, V3.4 T65 Q44). Sort: V3.4 T66's sheet
 // (TTR-Design/V3/tracks/V3.4-polish/scratch/demos/canvas-line/sort-glyphs.html), S2 picked 2026-12-05.
+//
+// Two named sets (V3.4 T66 Q30–Q32, contract CP-34): `app` for the app's surfaces, by the rule above;
+// `canvas` for the station menus on the canvas, every glyph an object of similar mass (about 45–70 px²
+// of ink in a 12–14px shape). A glyph sits in the set of the surface it is on; one meaning may have a
+// glyph in each (`grip`). The canvas set's weights: V3.4 T66's sheet (TTR-Design/V3/tracks/V3.4-polish/
+// scratch/demos/canvas-line/canvas-glyphs.html, Q36–Q40 picked 2026-12-05). More sets the same way.
 
-export type IconName =
-  | "chevron"
-  | "close"
-  | "plus"
-  | "minus"
-  | "reset"
-  | "trash"
-  | "filter"
-  | "hash"
-  | "grip"
-  | "alert"
-  | "info"
-  | "success"
-  | "pen"
-  | "type"
-  | "scroll"
-  | "undo"
-  | "redo"
-  | "history"
-  | "up"
-  | "down"
-  | "now"
-  | "spread-up"
-  | "spread-down"
-  | "play"
-  | "pause"
-  | "junction"
-  | "sort";
-
-type Glyph = {
+export type Glyph = {
   d: string;
   rule?: "evenodd";
   /**
@@ -54,7 +31,7 @@ type Glyph = {
 const TRASH_LID = "M6 0h4v2H6Z M2 2h12v2H2Z";
 const TRASH_BODY = "M3 6h10l-.75 9h-8.5Z M7 8h2v5H7Z";
 
-export const ICONS: Record<IconName, Glyph> = {
+const APP = {
   chevron: { d: "M2.293 5.707 3.707 4.293 8 8.586 12.293 4.293 13.707 5.707 8 11.414Z" },
   close: {
     d: "M3.707 2.293 13.707 12.293 12.293 13.707 2.293 3.707Z M12.293 2.293 13.707 3.707 3.707 13.707 2.293 12.293Z",
@@ -82,17 +59,31 @@ export const ICONS: Record<IconName, Glyph> = {
   undo: { d: "M1 5 L6 0.5 V4 H10 A5.5 5.5 0 0 1 10 15 H6 V13 H10 A3.5 3.5 0 0 0 10 6 H6 V9.5 Z" },
   redo: { d: "M15 5 L10 0.5 V4 H6 A5.5 5.5 0 0 0 6 15 H10 V13 H6 A3.5 3.5 0 0 1 6 6 H10 V9.5 Z" },
   history: { d: "M2 2h2v2H2Z M6 2h8v2H6Z M1 6h4v4H1Z M6 7h8v2H6Z M2 12h2v2H2Z M6 12h8v2H6Z" },
+  sort: { d: "M1 1h2v14H1Z M5 8l5-5v3.5h5v3h-5V13Z" },
+} satisfies Record<string, Glyph>;
+
+const CANVAS = {
   up: { d: "M8 3L14 11H2Z" },
   down: { d: "M8 13L2 5H14Z" },
   now: { d: "M1 7h14v2H1Z M8 4a4 4 0 1 1 0 8a4 4 0 1 1 0-8Z" },
-  "spread-up": { d: "M8 1L13 7H3Z M8 9.5a3 3 0 1 1 0 6a3 3 0 1 1 0-6Z" },
-  "spread-down": { d: "M8 15L3 9H13Z M8 0.5a3 3 0 1 1 0 6a3 3 0 1 1 0-6Z" },
-  junction: { d: "M8 1a7 7 0 1 1 0 14a7 7 0 1 1 0-14Z M8 3a5 5 0 1 0 0 10a5 5 0 1 0 0-10Z M8 5a3 3 0 1 1 0 6a3 3 0 1 1 0-6Z", rule: "evenodd" },
-  sort: { d: "M1 1h2v14H1Z M5 8l5-5v3.5h5v3h-5V13Z" },
-  play: { d: "M3 2.96 Q3 1 4.693 1.988 L13.307 7.012 Q15 8 13.307 8.988 L4.693 14.012 Q3 15 3 13.04 Z" },
+  play: { d: "M4 3.4 Q4 2 5.2 2.7 L12.6 7.3 Q13.8 8 12.6 8.7 L5.2 13.3 Q4 14 4 12.6 Z" },
   pause: {
     d:
-      "M2 1.56 Q2 1 2.56 1 L5.44 1 Q6 1 6 1.56 L6 14.44 Q6 15 5.44 15 L2.56 15 Q2 15 2 14.44 Z " +
-      "M10 1.56 Q10 1 10.56 1 L13.44 1 Q14 1 14 1.56 L14 14.44 Q14 15 13.44 15 L10.56 15 Q10 15 10 14.44 Z",
+      "M3 3 Q3 2.5 3.5 2.5 L5.5 2.5 Q6 2.5 6 3 L6 13 Q6 13.5 5.5 13.5 L3.5 13.5 Q3 13.5 3 13 Z " +
+      "M10 3 Q10 2.5 10.5 2.5 L12.5 2.5 Q13 2.5 13 3 L13 13 Q13 13.5 12.5 13.5 L10.5 13.5 Q10 13.5 10 13 Z",
   },
-};
+  "spread-up": { d: "M8 1L13 7H3Z M8 9.5a3 3 0 1 1 0 6a3 3 0 1 1 0-6Z" },
+  "spread-down": { d: "M8 15L3 9H13Z M8 0.5a3 3 0 1 1 0 6a3 3 0 1 1 0-6Z" },
+  junction: {
+    d: "M8 2a6 6 0 1 1 0 12a6 6 0 1 1 0-12Z M8 3.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9Z M8 5.5a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0-5Z",
+    rule: "evenodd",
+  },
+  grip: { d: "M4.5 2h3v3h-3Z M8.5 2h3v3h-3Z M4.5 6.5h3v3h-3Z M8.5 6.5h3v3h-3Z M4.5 11h3v3h-3Z M8.5 11h3v3h-3Z" },
+  straighten: { d: "M3 1h2v14H3Z M14 3v10l-7-5Z" },
+} satisfies Record<string, Glyph>;
+
+/** The sets by name; `<Icon set>` picks one, `app` by default. */
+export const ICON_SETS = { app: APP, canvas: CANVAS };
+export type IconSetName = keyof typeof ICON_SETS;
+/** A glyph's name in a set (the app's by default). */
+export type IconName<S extends IconSetName = "app"> = keyof (typeof ICON_SETS)[S] & string;

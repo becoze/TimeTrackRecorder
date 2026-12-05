@@ -1,8 +1,8 @@
-// The canvas shell both canvases share (V3.3 T41), driven like the app drives it: a scroll
+﻿// The canvas shell both canvases share (V3.3 T41), driven like the app drives it: a scroll
 // element's pointer events, animation frames run by hand, a recording 2D context.
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { effectScope, ref, type EffectScope } from "vue";
-import { useCanvasShell, type CanvasShellOptions } from "../../src/composables/useCanvasShell";
+import { useCanvasShell, type CanvasShellOptions, type DropCommit } from "../../src/composables/useCanvasShell";
 import type { CreateMethod } from "../../src/composables/useCreateMethod";
 import type { CanvasEntry, LaneBand } from "../../src/lib/timeline/canvasKit/bands";
 import { laneSpineX } from "../../src/lib/timeline/canvasKit/laneGeometry";
@@ -862,6 +862,24 @@ describe("useCanvasShell", () => {
       ]);
     });
 
+    test("Straighten (T66 Q18): a turned Line's stations show it; one held move into the start's column, named a Straighten", () => {
+      const settled: DropCommit[] = [];
+      const s = mount([{ ...line, col: [0, 2] }], { persistSettle: async (d) => void settled.push(d) });
+      expect(s.shell.menus.value?.menus.map((m) => m.right)).toEqual([["grip", "straighten"], ["grip", "straighten"]]);
+      s.shell.menuAct("end", "straighten", false);
+      expect(settled).toEqual([
+        {
+          id: 1,
+          straightened: true,
+          commitStartAbs: 300,
+          commitEndAbs: 420,
+          originStartAbs: 300,
+          originEndAbs: 420,
+          columns: { startCol: 0, endCol: 0, startSlot: 0, endSlot: 0 },
+        },
+      ]);
+    });
+
     test("a station off screen hides its menus; keys with Ctrl, or Tab on a Dot, are not the canvas's", () => {
       const s = mount([{ ...line, end: 600 }]); // the end, at y(600), is below the 1000px view
       expect(s.shell.menus.value?.menus.map((m) => m.station)).toEqual(["start"]);
@@ -1394,7 +1412,7 @@ describe("useCanvasShell", () => {
       s.scroll.down(laneSpineX(0) + 4, y(420));
       s.scroll.move(laneSpineX(0) + 4, y(440));
       for (let i = 0; i < 30; i++) frame(s);
-      expect(s.shell.displayedX(1)).toEqual({ startX: laneSpineX(0), endX: laneSpineX(0), labelX: 0 });
+      expect(s.shell.displayedX(1)).toMatchObject({ startX: laneSpineX(0), endX: laneSpineX(0), labelX: 0 });
     });
   });
 });

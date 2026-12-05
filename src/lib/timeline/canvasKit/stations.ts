@@ -17,13 +17,15 @@ export interface Stations {
   endX: number;
   /** A column's X as the row is shown now; `end` asks for the end station when both share a column. */
   xOf: (col: number, end?: boolean) => number;
+  /** The bend as the motion core shows it, minutes after the start (V3.4 T66 Q8); absent: the row's own. */
+  bendMin?: number;
 }
 
 /** A row's station columns and slots as the canvas shows them now (stored, or a sideways drop's not yet saved). */
 export type ColumnsOf<R> = (en: CanvasEntry<R>) => { startCol: number | null; endCol: number | null; startSlot: number; endSlot: number };
 
 /** Where a row's two stations are shown now (the motion core's values), or null: at their columns; `labelX` its label's slide. */
-export type ShownX = { startX: number; endX: number; labelX?: number } | null;
+export type ShownX = { startX: number; endX: number; labelX?: number; bendMin?: number } | null;
 
 /**
  * An entry's station columns (as shown: stored, or a drop's pending ones; a row not placed yet takes
@@ -47,7 +49,7 @@ export function stationsOf<R>(
     if (col === endCol) return endX;
     return startX + laneSpineX(col) - laneSpineX(startCol);
   };
-  return { lane, startCol, endCol, startSlot, endSlot, startX, endX, xOf };
+  return { lane, startCol, endCol, startSlot, endSlot, startX, endX, xOf, bendMin: shown?.bendMin };
 }
 
 /**
@@ -59,7 +61,7 @@ export function railOf<R>(band: LaneBand<R>, en: CanvasEntry<R>, st: Stations): 
   if (en.seg.isDot || (st.startCol === st.endCol && Math.abs(st.startX - st.endX) < 0.5)) return undefined;
   const y0 = band.yAt(en.startAbs - band.dayStartAbs);
   const y1 = band.yAt(en.endAbs - band.dayStartAbs);
-  const turnY = bendCentreY(y0, y1, en.turnMin, en.endAbs - en.startAbs);
+  const turnY = bendCentreY(y0, y1, st.bendMin ?? en.turnMin, en.endAbs - en.startAbs);
   return linePath({ x: st.startX, y: y0 }, { x: st.endX, y: y1 }, turnY).points;
 }
 

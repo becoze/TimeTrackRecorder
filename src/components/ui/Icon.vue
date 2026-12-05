@@ -1,15 +1,16 @@
-<script setup lang="ts">
-// One icon (V3.2 T26, CP-2): a glyph from the solid set, 16px, in the text colour. Always hidden
+<script setup lang="ts" generic="S extends IconSetName = 'app'">
+// One icon (V3.2 T26, CP-2): a glyph from a solid set, 16px, in the text colour. `set` names the set
+// (V3.4 T66, CP-34): `app` by default, `canvas` for the station menus; `name` is checked against it. Always hidden
 // from screen readers: an icon-only button names itself with `aria-label` and `title` (CHK-1).
 // `morph` (V3.4 T52): a change of `name` between two glyphs with the same path commands blends the
 // shape (CSS `d`) over `--icon-morph-ms` / `--icon-morph-ease`, set by the parent; unset, it swaps.
 // A glyph with parts (the trash, V3.4 T57) draws one path per part, the same shape.
 import { computed } from "vue";
-import { ICONS, type IconName } from "./iconSet";
+import { ICON_SETS, type Glyph, type IconName, type IconSetName } from "./iconSet";
 
-const props = defineProps<{ name: IconName; morph?: boolean }>();
+const props = defineProps<{ name: IconName<S>; set?: S; morph?: boolean }>();
 
-const glyph = computed(() => ICONS[props.name]);
+const glyph = computed(() => (ICON_SETS[props.set ?? "app"] as Record<string, Glyph>)[props.name]);
 const morphStyle = computed(() => (props.morph ? { d: `path("${glyph.value.d}")` } : undefined));
 </script>
 

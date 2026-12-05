@@ -1,7 +1,7 @@
 /**
- * The canvas's one motion core (V3.4 T62 A13, G1–G4). Every activity drawn has five coordinates:
- * its start and end station's X (px) and time (absolute minutes), and its label's slide (px) while
- * its station menus show (T65). Each has a target, and the value
+ * The canvas's one motion core (V3.4 T62 A13, G1–G4). Every activity drawn has six coordinates:
+ * its start and end station's X (px) and time (absolute minutes), its label's slide (px) while its
+ * station menus show (T65), and its bend's time (minutes after the start, T66 Q8). Each has a target, and the value
  * shown moves to it on a spring. Every change is "the target moved": a drag (follow), the recenter
  * onto the pointer, a drop's settle and column snap, a time edit, and later Sort, Curve, ▲ / ▼.
  *
@@ -16,12 +16,16 @@ export interface AoCoords {
   endAbs: number;
   /** How far the label slides right, px: out while the row's station menus show (V3.4 T65, T64 Q21). */
   labelX: number;
+  /** The bend, minutes after the start (the middle when the row sets none): a straightened bend glides (V3.4 T66 Q8). */
+  bendMin: number;
 }
 
 type Key = keyof AoCoords;
-const KEYS: Key[] = ["startX", "endX", "startAbs", "endAbs", "labelX"];
-/** Where a row's stations are: its place, without the label's slide. */
-const STATION_KEYS: Key[] = ["startX", "endX", "startAbs", "endAbs"];
+const KEYS: Key[] = ["startX", "endX", "startAbs", "endAbs", "labelX", "bendMin"];
+/** Where a row's Line is: its place and bend, without the label's slide. */
+const STATION_KEYS: Key[] = ["startX", "endX", "startAbs", "endAbs", "bendMin"];
+/** The coordinates in minutes, on the time springs; the rest are px. */
+const TIME_KEYS: Key[] = ["startAbs", "endAbs", "bendMin"];
 
 /**
  * - `follow`: a held drag, stiff and critically damped (95% of the way in about 120 ms).
@@ -46,7 +50,7 @@ const MAX_STEP_S = 1 / 30;
 const REST_X = 0.35;
 const REST_TIME = 0.05;
 
-const isX = (k: Key) => k !== "startAbs" && k !== "endAbs";
+const isX = (k: Key) => !TIME_KEYS.includes(k);
 
 export interface AimOptions {
   /** Where a new activity starts showing (default: at its target, no motion), e.g. where it was drawn. */
@@ -94,7 +98,7 @@ export function createAoMotion() {
 
   function shown(item: Item): AoCoords {
     const s = item.springs;
-    return { startX: s.startX.value, endX: s.endX.value, startAbs: s.startAbs.value, endAbs: s.endAbs.value, labelX: s.labelX.value };
+    return Object.fromEntries(KEYS.map((k) => [k, s[k].value])) as unknown as AoCoords;
   }
 
   /** Shows some coordinates somewhere else now, at rest there; their targets stay (a Line just drawn). */

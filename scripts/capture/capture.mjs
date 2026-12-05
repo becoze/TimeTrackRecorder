@@ -544,6 +544,19 @@ async function homeScenes(page, manifest, dir) {
       await sleep(600);
     };
   });
+  // Straighten (V3.4 T66 Q18): Deep work's end ring dragged to column 3, the Line turned; its menus
+  // show Straighten under the grip, in the canvas glyph set (Q36–Q40). Undone afterwards.
+  await scene(page, dir, "home-straighten", async () => {
+    const c = await openPointer();
+    await holdAndDrag(page, { x: c.x(0), y: c.y(hm("10:30")) }, { x: c.x(3), y: c.y(hm("10:30")) });
+    await page.mouse.up();
+    await sleep(600);
+    await page.mouse.move(c.x(5), c.y(hm("13:00")));
+    return async () => {
+      await page.keyboard.press("Control+z");
+      await sleep(600);
+    };
+  });
   // The column guide (V3.4 T69): Standup held over column 0, the spotlight round the pointer.
   await scene(page, dir, "home-column-guide", async () => {
     const c = await openPointer();

@@ -429,7 +429,7 @@ function bandRuns<R>(band: LaneBand<R>, p: EntryPlace<R>): BandRun[] {
   const end = en.endAbs - band.dayStartAbs;
   if (en.seg.isDot) return [];
   if (st.startCol === st.endCol) return [{ id: en.id, col: st.startCol, start, end }];
-  const bend = bendAbs({ startAbs: start, endAbs: end, startCol: st.startCol, endCol: st.endCol, startSlot: st.startSlot, endSlot: st.endSlot, turnMin: en.turnMin });
+  const bend = bendAbs({ startAbs: start, endAbs: end, turnMin: en.turnMin });
   return [
     { id: en.id, col: st.startCol, start, end: bend },
     { id: en.id, col: st.endCol, start: bend, end },

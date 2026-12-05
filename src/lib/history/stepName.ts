@@ -102,6 +102,7 @@ function oneRowName(c: RowChange, step: Step, tag: (id: number) => string): Step
   if (hint?.verb === "join") return ["Join ", { ao: aoRef(c.after) }, " to ", { ao: aoRef(hint.partner) }];
   if (hint?.verb === "template") return [`Template ${hint.name} for `, { ao: aoRef(c.after) }];
   if (hint?.verb === "blank") return ["Blank for ", { ao: aoRef(c.after) }];
+  if (hint?.verb === "straighten") return ["Straighten for ", { ao: aoRef(c.after) }];
   return editName(c.before, c.after, changedFields(c.table, c.before, c.after), tag);
 }
 

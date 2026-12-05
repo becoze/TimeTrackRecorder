@@ -29,6 +29,13 @@ describe("menuColumns (Q9, Q10, Q12, Q13, Q15, Q16)", () => {
     });
   });
 
+  test("Straighten under the grip on a turned Line's start and end, a plan member's and a running end's too; never a Dot (T66 Q18, Q42)", () => {
+    expect(menuColumns({ ...home, station: "start", turned: true }).right).toEqual(["grip", "straighten"]);
+    expect(menuColumns({ ...home, station: "end", turned: true, timesLocked: true }).right).toEqual(["grip", "straighten"]);
+    expect(menuColumns({ ...home, station: "end", turned: true, running: true }).right).toEqual(["grip", "straighten"]);
+    expect(menuColumns({ ...home, station: "dot", turned: true }).right).toEqual(["grip", "spread-up", "spread-down"]);
+  });
+
   test("no play where Doing can't start; Now moves up", () => {
     expect(menuColumns({ ...home, station: "end", canPlay: false }).left).toEqual(["up", "down", "now"]);
   });
@@ -79,6 +86,8 @@ describe("the junction-mode toggle (Q27b, Q36, Q41, Q52, Q61, Q64)", () => {
       pressed: ["junction"],
     });
     expect(menuColumns({ ...home, station: "end", junction: { ...off, on: true, nowBlocked: true } }).greyed).toEqual(["play", "now"]);
+    // Straighten greyed with the mode on (T66 Q19).
+    expect(menuColumns({ ...home, station: "start", turned: true, junction: { ...off, on: true } }).greyed).toEqual(["straighten"]);
   });
 });
 

@@ -15,7 +15,7 @@ import {
   type MenuFacts,
 } from "../lib/timeline/stationMenu";
 import type { JunctionFacts } from "../lib/timeline/junctionMode";
-import type { StationKey, StationSpan } from "../lib/timeline/stationMoves";
+import { isStraight, type StationKey, type StationSpan } from "../lib/timeline/stationMoves";
 
 /** One station's menus as drawn: where its ring is (view px), its two columns, the greyed and pressed buttons. */
 export interface StationMenuView {
@@ -60,6 +60,8 @@ export interface StationMenusHost {
   toggleJunction?: (id: number, station: StationKey) => void;
   /** With the mode on: the junction's point moves by `delta` minutes, as one held step (Q35, CP-31). */
   moveJunction?: (delta: number) => void;
+  /** Straighten (T66 Q18): the row's Line into one column, one held move. */
+  straighten?: (id: number, before: StationSpan) => void;
   /** A station whose join picker is open: its right column hides (Q23). */
   hideRight?: (id: number, station: StationKey) => boolean;
 }
@@ -70,11 +72,12 @@ export function createStationMenus(host: StationMenusHost) {
   const view = shallowRef<MenusView | null>(null);
   let viewKey = "";
 
-  function facts(id: number, station: StationKey, running: boolean): MenuFacts {
+  function facts(id: number, station: StationKey, span: StationSpan & { running: boolean }): MenuFacts {
     return {
       station,
       timesLocked: host.timesLocked(id),
-      running,
+      running: span.running,
+      turned: !isStraight(span),
       clock: host.nowAbs != null,
       canPlay: host.canPlay?.(id) ?? false,
       junction: host.junction?.(id, station) ?? null,
@@ -85,7 +88,7 @@ export function createStationMenus(host: StationMenusHost) {
   function columnsOfSelected() {
     const sel = host.selected();
     const span = sel ? host.span(sel.id) : null;
-    return sel && span ? { sel, span, cols: menuColumns(facts(sel.id, sel.station, span.running)) } : null;
+    return sel && span ? { sel, span, cols: menuColumns(facts(sel.id, sel.station, span)) } : null;
   }
 
   /** Lays the menus out on this frame's anchors: Auto (T64 R2d), and off-screen stations hide theirs. */
@@ -98,7 +101,7 @@ export function createStationMenus(host: StationMenusHost) {
       const stations: StationKey[] = span.endAbs - span.startAbs < 0.01 ? ["dot"] : ["start", "end"];
       let menus = stations.map((station) => {
         const at = station === "end" ? anchors.end : anchors.start;
-        const cols = menuColumns(facts(anchors.id, station, span.running));
+        const cols = menuColumns(facts(anchors.id, station, span));
         const right = host.hideRight?.(anchors.id, station) ? [] : cols.right;
         return { station, x: Math.round(at.x * 10) / 10, y: Math.round(at.y * 10) / 10, ...cols, right };
       });
@@ -136,7 +139,7 @@ export function createStationMenus(host: StationMenusHost) {
   /** A menu button on a station of the selected row (Q47: the station becomes the selected one first); a greyed one does nothing. */
   function act(id: number, station: StationKey, action: MenuAction, shift = false) {
     const span = host.span(id);
-    if (!span || menuColumns(facts(id, station, span.running)).greyed.includes(action)) return;
+    if (!span || menuColumns(facts(id, station, span)).greyed.includes(action)) return;
     host.pick(id, station);
     if (action === "junction") {
       host.toggleJunction?.(id, station);
@@ -152,6 +155,8 @@ export function createStationMenus(host: StationMenusHost) {
       const dir = action === "spread-up" ? "up" : "down";
       host.persist(id, span, spreadDot(span, dir, host.range()));
       host.pick(id, dir === "up" ? "start" : "end"); // the new station, to go on adjusting it
+    } else if (action === "straighten") {
+      host.straighten?.(id, span);
     } else if (action === "play" || action === "pause") {
       host.onDoing?.(id, action);
     }

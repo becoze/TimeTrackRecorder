@@ -27,7 +27,9 @@ export type StepHint =
   /** A junction moved as a whole (V3.4 T65 Q42, Q63): named by the selected row and its station there. */
   | { verb: "junction"; ownerId: number; station: "start" | "end" | "dot" }
   /** A Sort (V3.4 T66 Q20): its scope and how many activities moved. */
-  | { verb: "sort"; scope: "day" | "screen"; count: number };
+  | { verb: "sort"; scope: "day" | "screen"; count: number }
+  /** A Straighten from the station menus (V3.4 T66 Q18). */
+  | { verb: "straighten" };
 
 export interface Step {
   rows: RowChange[];

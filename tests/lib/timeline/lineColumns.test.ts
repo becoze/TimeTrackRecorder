@@ -1,7 +1,7 @@
 // Station columns (V3.4 T62): unplaced rows are placed once. On the upgrade (every row unplaced)
 // the columns must equal what the old per-frame packing showed (ONE-2). Zone pinned to Sydney.
 import { describe, expect, test } from "vitest";
-import { activityOccupants, landing, memberOccupants, nearestFreeColumn, partsOf, placeActivities, placeMembers, slotsNear, type Occupant } from "../../../src/lib/timeline/lineColumns";
+import { activityOccupants, landing, memberOccupants, nearestFreeColumn, partsOf, placeActivities, placeMembers, slotsNear, straightenSpan, type Occupant } from "../../../src/lib/timeline/lineColumns";
 import { assignLanes } from "../../../src/lib/timeline/laneLayout";
 import { segmentsForSpan, storedSpanAbs } from "../../../src/lib/timeline/dayIndex";
 import { DOING_END } from "../../../src/lib/timeline/doing";
@@ -218,6 +218,17 @@ describe("slots (V3.4 T69)", () => {
     const full = [at(2, -1, 600, 700), at(2, 0, 600, 700), at(2, 1, 600, 700)];
     expect(landing(2, nearest(0), line, full)).toEqual({ col: 1, slot: 0 });
     expect(landing(0, nearest(0), line, [at(0, -1, 600, 700), at(0, 0, 600, 700), at(0, 1, 600, 700)])).toEqual({ col: 1, slot: 0 });
+  });
+
+  test("Straighten (V3.4 T66 Q18): the start's column and slot, else its nearest free slot, else the nearest column; times kept", () => {
+    const turned = { startAbs: 600, endAbs: 720, startCol: 1, endCol: 3, startSlot: 1, endSlot: 0, turnMin: 30 };
+    const straight = (col: number, slot: number) => ({ ...turned, startCol: col, endCol: col, startSlot: slot, endSlot: slot, turnMin: null });
+    // The start's slot, even with the column otherwise empty (not the centre).
+    expect(straightenSpan(turned, [at(3, 0, 600, 720)])).toEqual(straight(1, 1));
+    // Something runs in the start's slot after the bend: its nearest free slot.
+    expect(straightenSpan(turned, [at(1, 1, 680, 700)])).toEqual(straight(1, 0));
+    // The start's column full: the nearest column with room, its centre.
+    expect(straightenSpan(turned, [at(1, -1, 650, 700), at(1, 0, 650, 700), at(1, 1, 650, 700)])).toEqual(straight(0, 0));
   });
 
   test("every part must be free: a turned Line's end part blocks a slot only after its bend", () => {

@@ -502,7 +502,11 @@ const shell = useCanvasShell<ActivityObject>({
       // the same session, so both save in one batch (V3.4 T68; was MF-73).
       holdShift(instanceId, Math.round(settled.commitStartAbs - settled.originStartAbs) * 60_000, settled.id);
       const own = stationFields(settled); // a station's columns and bend (its time is the plan's, T65 Q26)
-      if (Object.keys(own).length > 0) hold(settled.id, own);
+      if (Object.keys(own).length > 0) hold(settled.id, own, settled.straightened ? { verb: "straighten" } : null);
+      return;
+    }
+    if (settled.straightened) {
+      holdSpan(settled, { verb: "straighten" });
       return;
     }
     const partner = settled.joinedTo == null ? undefined : activities.value.find((a) => a.id === settled.joinedTo);

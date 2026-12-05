@@ -1,4 +1,4 @@
-// Characterization: pins today's behaviour (V3.3 T31). Pure canvasKit parts shared by both canvases.
+﻿// Characterization: pins today's behaviour (V3.3 T31). Pure canvasKit parts shared by both canvases.
 import { describe, expect, test } from "vitest";
 import { visibleGridDays } from "../../../src/lib/timeline/canvasKit/bands";
 import { snapAbsMinutes } from "../../../src/lib/timeline/canvasKit/clock";
@@ -281,5 +281,19 @@ describe("stations as shown (V3.4 T65)", () => {
     expect(railOf(band as never, en as never, stationsAt({ startX: 50, endX: 50.2 }))).toBeUndefined();
     const rail = railOf(band as never, en as never, stationsAt({ startX: 50, endX: 90 }));
     expect([rail?.[0], rail?.[(rail?.length ?? 0) - 1]]).toEqual([{ x: 50, y: 300 }, { x: 90, y: 420 }]);
+  });
+
+  test("the bend sits where the motion core shows it (V3.4 T66 Q8), else at the row's own", () => {
+    /** The Y where the path crosses its middle X (the bend's centre). */
+    const midY = (r: { x: number; y: number }[] | undefined) => {
+      const pts = r ?? [];
+      const i = pts.findIndex((p, k) => k > 0 && p.x >= 70);
+      const [a, b] = [pts[i - 1], pts[i]];
+      return a.y + ((b.y - a.y) * (70 - a.x)) / (b.x - a.x);
+    };
+    const own = railOf(band as never, en as never, stationsAt({ startX: 50, endX: 90 }));
+    const shown = railOf(band as never, en as never, stationsOf(en as never, 0, { startX: 50, endX: 90, bendMin: 20 }));
+    expect(midY(own)).toBeCloseTo(360, 0); // the middle of 300–420
+    expect(midY(shown)).toBeCloseTo(320, 0);
   });
 });

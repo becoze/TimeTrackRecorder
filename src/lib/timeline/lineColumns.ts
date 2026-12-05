@@ -243,3 +243,13 @@ export function landing(
   }
   return { col: want, slot: 0 };
 }
+
+/**
+ * Straighten (V3.4 T66 Q5, Q18): both stations to the start's column and slot when the whole span is
+ * free there, else that column's nearest free slot, else the nearest column with room; times kept.
+ */
+export function straightenSpan(span: StationSpan, others: Occupant[]): StationSpan {
+  const make = (col: number, slot: number): Occupant[] => [{ col, slot, start: span.startAbs, end: span.endAbs }];
+  const { col, slot } = landing(span.startCol, () => slotsNear(span.startSlot), make, others, false);
+  return { ...span, startCol: col, endCol: col, startSlot: slot, endSlot: slot, turnMin: null };
+}
