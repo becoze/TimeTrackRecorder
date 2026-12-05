@@ -689,6 +689,45 @@ describe("useCanvasShell", () => {
       expect(held).toHaveLength(1);
     });
 
+    test("a preview shows the style's columns and writes nothing; a press only selects; a run ends it first (T67 Q23, Q31; CP-37)", async () => {
+      const rows: Row[] = [
+        { id: 1, start: 300, end: 420, topic: "A", col: [2, 2] },
+        { id: 2, start: 320, end: 400, topic: "B", col: [3, 3] },
+      ];
+      const held: number[][] = [];
+      const s = mountShell(rows, {
+        persistGroup: (moves) => {
+          held.push(moves.map((m) => m.id));
+          for (const m of moves) Object.assign(rows.find((r) => r.id === m.id)!, { col: [m.after.startCol, m.after.endCol] });
+        },
+      });
+      s.shell.setPreview("pack");
+      expect(s.shell.stylePreview.value?.id).toBe("pack");
+      expect([s.shell.displayedX(1)?.startX, s.shell.displayedX(2)?.startX]).toEqual([laneSpineX(0), laneSpineX(1)]);
+      expect(held).toEqual([]);
+      // The frame paints the watermark (the style's name under "Sort preview") and the corners (Q24, Q37).
+      s.log.length = 0;
+      s.shell.startLoop();
+      runFrames(1);
+      const text = s.log.filter((l) => l.startsWith("fillText("));
+      expect(text.some((l) => l.includes("Sort preview")) && text.some((l) => l.includes("Straight pack"))).toBe(true);
+      expect(s.log).toContain("lineWidth=3");
+      // A press and a drag on A: it selects, nothing moves.
+      s.scroll.down(laneSpineX(0), y(360));
+      s.scroll.move(laneSpineX(4), y(380));
+      await s.scroll.up(laneSpineX(4), y(380));
+      expect(s.calls).toContain("select:1");
+      expect([s.persisted, held]).toEqual([[], []]);
+      expect(s.shell.menus.value).toBeNull();
+      // Ending it: back to the stored columns.
+      s.shell.setPreview(null);
+      expect(s.shell.displayedX(1)?.startX).toBe(laneSpineX(2));
+      // A run during a preview ends it, then runs on the stored rows.
+      s.shell.setPreview("pack");
+      expect(s.shell.runStyle("pack")).toBe(2);
+      expect([s.shell.stylePreview.value, held]).toEqual([null, [[1, 2]]]);
+    });
+
     test("case 2: a start moved to the other side of a Line in its column; the Line bends across, under it (T69 Q37, Q42)", async () => {
       const s = mountShell([
         { id: 1, start: 300, end: 420, topic: "A", col: [0, 0], slot: [1, 1] },

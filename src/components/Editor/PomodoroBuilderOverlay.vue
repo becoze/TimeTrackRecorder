@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import PopoverShell from "../ui/PopoverShell.vue";
+import Switch from "../ui/Switch.vue";
 import { COLOUR_CYCLE } from "../../lib/timeline/colourCycle";
 import {
   buildPomodoroRows,
@@ -118,15 +119,7 @@ function submit() {
       </label>
     </div>
     <div class="switch-row">
-      <button
-        type="button"
-        class="switch"
-        role="switch"
-        :aria-checked="lastBreak"
-        @click="lastBreak = !lastBreak"
-      >
-        <span class="switch-knob" />
-      </button>
+      <Switch v-model="lastBreak" />
       <span>Last break</span>
     </div>
     <div class="topics">
@@ -204,30 +197,6 @@ function submit() {
   gap: var(--u-1);
   font-size: var(--size-body);
   font-weight: 700;
-}
-/* A drawn switch: 40 × 24 track, 16px knob inset 4px (its inset is drawing, not spacing). */
-.switch {
-  width: calc(var(--unit) * 5);
-  height: var(--control-h);
-  padding: 4px;
-  border-radius: 999px;
-  background: var(--color-bg);
-  cursor: pointer;
-}
-.switch[aria-checked="true"] {
-  background: var(--color-accent);
-  border-color: var(--color-accent);
-}
-.switch-knob {
-  display: block;
-  width: var(--u-2);
-  height: var(--u-2);
-  border-radius: 999px;
-  background: var(--color-surface);
-  transition: transform 120ms ease;
-}
-.switch[aria-checked="true"] .switch-knob {
-  transform: translateX(16px);
 }
 .topics {
   display: grid;

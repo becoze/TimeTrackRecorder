@@ -68,6 +68,8 @@ export type GestureHost = {
   setHoverCursor: (zone: string | null) => void;
   /** After the session mutates scrollTop (edge auto-scroll). */
   onEdgeScroll?: () => void;
+  /** A Sort preview is on (V3.4 T67 Q23, CP-37): a press only selects; no drag, draw or create. */
+  viewOnly?: () => boolean;
 };
 
 function contentPoint(
@@ -461,6 +463,11 @@ export function useCanvasGestures(host: GestureHost) {
 
     const absMinutes = host.clock.clamp(host.clock.absAtY(pt.y));
     const hit = host.hitTest(pt.x, pt.y);
+    if (host.viewOnly?.()) {
+      if (hit) host.onSelect(hit.id, hit.zone);
+      else host.onEmptyDown();
+      return;
+    }
     if (hit != null) {
       downOnHit(e, el, pt, absMinutes, hit);
       return;

@@ -2,7 +2,7 @@
 // used to clone: colours, axis load-in, stored columns, release settle, cursor, rAF loop, scroll and
 // wheel, hit test, commit and the paint order. A canvas differs only by its options: its lane
 // bands, grid style, clock, stores and the paint hooks for its own chrome.
-import { computed, onUnmounted, ref, toRaw, watch, type Ref } from "vue";
+import { computed, onUnmounted, ref, shallowRef, toRaw, watch, type Ref } from "vue";
 import { useCanvasGestures, type GestureHost } from "./useCanvasGestures";
 import { useCanvasMotion } from "./useCanvasMotion";
 import { endSession } from "./positionSession";
@@ -12,6 +12,7 @@ import type { CreateMethod } from "./useCreateMethod";
 import { buildLoadInRoster, createAxisLoadIn } from "../lib/timeline/canvasKit/axisLoadIn";
 import type { BandSource, CanvasEntry, LaneBand } from "../lib/timeline/canvasKit/bands";
 import { readCanvasColours, type CanvasColours } from "../lib/timeline/canvasKit/colours";
+import { paintPreviewFrame, paintPreviewWatermark } from "../lib/timeline/canvasKit/previewMarks";
 import { hitTestSpans } from "../lib/timeline/canvasKit/hitTest";
 import { columnAtSpineX } from "../lib/timeline/canvasKit/laneSnap";
 import { GUIDE_FADE_S, paintColumnGuide } from "../lib/timeline/canvasKit/columnGuide";
@@ -503,6 +504,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
    * none, no step.
    */
   function runStyle(id: StyleId): number {
+    setPreview(null); // a run never starts from a preview (T67 Q31)
     const range = visibleRange();
     if (!range || !opts.persistGroup) return 0;
     const moves = styleById(id).run(sortRows(range));
@@ -690,6 +692,27 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     return { startX: m.previewSpineX, endX: m.previewSpineX + endX - startX };
   }
 
+  // ── Sort preview (V3.4 T67 Q23, Q24, Q31, Q37; CP-37) ───────────────────────
+
+  /** The style previewed and its area: the minutes on screen when it began, fixed after (Q37). */
+  const stylePreview = shallowRef<{ id: StyleId; from: number; to: number } | null>(null);
+  /** The preview's columns per row, shown only: never held, written, or read by a store. */
+  let previewSpans: Map<number, StationSpan> | null = null;
+
+  /** Runs the previewed style again on what is stored now, so the preview follows the data. */
+  function refreshPreview() {
+    const p = stylePreview.value;
+    previewSpans = p ? new Map(styleById(p.id).run(sortRows(p)).map((m) => [m.id, m.after])) : null;
+  }
+
+  /** Shows a style on screen without saving it, or ends the preview (null); the canvas glides either way. */
+  function setPreview(id: StyleId | null): void {
+    if (id == null && stylePreview.value == null) return;
+    const range = id == null ? null : visibleRange();
+    stylePreview.value = id != null && range ? { id, ...range } : null;
+    syncRows();
+  }
+
   /**
    * Where a row should be (A13.2): the drag preview while held (its rail on the pointer, G1); a
    * drop's pending span and columns until the store mirrors them; else its stored row. A running
@@ -698,6 +721,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
    */
   function targetOf(id: number): { target: AoCoords; exactEnd: boolean; placed: boolean } | null {
     const stored = opts.storedSpan(id);
+    const pv = previewSpans?.get(id); // a Sort preview's columns, shown only (T67 Q23, CP-37)
     if (!stored) return null;
     const held = groupHeld(id);
     if (held) {
@@ -706,13 +730,13 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     }
     const m = manip.value?.id === id ? manip.value : null;
     const span = m ? { startAbs: m.previewStartAbs, endAbs: m.previewEndAbs } : (pendingSpans.get(id) ?? stored);
-    const cols = pendingColumns.get(id) ?? stored;
+    const cols = pv ?? pendingColumns.get(id) ?? stored;
     const startCol = cols.startCol ?? 0;
     const { startX, endX } = heldX(m, stationX(startCol, cols.startSlot), stationX(cols.endCol ?? startCol, cols.endSlot));
     const labelX = menusOn(id) ? MENU_LABEL_SHIFT_PX : 0; // the label makes room for the menus (T64 Q21)
     const startAbs = Math.min(span.startAbs, span.endAbs);
     const endAbs = Math.max(span.startAbs, span.endAbs);
-    const bendMin = bendAbs({ startAbs, endAbs, turnMin: stored.turnMin }) - startAbs;
+    const bendMin = bendAbs({ startAbs, endAbs, turnMin: pv ? pv.turnMin : stored.turnMin }) - startAbs;
     return {
       target: { startX, endX, startAbs, endAbs, labelX, bendMin },
       exactEnd: stored.keepDoing && !m,
@@ -739,8 +763,9 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     return { startX: shown.startX, endX: shown.endX, labelX: shown.labelX, bendMin: shown.bendMin };
   }
 
-  /** After a store change: re-aim the rows on screen, so a change grows or slides from where it was. */
+  /** After a store change: re-aim the rows on screen, so a change grows or slides from where it was; a preview follows the data (T67 Q23). */
   function syncRows() {
+    refreshPreview();
     for (const id of motion.coords.ids()) shownOf(id);
     invalidate();
   }
@@ -756,7 +781,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
 
   /** A row's stored columns and slots, with a pending drop's on top. A drag never changes them; its drop does. */
   function columnsOf(en: CanvasEntry<R>): { startCol: number | null; endCol: number | null; startSlot: number; endSlot: number } {
-    return pendingColumns.get(en.id) ?? { startCol: en.startCol, endCol: en.endCol, startSlot: en.startSlot, endSlot: en.endSlot };
+    return previewSpans?.get(en.id) ?? pendingColumns.get(en.id) ?? { startCol: en.startCol, endCol: en.endCol, startSlot: en.startSlot, endSlot: en.endSlot };
   }
 
   /** A band's rows as places in time (absolute minutes), all but `skip` (V3.4 T69). */
@@ -1130,6 +1155,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     blockEndDrag: opts.blockEndDrag,
     blockStartDrag: opts.blockStartDrag,
     lockStationTime: opts.lockStationTime,
+    viewOnly: () => stylePreview.value != null,
     setHoverCursor,
     onEdgeScroll: () => {
       syncScroll();
@@ -1143,7 +1169,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
 
   /** Menus hide while any drag runs (Q5), and in day-pick. */
   function menusHidden(): boolean {
-    return manip.value != null || preview.value != null || precision.value.phase !== "idle" || camera.dayPickActive.value;
+    return manip.value != null || preview.value != null || stylePreview.value != null || precision.value.phase !== "idle" || camera.dayPickActive.value;
   }
 
   /** The selected row shows its station menus now. */
@@ -1250,7 +1276,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
    * junction mode on turns it off and keeps the selection: the editor never sees it (Q48).
    */
   function onStationKey(e: KeyboardEvent) {
-    if (manip.value != null || overlayOwnsKeys()) return;
+    if (manip.value != null || stylePreview.value != null || overlayOwnsKeys()) return;
     if (e.key === "Escape" && joinPicker.value) {
       e.preventDefault();
       e.stopPropagation();
@@ -1435,6 +1461,8 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     const bands = opts.bands.paintBands(frame.top, frame.cssH, frame.dayH);
     for (const band of bands) paintGrid(frame, band.days, opts.grid, loadIn.slot);
     paintGuide(frame);
+    const sp = stylePreview.value;
+    if (sp) paintPreviewWatermark(frame, sp.from, sp.to, styleById(sp.id).name);
     ghostFade = frameGhosts(frame);
     ghostLinesPainted = false;
     for (const band of bands) paintBodies(frame, band);
@@ -1442,6 +1470,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     paintGhostRings(frame.ctx, lastGhosts, ghostFade, frame.c.muted); // over the station each would join
     motion.pruneAfterPaint();
     hooks.afterBodies?.(frame);
+    if (sp) paintPreviewFrame(frame, sp.from, sp.to);
     paintLiveChrome(frame);
     stationMenus.update(menuAnchors(frame), frame.cssH);
     return true;
@@ -1688,6 +1717,8 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     selectedStation,
     menus: stationMenus.view,
     runStyle,
+    setPreview,
+    stylePreview,
     joinBubble,
     joinTick,
     joinCancel: closeJoinPicker,
