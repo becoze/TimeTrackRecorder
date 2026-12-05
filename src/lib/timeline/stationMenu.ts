@@ -4,8 +4,8 @@
 import type { JunctionFacts } from "./junctionMode";
 import { placeStation, type StationKey, type StationSpan } from "./stationMoves";
 
-/** A menu button, in the order it shows (T64 Q15); `junction` toggles junction mode (Q27a); `straighten` (T66 Q18). */
-export type MenuAction = "up" | "down" | "play" | "pause" | "now" | "grip" | "straighten" | "spread-up" | "spread-down" | "junction";
+/** A menu button, in the order it shows (T64 Q15); `junction` toggles junction mode (Q27a); `straighten` (T66 Q18); `autoTurn` (T67 Q6). */
+export type MenuAction = "up" | "down" | "play" | "pause" | "now" | "grip" | "straighten" | "autoTurn" | "spread-up" | "spread-down" | "junction";
 
 /** What a station's menus depend on. */
 export interface MenuFacts {
@@ -32,10 +32,13 @@ export interface MenuColumns {
   pressed: MenuAction[];
 }
 
-/** The right column, on the Line: the grip, Straighten on a turned Line (any of its stations; columns only, T66 Q42), Spread on a Dot. */
+/**
+ * The right column, on the Line: the grip, Straighten on a turned Line (any of its stations; columns
+ * only, T66 Q42), Auto turn on any Line (T67 Q6), Spread on a Dot.
+ */
 function rightColumn(f: MenuFacts): MenuAction[] {
   if (f.station === "dot") return f.timesLocked ? ["grip"] : ["grip", "spread-up", "spread-down"];
-  return f.turned ? ["grip", "straighten"] : ["grip"];
+  return f.turned ? ["grip", "straighten", "autoTurn"] : ["grip", "autoTurn"];
 }
 
 function baseColumns(f: MenuFacts): { left: MenuAction[]; right: MenuAction[] } {
@@ -52,7 +55,7 @@ function baseColumns(f: MenuFacts): { left: MenuAction[]; right: MenuAction[] } 
 /**
  * A station's two columns: left acts on the station, right on the Line (Q9, Q12, Q13, Q15, Q16). A
  * junction station adds the junction-mode toggle last on the left, greyed when locked, pressed when
- * on (Q36, Q41, Q52); with the mode on play, Spread and Straighten grey (T66 Q19), and Now when a
+ * on (Q36, Q41, Q52); with the mode on play, Spread, Straighten and Auto turn grey (T66 Q19, T67 Q6), and Now when a
  * running start is in it (Q27b, Q61, Q64).
  */
 export function menuColumns(f: MenuFacts): MenuColumns {
@@ -61,7 +64,7 @@ export function menuColumns(f: MenuFacts): MenuColumns {
   if (!j) return { left, right, greyed: [], pressed: [] };
   left.push("junction");
   const greyed: MenuAction[] = j.locked ? ["junction"] : [];
-  if (j.on) greyed.push("play", "spread-up", "spread-down", "straighten", ...(j.nowBlocked ? (["now"] as const) : []));
+  if (j.on) greyed.push("play", "spread-up", "spread-down", "straighten", "autoTurn", ...(j.nowBlocked ? (["now"] as const) : []));
   return { left, right, greyed: greyed.filter((a) => left.includes(a) || right.includes(a)), pressed: j.on ? ["junction"] : [] };
 }
 

@@ -30,7 +30,9 @@ export type StepHint =
   /** A Sort or Curve style run on screen (V3.4 T66, T67 Q22): which style and how many activities moved. */
   | { verb: "style"; id: StyleId; count: number }
   /** A Straighten from the station menus (V3.4 T66 Q18). */
-  | { verb: "straighten" };
+  | { verb: "straighten" }
+  /** An Auto turn from the station menus (V3.4 T67 Q6, Q22). */
+  | { verb: "autoTurn" };
 
 export interface Step {
   rows: RowChange[];

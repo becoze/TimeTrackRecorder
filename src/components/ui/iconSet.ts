@@ -87,6 +87,10 @@ const CANVAS = {
   },
   grip: { d: "M4.5 2h3v3h-3Z M8.5 2h3v3h-3Z M4.5 6.5h3v3h-3Z M8.5 6.5h3v3h-3Z M4.5 11h3v3h-3Z M8.5 11h3v3h-3Z" },
   straighten: { d: "M3 1h2v14H3Z M14 3v10l-7-5Z" },
+  // Auto turn (V3.4 T67 Q9, Q41): the S-bend between two station discs, with its spark.
+  "auto-turn": {
+    d: "M3 1H5V5.2L13 9.8V15H11V10.96L3 6.36Z M4 0.5a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0-5Z M12 10.5a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0-5Z M13 0.5l2 2-2 2-2-2Z",
+  },
 } satisfies Record<string, Glyph>;
 
 /** The sets by name; `<Icon set>` picks one, `app` by default. */

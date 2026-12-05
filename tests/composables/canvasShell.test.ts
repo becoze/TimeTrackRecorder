@@ -811,8 +811,8 @@ describe("useCanvasShell", () => {
       expect(s.shell.menus.value).toEqual({
         id: 1,
         menus: [
-          { station: "start", x: laneSpineX(0), y: menuY(300), left: ["up", "down"], right: ["grip"], greyed: [], pressed: [] },
-          { station: "end", x: laneSpineX(0), y: menuY(420), left: ["up", "down"], right: ["grip"], greyed: [], pressed: [] },
+          { station: "start", x: laneSpineX(0), y: menuY(300), left: ["up", "down"], right: ["grip", "autoTurn"], greyed: [], pressed: [] },
+          { station: "end", x: laneSpineX(0), y: menuY(420), left: ["up", "down"], right: ["grip", "autoTurn"], greyed: [], pressed: [] },
         ],
       });
     });
@@ -820,7 +820,7 @@ describe("useCanvasShell", () => {
     test("Auto: a short Line shows the selected station's menus alone; Home adds Now and play", () => {
       const s = mount([{ ...line, end: 310 }], { nowAbs: () => 2000, canPlay: () => true });
       expect(s.shell.menus.value?.menus).toEqual([
-        { station: "end", x: laneSpineX(0), y: menuY(310), left: ["up", "down", "play", "now"], right: ["grip"], greyed: [], pressed: [] },
+        { station: "end", x: laneSpineX(0), y: menuY(310), left: ["up", "down", "play", "now"], right: ["grip", "autoTurn"], greyed: [], pressed: [] },
       ]);
     });
 
@@ -903,12 +903,12 @@ describe("useCanvasShell", () => {
     test("Straighten (T66 Q18): a turned Line's stations show it; one held move into the start's column, named a Straighten", () => {
       const settled: DropCommit[] = [];
       const s = mount([{ ...line, col: [0, 2] }], { persistSettle: async (d) => void settled.push(d) });
-      expect(s.shell.menus.value?.menus.map((m) => m.right)).toEqual([["grip", "straighten"], ["grip", "straighten"]]);
+      expect(s.shell.menus.value?.menus.map((m) => m.right)).toEqual([["grip", "straighten", "autoTurn"], ["grip", "straighten", "autoTurn"]]);
       s.shell.menuAct("end", "straighten", false);
       expect(settled).toEqual([
         {
           id: 1,
-          straightened: true,
+          menuVerb: "straighten",
           commitStartAbs: 300,
           commitEndAbs: 420,
           originStartAbs: 300,
@@ -916,6 +916,29 @@ describe("useCanvasShell", () => {
           columns: { startCol: 0, endCol: 0, startSlot: 0, endSlot: 0 },
         },
       ]);
+    });
+
+    test("Auto turn (T67 Q6, Q21): the Line placed by the Curve button's style, one held move; a running Doing's end stays; nothing to change, no step", () => {
+      const settled: DropCommit[] = [];
+      const s = mount([{ ...line, col: [3, 3] }], { persistSettle: async (d) => void settled.push(d) });
+      s.shell.menuAct("start", "autoTurn", false); // Compact metro: both stations leftmost free
+      expect(settled.map((d) => [d.menuVerb, d.columns])).toEqual([["autoTurn", { startCol: 0, endCol: 0, startSlot: 0, endSlot: 0 }]]);
+
+      scope.stop();
+      const done: DropCommit[] = [];
+      const running = mount([{ ...line, col: [3, 3] }], {
+        nowAbs: () => 420.4,
+        storedSpan: () => ({ startAbs: 300, endAbs: 420, uuid: "u1", keepDoing: true, startCol: 3, endCol: 3, startSlot: 0, endSlot: 0, turnMin: null }),
+        persistSettle: async (d) => void done.push(d),
+      });
+      running.shell.menuAct("start", "autoTurn", false);
+      expect(done.map((d) => d.columns)).toEqual([{ startCol: 0, endCol: 3, startSlot: 0, endSlot: 0 }]); // the end, at now, kept
+
+      scope.stop();
+      const none: DropCommit[] = [];
+      const tidy = mount([{ ...line, col: [0, 0] }], { persistSettle: async (d) => void none.push(d) });
+      tidy.shell.menuAct("end", "autoTurn", false);
+      expect(none).toEqual([]);
     });
 
     test("a station off screen hides its menus; keys with Ctrl, or Tab on a Dot, are not the canvas's", () => {
@@ -991,7 +1014,7 @@ describe("useCanvasShell", () => {
         s.shell.onStationKey({ ...key("Escape"), stopPropagation: stop } as unknown as KeyboardEvent);
         runFrames(1);
         expect(stop).toHaveBeenCalled();
-        expect(rightOf(s, "end")).toEqual(["grip"]);
+        expect(rightOf(s, "end")).toEqual(["grip", "autoTurn"]);
 
         await click(s, laneSpineX(0), y(360));
         expect(rightOf(s, "end")).toEqual([]);
@@ -1001,7 +1024,7 @@ describe("useCanvasShell", () => {
         await s.scroll.up(laneSpineX(0), y(320));
         await flush();
         runFrames(2);
-        expect(rightOf(s, "end")).toEqual(["grip"]);
+        expect(rightOf(s, "end")).toEqual(["grip", "autoTurn"]);
         expect(s.shell.joinBubble.value).toBeNull();
       });
 
@@ -1021,7 +1044,7 @@ describe("useCanvasShell", () => {
       test("a station with nothing to join opens nothing", async () => {
         const s = mount([{ id: 1, start: 300, end: 360, topic: "A", col: [0, 0] }]);
         await click(s, laneSpineX(0), y(300));
-        expect(rightOf(s, "start")).toEqual(["grip"]);
+        expect(rightOf(s, "start")).toEqual(["grip", "autoTurn"]);
       });
     });
 
@@ -1055,7 +1078,7 @@ describe("useCanvasShell", () => {
         expect(endMenu(s)).toMatchObject({ left: ["up", "down", "play", "now", "junction"], greyed: [], pressed: [] });
         s.shell.menuAct("end", "junction", false);
         runFrames(1);
-        expect(endMenu(s)).toMatchObject({ greyed: ["play"], pressed: ["junction"] });
+        expect(endMenu(s)).toMatchObject({ greyed: ["play", "autoTurn"], pressed: ["junction"] });
         expect(s.log.some((l) => l.startsWith(`arc(${laneSpineX(0)},875,14.75,`))).toBe(true);
       });
 

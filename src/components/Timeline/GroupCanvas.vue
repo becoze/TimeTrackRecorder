@@ -202,8 +202,8 @@ const shell = useCanvasShell<GroupTemplateMember>({
   },
   persistGroup: holdJunction,
   persistSettle: async (settled) => {
-    if (settled.straightened) {
-      holdSpan(settled, { verb: "straighten" });
+    if (settled.menuVerb) {
+      holdSpan(settled, { verb: settled.menuVerb });
       return;
     }
     const partner = settled.joinedTo == null ? undefined : props.members.find((m) => m.id === settled.joinedTo);

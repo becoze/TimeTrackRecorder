@@ -4,6 +4,7 @@
 // bands, grid style, clock, stores and the paint hooks for its own chrome.
 import { computed, onUnmounted, ref, shallowRef, toRaw, watch, type Ref } from "vue";
 import { useCanvasGestures, type GestureHost } from "./useCanvasGestures";
+import { useLastStyle } from "./canvasStyles";
 import { useCanvasMotion } from "./useCanvasMotion";
 import { endSession } from "./positionSession";
 import { overlayOwnsKeys } from "./keyGuard";
@@ -118,7 +119,7 @@ export interface DropCommit {
   /** A station drop's new bend (V3.4 T65 Q6, Q7); absent = unchanged. */
   turnMin?: number | null;
   /** A Straighten from the menus (V3.4 T66 Q18): its step is "Straighten for [AO]". */
-  straightened?: true;
+  menuVerb?: "straighten" | "autoTurn";
 }
 
 /** Paint points a canvas may add to, on top of the body hooks. */
@@ -475,6 +476,8 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   // ── Sort and Curve (V3.4 T66, T67; CP-35, CP-36) ───────────────────────────
 
   const DAY_MIN = 1440;
+  /** The Curve button's style: Auto turn's (T67 Q21). */
+  const { lastStyle: lastCurve } = useLastStyle("curve");
 
   /** In view now, absolute minutes: "On screen" (design record Q34a). */
   function visibleRange(): { from: number; to: number } | null {
@@ -1194,8 +1197,8 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     };
   }
 
-  /** A station move from a menu, a key or the join picker's tick: one held move, as a drop (T68); `joinedTo` names a join, `straightened` a Straighten. */
-  function persistMove(id: number, before: StationSpan, after: StationSpan, extra: Pick<DropCommit, "joinedTo" | "straightened"> = {}) {
+  /** A station move from a menu, a key or the join picker's tick: one held move, as a drop (T68); `joinedTo` names a join, `menuVerb` a Straighten or an Auto turn. */
+  function persistMove(id: number, before: StationSpan, after: StationSpan, extra: Pick<DropCommit, "joinedTo" | "menuVerb"> = {}) {
     const columnsMoved = !sameColumns(after, before);
     void opts.persistSettle({
       id,
@@ -1208,6 +1211,19 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
       ...(after.turnMin === before.turnMin ? {} : { turnMin: after.turnMin }),
     });
     invalidate();
+  }
+
+  /**
+   * Auto turn (T67 Q6, Q21): the row's Line placed by the Curve button's style, every row around it
+   * pinned, so its junction stations stay; a running Doing's end stays too, held by a pinned Dot there.
+   * One held move, "Auto turn for [AO]"; nothing to change, no step.
+   */
+  function autoTurn(id: number, before: StationSpan & { running: boolean }) {
+    const { running, ...span } = before;
+    const rows: SortRow[] = sortRows({ from: span.startAbs, to: span.endAbs }).map((r) => (r.id === id ? { id, span, pinned: false } : { ...r, pinned: true }));
+    if (running) rows.push({ id: -1, span: { ...span, startAbs: span.endAbs, startCol: span.endCol, startSlot: span.endSlot, turnMin: null }, pinned: true });
+    const move = styleById(lastCurve.value).run(rows).find((m) => m.id === id);
+    if (move) persistMove(id, span, move.after, { menuVerb: "autoTurn" });
   }
 
   const stationMenus = createStationMenus({
@@ -1233,7 +1249,8 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     moveJunction,
     hideRight: (id, station) => joinPicker.value?.id === id && joinPicker.value.station === station,
     // Among the start's day's rows, as a drop (an overnight Line's other day: MF-77).
-    straighten: (id, before) => persistMove(id, before, straightenSpan(before, occupantsOf(opts.bands.bandAtAbs(before.startAbs), id)), { straightened: true }),
+    straighten: (id, before) => persistMove(id, before, straightenSpan(before, occupantsOf(opts.bands.bandAtAbs(before.startAbs), id)), { menuVerb: "straighten" }),
+    autoTurn,
   });
 
   /** Where the selected row's stations are shown this frame (view px), or null while the menus hide. */

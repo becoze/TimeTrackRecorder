@@ -62,6 +62,8 @@ export interface StationMenusHost {
   moveJunction?: (delta: number) => void;
   /** Straighten (T66 Q18): the row's Line into one column, one held move. */
   straighten?: (id: number, before: StationSpan) => void;
+  /** Auto turn (T67 Q6, Q21): the row's Line placed by the Curve button's style, one held move. */
+  autoTurn?: (id: number, before: StationSpan & { running: boolean }) => void;
   /** A station whose join picker is open: its right column hides (Q23). */
   hideRight?: (id: number, station: StationKey) => boolean;
 }
@@ -157,6 +159,8 @@ export function createStationMenus(host: StationMenusHost) {
       host.pick(id, dir === "up" ? "start" : "end"); // the new station, to go on adjusting it
     } else if (action === "straighten") {
       host.straighten?.(id, span);
+    } else if (action === "autoTurn") {
+      host.autoTurn?.(id, span);
     } else if (action === "play" || action === "pause") {
       host.onDoing?.(id, action);
     }

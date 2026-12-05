@@ -55,6 +55,8 @@ function label(action: MenuAction, station: StationKey): string {
       return "Spread up: a 10-minute Line ending here";
     case "junction":
       return "Junction mode: move the junction as a whole (double-click)";
+    case "autoTurn":
+      return "Auto turn: curve this Line by Curve's style";
     case "straighten":
       return "Straighten the Line";
     default:
@@ -73,6 +75,7 @@ const GLYPH: Record<MenuAction, IconName<"canvas">> = {
   "spread-down": "spread-down",
   junction: "junction",
   straighten: "straighten",
+  autoTurn: "auto-turn",
 };
 
 interface Column {
