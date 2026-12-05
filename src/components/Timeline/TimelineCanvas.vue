@@ -10,6 +10,7 @@ import { useCreateMethod } from "../../composables/useCreateMethod";
 import { useNowCluster } from "../../composables/useNowCluster";
 import { usePlans } from "../../composables/usePlans";
 import { HOME_HISTORY } from "../../composables/canvasHistory";
+import { registerSort } from "../../composables/canvasSort";
 import { useCanvasHistory } from "../../composables/useCanvasHistory";
 import { utcIsoToLocalParts } from "../../lib/timeline/aoInterval";
 import { TOTAL_DAYS, useTimelineViewport } from "../../composables/useTimelineViewport";
@@ -55,7 +56,7 @@ import {
 } from "../../lib/timeline/timeMath";
 import type { ActivityObject } from "../../lib/models/types";
 import type { StepHint } from "../../lib/history/step";
-import { stationFields, type StationSpan } from "../../lib/timeline/stationMoves";
+import { heldPatches, junctionHint, stationFields, type StationSpan } from "../../lib/timeline/stationMoves";
 import {
   buildDayIndex,
   dayEntriesFrom,
@@ -67,6 +68,7 @@ import {
 const viewport = useTimelineViewport();
 const {
   originDate,
+  focusedDate,
   zoomPercent,
   viewportHeight,
   contentHeight,
@@ -193,13 +195,9 @@ function spanFields(id: number, startAbs: number, endAbs: number) {
   return { start_at: encoded.start_at, end_at: live && isDoingEnd(live.end_at) ? DOING_END : encoded.end_at };
 }
 
-/** A junction moved as a whole (V3.4 T65 junction mode; CP-31): every member in one held step. */
-function holdJunction(moves: { id: number; after: StationSpan }[], owner: SelectedStation) {
-  const patches = moves.map(({ id, after }) => ({
-    id,
-    patch: { ...spanFields(id, after.startAbs, after.endAbs), ...stationFields({ columns: after, turnMin: after.turnMin }) },
-  }));
-  holdMany(patches, owner.id, { verb: "junction", ownerId: owner.id, station: owner.station });
+/** A junction moved as a whole (V3.4 T65 junction mode; CP-31), or a Sort (T66, CP-35): every row in one held step. */
+function holdJunction(moves: { id: number; after: StationSpan }[], owner: SelectedStation, hint?: StepHint) {
+  holdMany(heldPatches(moves, (id, s) => spanFields(id, s.startAbs, s.endAbs)), owner.id, hint ?? junctionHint(owner));
 }
 
 
@@ -493,6 +491,10 @@ const shell = useCanvasShell<ActivityObject>({
     hold(id, stationFields({ columns }));
   },
   persistGroup: holdJunction,
+  focusedDay: () => {
+    const from = absoluteMinutes(originDate.value, focusedDate.value, 0);
+    return { from, to: from + 1440 };
+  },
   persistSettle: async (settled) => {
     const instanceId = linkOf(settled.id);
     if (instanceId != null) {
@@ -546,8 +548,11 @@ watch(originDate, () => shell.forgetRows());
 // Shallow: the store replaces the array on every change; rows on screen ease to what changed.
 watch(activities, () => shell.syncRows());
 
+let unregisterSort: (() => void) | null = null;
+
 onMounted(async () => {
   shell.attach();
+  unregisterSort = registerSort(HOME_HISTORY, (scope) => void shell.sort(scope));
 
   await load(); // Home's read, already in flight
   if (!shell.isAlive()) return;
@@ -591,6 +596,7 @@ const stopHistoryReveal = useCanvasHistory().onApplied((key, ids) => {
 });
 
 onUnmounted(() => {
+  unregisterSort?.();
   clearCanvasAtNow();
   stopNowTicks();
   stopHistoryReveal();

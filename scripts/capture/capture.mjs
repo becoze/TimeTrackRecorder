@@ -521,6 +521,16 @@ async function homeScenes(page, manifest, dir) {
       await sleep(300);
     };
   });
+  // Sort (V3.4 T66 Q7): the toolbar's Sort button, its menu open ("On screen", "This day"); Esc closes it.
+  await scene(page, dir, "home-sort-menu", async () => {
+    await openPointer();
+    await page.getByRole("button", { name: "Sort", exact: true }).click();
+    await page.getByRole("menu", { name: "Sort" }).waitFor();
+    return async () => {
+      await page.keyboard.press("Escape");
+      await sleep(200);
+    };
+  });
   // Sub-lanes (V3.4 T69): Standup dropped just right of Deep work, in its column: it takes the right
   // slot, its stations inset stops; undone afterwards, so the scenes after see the fixture as it was.
   await scene(page, dir, "home-sub-lanes", async () => {

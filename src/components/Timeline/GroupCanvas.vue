@@ -6,6 +6,7 @@ import { useCanvasShell, type DropCommit, type SelectedStation } from "../../com
 import { useGroupCreateMethod } from "../../composables/useGroupCreateMethod";
 import { useGroupMembers } from "../../composables/useGroupMembers";
 import { groupHistory } from "../../composables/canvasHistory";
+import { registerSort } from "../../composables/canvasSort";
 import { useCanvasHistory } from "../../composables/useCanvasHistory";
 import { useGroupSandboxCamera } from "../../composables/useGroupSandboxCamera";
 import { AXIS_WIDTH, DOT_RADIUS } from "../../lib/timeline/canvasKit/metrics";
@@ -17,7 +18,7 @@ import { formatRelHourLabel, formatRelStamp } from "../../lib/timeline/relAxis";
 import { MINUTES_PER_DAY } from "../../lib/timeline/timeMath";
 import type { GroupTemplateMember } from "../../lib/models/types";
 import type { StepHint } from "../../lib/history/step";
-import { stationFields, type StationSpan } from "../../lib/timeline/stationMoves";
+import { heldPatches, junctionHint, stationFields, type StationSpan } from "../../lib/timeline/stationMoves";
 
 const props = defineProps<{
   groupId: number;
@@ -144,13 +145,9 @@ function memberSpan(a: number, b: number) {
   return { offset_min: start, duration_min: Math.max(0, end - start) };
 }
 
-/** A junction moved as a whole (V3.4 T65 junction mode; CP-31): every member in one held step. */
-function holdJunction(moves: { id: number; after: StationSpan }[], owner: SelectedStation) {
-  const patches = moves.map(({ id, after }) => ({
-    id,
-    patch: { ...memberSpan(after.startAbs, after.endAbs), ...stationFields({ columns: after, turnMin: after.turnMin }) },
-  }));
-  holdMembers(patches, owner.id, { verb: "junction", ownerId: owner.id, station: owner.station });
+/** A junction moved as a whole (V3.4 T65 junction mode; CP-31), or a Sort (T66, CP-35): every member in one held step. */
+function holdJunction(moves: { id: number; after: StationSpan }[], owner: SelectedStation, hint?: StepHint) {
+  holdMembers(heldPatches(moves, (_id, s) => memberSpan(s.startAbs, s.endAbs)), owner.id, hint ?? junctionHint(owner));
 }
 
 const shell = useCanvasShell<GroupTemplateMember>({
@@ -204,6 +201,10 @@ const shell = useCanvasShell<GroupTemplateMember>({
     holdMember(id, stationFields({ columns }));
   },
   persistGroup: holdJunction,
+  focusedDay: () => {
+    const from = (camera.focusedDay.value - 1) * 1440;
+    return { from, to: from + 1440 };
+  },
   persistSettle: async (settled) => {
     const partner = settled.joinedTo == null ? undefined : props.members.find((m) => m.id === settled.joinedTo);
     holdSpan(settled, partner ? { verb: "join", partner } : null);
@@ -224,9 +225,12 @@ watch(
   { deep: true },
 );
 
+let unregisterSort: (() => void) | null = null;
+
 onMounted(() => {
   resetSession();
   shell.attach();
+  unregisterSort = registerSort(groupHistory(props.groupId), (scope) => void shell.sort(scope));
   jumpToDay(1);
   shell.startLoop();
   shell.reveal();
@@ -248,6 +252,7 @@ const stopHistoryReveal = useCanvasHistory().onApplied((key, ids) => {
 });
 
 onUnmounted(() => {
+  unregisterSort?.();
   resetSession();
   stopHistoryReveal();
 });

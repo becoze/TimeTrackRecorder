@@ -47,6 +47,9 @@ import { GHOST_DIM, ghostAt, paintGhostLines, paintGhostRings, type GhostPaint }
 import { RING_R } from "../lib/timeline/canvasKit/stationLooks";
 import { distanceToPath, type Pt } from "../lib/timeline/linePath";
 import { formatAmount } from "../lib/history/stepName";
+import type { StepHint } from "../lib/history/step";
+import { sortColumns, type SortRow } from "../lib/timeline/sortColumns";
+import type { SortScope } from "./canvasSort";
 import {
   carryBy,
   clampCarry,
@@ -176,7 +179,9 @@ export interface CanvasShellOptions<R> {
    * A junction moved as a whole (V3.4 T65 junction mode; CP-31): every member's new span, held as one
    * step in the session of `owner`, the selected station's row.
    */
-  persistGroup?: (moves: { id: number; before: StationSpan; after: StationSpan }[], owner: SelectedStation) => void;
+  persistGroup?: (moves: { id: number; before: StationSpan; after: StationSpan }[], owner: SelectedStation, hint?: StepHint) => void;
+  /** The focused day, absolute minutes [from, to): Sort's "This day" (V3.4 T66). */
+  focusedDay?: () => { from: number; to: number };
   hooks?: ShellHooks<R>;
 }
 
@@ -464,6 +469,48 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     closeJoinPicker();
     if (!p || !cand || !span) return;
     persistMove(p.id, span, cand.after, cand.id);
+  }
+
+  // ── Sort (V3.4 T66; CP-35) ─────────────────────────────────────────────────
+
+  const DAY_MIN = 1440;
+
+  /** In view now, absolute minutes: "On screen" (design record Q34a). */
+  function visibleRange(): { from: number; to: number } | null {
+    const el = scrollEl.value;
+    return el ? { from: opts.clock.absAtY(el.scrollTop), to: opts.clock.absAtY(el.scrollTop + el.clientHeight) } : null;
+  }
+
+  /** A Line crossing midnight: pinned in both scopes (Q3). */
+  const overnight = (s: StationSpan) => s.endAbs > opts.bands.bandAtAbs(s.startAbs).dayStartAbs + DAY_MIN + 0.01;
+
+  /** The rows around a scope: in it and not overnight, movable; the rest pinned, for others to pack around. */
+  function sortRows(range: { from: number; to: number }): SortRow[] {
+    const ids = new Set<number>();
+    for (let at = range.from - DAY_MIN; at <= range.to + DAY_MIN; at += DAY_MIN) for (const en of opts.bands.bandAtAbs(at).entries) ids.add(en.id);
+    return [...ids].flatMap((id) => {
+      const s = stationSpanOf(id);
+      if (!s) return [];
+      const inScope = s.startAbs <= range.to && s.endAbs >= range.from && !overnight(s);
+      const span: StationSpan = { startAbs: s.startAbs, endAbs: s.endAbs, startCol: s.startCol, endCol: s.endCol, startSlot: s.startSlot, endSlot: s.endSlot, turnMin: s.turnMin };
+      return [{ id, span, pinned: !inScope }];
+    });
+  }
+
+  /**
+   * Sort a scope (T66): the moves held as one step, "Sort this day (12)" (Q6, Q20); an open position
+   * session saves first, as its own step (Q23). Returns how many activities moved; none, no step.
+   */
+  function sort(scope: SortScope): number {
+    const range = scope === "day" ? opts.focusedDay?.() : visibleRange();
+    if (!range || !opts.persistGroup) return 0;
+    const moves = sortColumns(sortRows(range));
+    if (moves.length === 0) return 0;
+    void endSession();
+    opts.persistGroup(moves, { id: moves[0].id, station: "start" }, { verb: "sort", scope, count: moves.length });
+    void endSession();
+    invalidate();
+    return moves.length;
   }
 
   // ── Junction drags (V3.4 T65 Q38, Q39, Q62, Q85–Q89; CP-31) ────────────────
@@ -1634,6 +1681,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     displayedX,
     selectedStation,
     menus: stationMenus.view,
+    sort,
     joinBubble,
     joinTick,
     joinCancel: closeJoinPicker,

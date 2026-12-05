@@ -144,6 +144,7 @@ export function stepName(step: Step, tag: (id: number) => string): StepName {
   const fromPlan = planName(step);
   if (fromPlan) return fromPlan;
   if (step.hint?.verb === "junction") return junctionName(step, step.hint.ownerId, step.hint.station);
+  if (step.hint?.verb === "sort") return [`Sort ${step.hint.scope === "day" ? "this day" : "on screen"} (${step.hint.count})`];
   if (step.hint?.verb === "pomodoro") return [`Add Pomodoro (${step.rows.length})`];
   if (step.hint?.verb === "import") return [`Import ${step.hint.name}`];
   if (step.rows.length === 1) return oneRowName(step.rows[0], step, tag);

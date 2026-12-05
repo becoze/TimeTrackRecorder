@@ -5,6 +5,7 @@ import GroupCanvas from "../components/Timeline/GroupCanvas.vue";
 import DayRail from "../components/Timeline/DayRail.vue";
 import CanvasRailRow from "../components/Timeline/CanvasRailRow.vue";
 import HistoryControls from "../components/Timeline/HistoryControls.vue";
+import SortButton from "../components/Timeline/SortButton.vue";
 import SegmentControl from "../components/ui/SegmentControl.vue";
 import Chevron from "../components/ui/Chevron.vue";
 import DeleteButton from "../components/ui/DeleteButton.vue";
@@ -324,6 +325,7 @@ onUnmounted(() => {
         @blur="flushName"
       />
       <DeleteButton label="Delete group" align="end" @confirm="deleteGroup" @open="onDeleteOpen" />
+      <SortButton :history-key="groupHistory(group.id)" />
       <HistoryControls :history-key="groupHistory(group.id)" />
       <SegmentControl
         :model-value="createMethod"

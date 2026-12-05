@@ -9,7 +9,8 @@
 // U1 and L1 picked 2026-11-24). The station menus' glyphs: V3.4 T64's playground
 // (TTR-Design/V3/tracks/V3.4-polish/scratch/demos/canvas-line/playground.html, picked 2026-11-24);
 // play and pause are its P1, the old canvas shapes with rounded corners. Junction mode: the same
-// playground's round 3, ring 3 (picked 2026-11-27, V3.4 T65 Q44).
+// playground's round 3, ring 3 (picked 2026-11-27, V3.4 T65 Q44). Sort: V3.4 T66's sheet
+// (TTR-Design/V3/tracks/V3.4-polish/scratch/demos/canvas-line/sort-glyphs.html), S2 picked 2026-12-05.
 
 export type IconName =
   | "chevron"
@@ -37,7 +38,8 @@ export type IconName =
   | "spread-down"
   | "play"
   | "pause"
-  | "junction";
+  | "junction"
+  | "sort";
 
 type Glyph = {
   d: string;
@@ -86,6 +88,7 @@ export const ICONS: Record<IconName, Glyph> = {
   "spread-up": { d: "M8 1L13 7H3Z M8 9.5a3 3 0 1 1 0 6a3 3 0 1 1 0-6Z" },
   "spread-down": { d: "M8 15L3 9H13Z M8 0.5a3 3 0 1 1 0 6a3 3 0 1 1 0-6Z" },
   junction: { d: "M8 1a7 7 0 1 1 0 14a7 7 0 1 1 0-14Z M8 3a5 5 0 1 0 0 10a5 5 0 1 0 0-10Z M8 5a3 3 0 1 1 0 6a3 3 0 1 1 0-6Z", rule: "evenodd" },
+  sort: { d: "M1 1h2v14H1Z M5 8l5-5v3.5h5v3h-5V13Z" },
   play: { d: "M3 2.96 Q3 1 4.693 1.988 L13.307 7.012 Q15 8 13.307 8.988 L4.693 14.012 Q3 15 3 13.04 Z" },
   pause: {
     d:

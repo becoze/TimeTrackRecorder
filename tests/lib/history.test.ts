@@ -213,6 +213,11 @@ describe("step names (Q24)", () => {
     expect(name({ ...moved(5), rows: moved(5).rows.slice(0, 1) })).toBe("Edit (1)"); // never one alone
   });
 
+  test("a Sort: its scope and how many moved (T66 Q20)", () => {
+    const step = (scope: "day" | "screen"): Step => ({ ...edit(a, row({ start_col: 2, end_col: 2 })), hint: { verb: "sort", scope, count: 12 } });
+    expect([name(step("day")), name(step("screen"))]).toEqual(["Sort this day (12)", "Sort on screen (12)"]);
+  });
+
   test("plans", () => {
     const plan = { id: 3, uuid: "p", name: "Morning", origin_at: "2026-01-01T09:00:00.000Z", updated_at: "x", deleted_at: null, member_ids: [1, 2] };
     const gone = (r: ActivityObject) => ({ table: "activity" as const, id: r.id, before: r, after: null });

@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted } from "vue";
 import { useRoute } from "vue-router";
 import HistoryControls from "../components/Timeline/HistoryControls.vue";
+import SortButton from "../components/Timeline/SortButton.vue";
 import { HOME_HISTORY } from "../composables/canvasHistory";
 import Icon from "../components/ui/Icon.vue";
 import ToastHost from "../components/ui/ToastHost.vue";
@@ -131,6 +132,7 @@ function onZoomReset() {
       </div>
 
       <div class="toolbar-right">
+        <SortButton v-if="isHome" :history-key="HOME_HISTORY" />
         <HistoryControls v-if="isHome" class="history" :history-key="HOME_HISTORY" />
         <button
           type="button"

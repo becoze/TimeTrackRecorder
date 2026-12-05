@@ -83,3 +83,16 @@ export function stationFields(drop: { columns?: StationColumns; turnMin?: number
     ...(drop.turnMin === undefined ? {} : { turn_min: drop.turnMin }),
   };
 }
+
+/**
+ * Rows moved together (a junction in junction mode, a Sort; V3.4 T65, T66) as each row's fields: its
+ * span in the canvas's own form (`spanOf`), then its columns, slots and bend.
+ */
+export function heldPatches<P extends object>(moves: { id: number; after: StationSpan }[], spanOf: (id: number, after: StationSpan) => P) {
+  return moves.map(({ id, after }) => ({ id, patch: { ...spanOf(id, after), ...stationFields({ columns: after, turnMin: after.turnMin }) } }));
+}
+
+/** A junction-mode step's hint, named by the station that owns it (T65 Q42, Q63). */
+export function junctionHint(owner: { id: number; station: StationKey }): { verb: "junction"; ownerId: number; station: StationKey } {
+  return { verb: "junction", ownerId: owner.id, station: owner.station };
+}

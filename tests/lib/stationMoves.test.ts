@@ -1,6 +1,8 @@
 // How a station moves (V3.4 T65): where a dropped station lands, the part it holds, the bend.
 import { describe, expect, test } from "vitest";
 import {
+  heldPatches,
+  junctionHint,
   bendAbs,
   isStraight,
   placeStation,
@@ -82,5 +84,15 @@ describe("stationFields", () => {
     expect(stationFields({})).toEqual({});
     expect(stationFields({ columns: { startCol: 1, endCol: 2, startSlot: -1, endSlot: 0 }, turnMin: null })).toEqual({ start_col: 1, end_col: 2, start_slot: -1, end_slot: 0, turn_min: null });
     expect(stationFields({ turnMin: 15 })).toEqual({ turn_min: 15 });
+  });
+});
+
+describe("heldPatches and junctionHint (V3.4 T65, T66)", () => {
+  test("each moved row: its span in the canvas's form, then its columns, slots and bend; a junction step named by its owner", () => {
+    const after = { startAbs: 600, endAbs: 660, startCol: 2, endCol: 2, startSlot: 0, endSlot: 0, turnMin: null };
+    expect(heldPatches([{ id: 7, after }], (id, s) => ({ offset_min: s.startAbs + id }))).toEqual([
+      { id: 7, patch: { offset_min: 607, start_col: 2, end_col: 2, start_slot: 0, end_slot: 0, turn_min: null } },
+    ]);
+    expect(junctionHint({ id: 3, station: "end" })).toEqual({ verb: "junction", ownerId: 3, station: "end" });
   });
 });

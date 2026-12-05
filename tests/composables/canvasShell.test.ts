@@ -669,6 +669,27 @@ describe("useCanvasShell", () => {
       }
     });
 
+    test("Sort: the scope's moves held as one step, named by its scope and count; an already tidy day sorts nothing (T66 Q6, Q20)", () => {
+      const rows: Row[] = [
+        { id: 1, start: 300, end: 420, topic: "A", col: [2, 2] },
+        { id: 2, start: 320, end: 400, topic: "B", col: [3, 3] },
+        { id: 3, start: 2000, end: 2100, topic: "Later", col: [5, 5] }, // another day: out of "This day"
+      ];
+      const held: { moves: number[][]; hint: unknown }[] = [];
+      const s = mountShell(rows, {
+        focusedDay: () => ({ from: 0, to: 1440 }),
+        persistGroup: (moves, _owner, hint) => {
+          held.push({ moves: moves.map((m) => [m.id, m.after.startCol, m.after.startSlot]), hint });
+          for (const m of moves) Object.assign(rows.find((r) => r.id === m.id)!, { col: [m.after.startCol, m.after.endCol] });
+        },
+      });
+      expect(s.shell.sort("day")).toBe(2);
+      expect(held).toEqual([{ moves: [[1, 0, 0], [2, 1, 0]], hint: { verb: "sort", scope: "day", count: 2 } }]);
+      expect(s.shell.sort("day")).toBe(0); // tidy now: no step
+      expect(s.shell.sort("screen")).toBe(0); // the view shows the same, tidy rows
+      expect(held).toHaveLength(1);
+    });
+
     test("case 2: a start moved to the other side of a Line in its column; the Line bends across, under it (T69 Q37, Q42)", async () => {
       const s = mountShell([
         { id: 1, start: 300, end: 420, topic: "A", col: [0, 0], slot: [1, 1] },
