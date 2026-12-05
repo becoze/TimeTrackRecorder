@@ -33,7 +33,8 @@ function fallback(k: StyleKit, r: SortRow, s: number): StationSpan {
   return { ...straightIn(r.span, s), endCol: eFixed ?? s };
 }
 
-type Pick = (k: StyleKit, r: SortRow) => { s: number; e: number } | null;
+/** A style's choice of a Line's start and end columns; the shared fallback takes over when no bend fits them. */
+type Pick = (k: StyleKit, r: SortRow) => { s: number; e: number };
 
 /** Places every row in order by `pick`, after any rows `first` placed; Dots and fallbacks the same in each style. */
 function place(rows: SortRow[], pick: Pick, first?: (k: StyleKit) => Set<number>): StyleKit {
@@ -46,9 +47,8 @@ function place(rows: SortRow[], pick: Pick, first?: (k: StyleKit) => Set<number>
       continue;
     }
     const got = pick(k, r);
-    const win = got && k.window(got.s, got.e, r.span.startAbs, r.span.endAbs, r.id);
-    if (got && win) k.commit(r.id, k.line(r.span, got.s, got.e, win));
-    else k.commit(r.id, fallback(k, r, got?.s ?? k.fixed(r.id, "start") ?? k.leftmost((c) => k.freeAt(c, r.span.startAbs, r.id)) ?? 0));
+    const win = k.window(got.s, got.e, r.span.startAbs, r.span.endAbs, r.id);
+    k.commit(r.id, win ? k.line(r.span, got.s, got.e, win) : fallback(k, r, got.s));
   }
   return k;
 }

@@ -551,7 +551,11 @@ let unregisterStyles: (() => void) | null = null;
 
 onMounted(async () => {
   shell.attach();
-  unregisterStyles = registerStyles(HOME_HISTORY, { run: (id) => void shell.runStyle(id), preview: shell.setPreview });
+  unregisterStyles = registerStyles(HOME_HISTORY, {
+    run: (id) => void shell.runStyle(id),
+    preview: shell.setPreview,
+    previewed: () => shell.stylePreview.value?.id ?? null,
+  });
 
   await load(); // Home's read, already in flight
   if (!shell.isAlive()) return;

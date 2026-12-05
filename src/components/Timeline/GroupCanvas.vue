@@ -230,7 +230,11 @@ let unregisterStyles: (() => void) | null = null;
 onMounted(() => {
   resetSession();
   shell.attach();
-  unregisterStyles = registerStyles(groupHistory(props.groupId), { run: (id) => void shell.runStyle(id), preview: shell.setPreview });
+  unregisterStyles = registerStyles(groupHistory(props.groupId), {
+    run: (id) => void shell.runStyle(id),
+    preview: shell.setPreview,
+    previewed: () => shell.stylePreview.value?.id ?? null,
+  });
   jumpToDay(1);
   shell.startLoop();
   shell.reveal();

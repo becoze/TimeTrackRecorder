@@ -9,7 +9,7 @@
 // right (Q17, Q24). Plain maths; the shell holds the result as one step (CP-35).
 import { partsOf } from "./lineColumns";
 import { bendAbs, type StationSpan } from "./stationMoves";
-import { isDot as dotSpan, StyleKit, straightIn } from "./styleKit";
+import { isDot, sameSpan, StyleKit, straightIn } from "./styleKit";
 
 /** A row as Sort reads it. */
 export interface SortRow {
@@ -26,7 +26,6 @@ export interface SortMove {
 }
 
 const EPS = 0.01;
-const isDot = (s: StationSpan) => Math.abs(s.endAbs - s.startAbs) < EPS;
 
 /** A row's stations: a Dot one, a Line its start and end. */
 function stationsOf(s: StationSpan): { abs: number; col: number }[] {
@@ -147,9 +146,6 @@ function placeFree(unit: SortRow[], index: number, taken: Taken[], moves: Map<nu
   return out;
 }
 
-const sameSpan = (a: StationSpan, b: StationSpan) =>
-  a.startCol === b.startCol && a.endCol === b.endCol && a.startSlot === b.startSlot && a.endSlot === b.endSlot && a.turnMin === b.turnMin;
-
 /** Sort's moves: every row in scope that changes column, slot or bend; none when it's already tidy. */
 export function sortColumns(rows: SortRow[]): SortMove[] {
   const units = unitsOf(rows);
@@ -218,6 +214,6 @@ function dodgeLine(k: StyleKit, r: SortRow): StationSpan {
  */
 export function keepAndDodge(rows: SortRow[]): SortMove[] {
   const k = new StyleKit(rows);
-  for (const r of k.order()) k.commit(r.id, dotSpan(r.span) ? dodgeDot(k, r) : dodgeLine(k, r));
+  for (const r of k.order()) k.commit(r.id, isDot(r.span) ? dodgeDot(k, r) : dodgeLine(k, r));
   return k.moves();
 }

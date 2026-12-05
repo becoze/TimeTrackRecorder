@@ -2,49 +2,43 @@
 // in Home's toolbar (app/AppShell.vue) and the sandbox header, outside the canvas they act on. Each canvas
 // registers its runner under its history key while mounted; a button runs a style by that key. Each
 // button remembers the style last run, machine-local, shared by Home and the sandbox (T67 Q18, Q20).
-// A canvas's Sort preview (Q23, CP-37) is kept here too, so the switch shows it; a run, or the canvas
-// leaving, ends it.
-import { reactive } from "vue";
+// A canvas's Sort preview (Q23, CP-37) is the canvas's own; the switch reads it through the runner, so
+// however the canvas ends it (a run, an origin move, leaving), the switch shows it (T67 CHK-4).
+import { shallowReactive } from "vue";
 import { parseStyle, type StyleId, type StyleKind } from "../lib/timeline/canvasStyles";
 import { useSetting } from "./useSetting";
 
-/** What a canvas does for the buttons: run a style, and show one without saving it (or stop). */
+/** What a canvas does for the buttons: run a style (its preview ends first, Q31), show one without saving it (or stop), and say which it shows. */
 export interface StyleRunner {
   run: (id: StyleId) => void;
   preview: (id: StyleId | null) => void;
+  previewed: () => StyleId | null;
 }
 
-const runners = new Map<string, StyleRunner>();
-const previews = reactive(new Map<string, StyleId>());
+/** Reactive, so a button drawn before its canvas mounts sees it arrive. */
+const runners = shallowReactive(new Map<string, StyleRunner>());
 
-/** A canvas's runner, under its history key; returns the unregister, which ends its preview. */
+/** A canvas's runner, under its history key; returns the unregister. */
 export function registerStyles(key: string, runner: StyleRunner): () => void {
   runners.set(key, runner);
   return () => {
-    if (runners.get(key) !== runner) return;
-    runners.delete(key);
-    previews.delete(key);
+    if (runners.get(key) === runner) runners.delete(key);
   };
 }
 
-/** Runs a style on the canvas under `key`, when one is mounted; a preview ends first (Q31). */
+/** Runs a style on the canvas under `key`, when one is mounted. */
 export function runStyle(key: string, id: StyleId): void {
-  previews.delete(key);
   runners.get(key)?.run(id);
 }
 
-/** The style previewed on the canvas under `key`, or null. */
+/** The style previewed on the canvas under `key`, or null: the canvas's own state. */
 export function previewOf(key: string): StyleId | null {
-  return previews.get(key) ?? null;
+  return runners.get(key)?.previewed() ?? null;
 }
 
 /** Shows `id` on the canvas under `key` without saving it, or ends the preview (null). */
 export function setStylePreview(key: string, id: StyleId | null): void {
-  const runner = runners.get(key);
-  if (!runner) return;
-  if (id == null) previews.delete(key);
-  else previews.set(key, id);
-  runner.preview(id);
+  runners.get(key)?.preview(id);
 }
 
 /** A button's last style run (Q18, Q20), loaded in `main.ts`. */

@@ -555,7 +555,7 @@ export function useCanvasGestures(host: GestureHost) {
       hit?.id !== hoverHit.value?.id || hit?.zone !== hoverHit.value?.zone;
     if (changed) {
       hoverHit.value = hit;
-      host.setHoverCursor(hit?.zone ?? null);
+      host.setHoverCursor(host.viewOnly?.() ? null : (hit?.zone ?? null)); // nothing to grab in a preview (T67 CHK-3)
       host.onInvalidate();
     }
   }

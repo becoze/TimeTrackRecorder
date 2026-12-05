@@ -336,7 +336,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   /** A double click on a junction station toggles the mode (Q65); elsewhere it is two clicks. */
   function onDoubleClick(e: MouseEvent) {
     const el = scrollEl.value;
-    if (!el || manip.value) return;
+    if (!el || manip.value || stylePreview.value) return; // a preview is view-only (T67 CHK-1)
     const rect = el.getBoundingClientRect();
     const hit = hitTest(e.clientX - rect.left, e.clientY - rect.top + el.scrollTop);
     if (!hit || hit.zone === "menu" || hit.zone === "body") return;
@@ -773,8 +773,10 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     invalidate();
   }
 
-  /** Home's origin moved: the minutes no longer compare, so every row starts again at its target. */
+  /** Home's origin moved: the minutes no longer compare, so every row starts again at its target and a preview ends (T67 CHK-2). */
   function forgetRows() {
+    stylePreview.value = null;
+    previewSpans = null;
     motion.coords.clear();
     invalidate();
   }

@@ -719,9 +719,24 @@ describe("useCanvasShell", () => {
       expect(s.calls).toContain("select:1");
       expect([s.persisted, held]).toEqual([[], []]);
       expect(s.shell.menus.value).toBeNull();
+      // Nothing to grab: over A's body the cursor stays the canvas's own (CHK-3); a double click does nothing (CHK-1).
+      s.scroll.move(laneSpineX(0), y(360));
+      expect((s.scroll.el as unknown as { style: { cursor: string } }).style.cursor).toBe("crosshair");
+      const before = [...s.calls];
+      s.scroll.dbl(laneSpineX(0), y(300));
+      expect([s.calls, s.shell.menus.value]).toEqual([before, null]);
+      // A press on empty canvas draws nothing: it is an empty press only.
+      s.scroll.down(laneSpineX(5), y(600));
+      s.scroll.move(laneSpineX(5), y(700));
+      await s.scroll.up(laneSpineX(5), y(700));
+      expect([s.calls[s.calls.length - 1], s.created]).toEqual(["empty", []]);
       // Ending it: back to the stored columns.
       s.shell.setPreview(null);
       expect(s.shell.displayedX(1)?.startX).toBe(laneSpineX(2));
+      // Home's origin moving ends it: its minutes no longer compare (CHK-2).
+      s.shell.setPreview("pack");
+      s.shell.forgetRows();
+      expect(s.shell.stylePreview.value).toBeNull();
       // A run during a preview ends it, then runs on the stored rows.
       s.shell.setPreview("pack");
       expect(s.shell.runStyle("pack")).toBe(2);
