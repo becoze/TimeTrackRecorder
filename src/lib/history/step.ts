@@ -3,6 +3,7 @@
 // store still holds the other side; a row changed some other way since is skipped (T63 Q2).
 import type { ActivityObject, GroupTemplateMember } from "../models/types";
 import type { LivePlan } from "../db/planInstances";
+import type { StyleId } from "../timeline/canvasStyles";
 
 export type RowTable = "activity" | "member";
 
@@ -26,8 +27,8 @@ export type StepHint =
   | { verb: "import"; name: string }
   /** A junction moved as a whole (V3.4 T65 Q42, Q63): named by the selected row and its station there. */
   | { verb: "junction"; ownerId: number; station: "start" | "end" | "dot" }
-  /** A Sort (V3.4 T66 Q20): its scope and how many activities moved. */
-  | { verb: "sort"; scope: "day" | "screen"; count: number }
+  /** A Sort or Curve style run on screen (V3.4 T66, T67 Q22): which style and how many activities moved. */
+  | { verb: "style"; id: StyleId; count: number }
   /** A Straighten from the station menus (V3.4 T66 Q18). */
   | { verb: "straighten" };
 

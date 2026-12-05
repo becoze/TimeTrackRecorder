@@ -10,7 +10,8 @@
 // (TTR-Design/V3/tracks/V3.4-polish/scratch/demos/canvas-line/playground.html, picked 2026-11-24);
 // play and pause are its P1, the old canvas shapes with rounded corners. Junction mode: the same
 // playground's round 3, ring 3 (picked 2026-11-27, V3.4 T65 Q44). Sort: V3.4 T66's sheet
-// (TTR-Design/V3/tracks/V3.4-polish/scratch/demos/canvas-line/sort-glyphs.html), S2 picked 2026-12-05.
+// (TTR-Design/V3/tracks/V3.4-polish/scratch/demos/canvas-line/sort-glyphs.html), S2 picked 2026-12-05,
+// now Straight pack's; the other styles' from T67's sheet (sort-curve.html), picked 2026-12-05.
 //
 // Two named sets (V3.4 T66 Q30–Q32, contract CP-34): `app` for the app's surfaces, by the rule above;
 // `canvas` for the station menus on the canvas, every glyph an object of similar mass (about 45–70 px²
@@ -59,7 +60,13 @@ const APP = {
   undo: { d: "M1 5 L6 0.5 V4 H10 A5.5 5.5 0 0 1 10 15 H6 V13 H10 A3.5 3.5 0 0 0 10 6 H6 V9.5 Z" },
   redo: { d: "M15 5 L10 0.5 V4 H6 A5.5 5.5 0 0 0 6 15 H10 V13 H6 A3.5 3.5 0 0 1 6 6 H10 V9.5 Z" },
   history: { d: "M2 2h2v2H2Z M6 2h8v2H6Z M1 6h4v4H1Z M6 7h8v2H6Z M2 12h2v2H2Z M6 12h8v2H6Z" },
-  sort: { d: "M1 1h2v14H1Z M5 8l5-5v3.5h5v3h-5V13Z" },
+  // The Sort and Curve styles (V3.4 T67 Q29, Q40; sheet scratch/demos/canvas-line/sort-curve.html):
+  // every one the wall on the left and its own shape on the right.
+  "straight-pack": { d: "M1 1h2v14H1Z M5 8l5-5v3.5h5v3h-5V13Z" },
+  "keep-dodge": { d: "M2 1h2v14H2Z M7 1h2v5h4v9h-2V8H7Z" },
+  "compact-metro": { d: "M1 1h2v14H1Z M5 1h2v3.5H5Z M15 3H13V5.2L5 9.8V15H7V10.96L15 6.36Z" },
+  "turns-pay": { d: "M1 1h2v14H1Z M5 1H7V5.2L15 9.8V15H13V10.96L5 6.36Z" },
+  "trunks-branches": { d: "M2 1h3v14H2Z M3 1H5V5.2L13 9.8V15H11V10.96L3 6.36Z" },
 } satisfies Record<string, Glyph>;
 
 const CANVAS = {

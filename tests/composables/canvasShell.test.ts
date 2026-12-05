@@ -669,24 +669,23 @@ describe("useCanvasShell", () => {
       }
     });
 
-    test("Sort: the scope's moves held as one step, named by its scope and count; an already tidy day sorts nothing (T66 Q6, Q20)", () => {
+    test("a style on screen: its moves held as one step, named by the style and count; a tidy screen moves nothing (T66 Q6, T67 Q17, Q22)", () => {
       const rows: Row[] = [
         { id: 1, start: 300, end: 420, topic: "A", col: [2, 2] },
         { id: 2, start: 320, end: 400, topic: "B", col: [3, 3] },
-        { id: 3, start: 2000, end: 2100, topic: "Later", col: [5, 5] }, // another day: out of "This day"
+        { id: 3, start: 2000, end: 2100, topic: "Later", col: [5, 5] }, // off screen: pinned
       ];
       const held: { moves: number[][]; hint: unknown }[] = [];
       const s = mountShell(rows, {
-        focusedDay: () => ({ from: 0, to: 1440 }),
         persistGroup: (moves, _owner, hint) => {
           held.push({ moves: moves.map((m) => [m.id, m.after.startCol, m.after.startSlot]), hint });
           for (const m of moves) Object.assign(rows.find((r) => r.id === m.id)!, { col: [m.after.startCol, m.after.endCol] });
         },
       });
-      expect(s.shell.sort("day")).toBe(2);
-      expect(held).toEqual([{ moves: [[1, 0, 0], [2, 1, 0]], hint: { verb: "sort", scope: "day", count: 2 } }]);
-      expect(s.shell.sort("day")).toBe(0); // tidy now: no step
-      expect(s.shell.sort("screen")).toBe(0); // the view shows the same, tidy rows
+      expect(s.shell.runStyle("pack")).toBe(2);
+      expect(held).toEqual([{ moves: [[1, 0, 0], [2, 1, 0]], hint: { verb: "style", id: "pack", count: 2 } }]);
+      expect(s.shell.runStyle("pack")).toBe(0); // tidy now: no step
+      expect(s.shell.runStyle("dodge")).toBe(0); // nothing in another's way either
       expect(held).toHaveLength(1);
     });
 

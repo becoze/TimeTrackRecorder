@@ -48,8 +48,8 @@ import { RING_R } from "../lib/timeline/canvasKit/stationLooks";
 import { distanceToPath, type Pt } from "../lib/timeline/linePath";
 import { formatAmount } from "../lib/history/stepName";
 import type { StepHint } from "../lib/history/step";
-import { sortColumns, type SortRow } from "../lib/timeline/sortColumns";
-import type { SortScope } from "./canvasSort";
+import type { SortRow } from "../lib/timeline/sortColumns";
+import { styleById, type StyleId } from "../lib/timeline/canvasStyles";
 import {
   carryBy,
   clampCarry,
@@ -182,8 +182,6 @@ export interface CanvasShellOptions<R> {
    * step in the session of `owner`, the selected station's row.
    */
   persistGroup?: (moves: { id: number; before: StationSpan; after: StationSpan }[], owner: SelectedStation, hint?: StepHint) => void;
-  /** The focused day, absolute minutes [from, to): Sort's "This day" (V3.4 T66). */
-  focusedDay?: () => { from: number; to: number };
   hooks?: ShellHooks<R>;
 }
 
@@ -473,7 +471,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     persistMove(p.id, span, cand.after, { joinedTo: cand.id });
   }
 
-  // ── Sort (V3.4 T66; CP-35) ─────────────────────────────────────────────────
+  // ── Sort and Curve (V3.4 T66, T67; CP-35, CP-36) ───────────────────────────
 
   const DAY_MIN = 1440;
 
@@ -483,7 +481,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     return el ? { from: opts.clock.absAtY(el.scrollTop), to: opts.clock.absAtY(el.scrollTop + el.clientHeight) } : null;
   }
 
-  /** A Line crossing midnight: pinned in both scopes (Q3). */
+  /** A Line crossing midnight: pinned (T66 Q3). */
   const overnight = (s: StationSpan) => s.endAbs > opts.bands.bandAtAbs(s.startAbs).dayStartAbs + DAY_MIN + 0.01;
 
   /** The rows around a scope: in it and not overnight, movable; the rest pinned, for others to pack around. */
@@ -500,16 +498,17 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   }
 
   /**
-   * Sort a scope (T66): the moves held as one step, "Sort this day (12)" (Q6, Q20); an open position
-   * session saves first, as its own step (Q23). Returns how many activities moved; none, no step.
+   * A style on screen (T66, T67 Q17): the moves held as one step, "Sort - Straight pack (12)" (Q22); an
+   * open position session saves first, as its own step (T66 Q23). Returns how many activities moved;
+   * none, no step.
    */
-  function sort(scope: SortScope): number {
-    const range = scope === "day" ? opts.focusedDay?.() : visibleRange();
+  function runStyle(id: StyleId): number {
+    const range = visibleRange();
     if (!range || !opts.persistGroup) return 0;
-    const moves = sortColumns(sortRows(range));
+    const moves = styleById(id).run(sortRows(range));
     if (moves.length === 0) return 0;
     void endSession();
-    opts.persistGroup(moves, { id: moves[0].id, station: "start" }, { verb: "sort", scope, count: moves.length });
+    opts.persistGroup(moves, { id: moves[0].id, station: "start" }, { verb: "style", id, count: moves.length });
     void endSession();
     invalidate();
     return moves.length;
@@ -1688,7 +1687,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     displayedX,
     selectedStation,
     menus: stationMenus.view,
-    sort,
+    runStyle,
     joinBubble,
     joinTick,
     joinCancel: closeJoinPicker,

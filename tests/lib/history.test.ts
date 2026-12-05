@@ -213,9 +213,9 @@ describe("step names (Q24)", () => {
     expect(name({ ...moved(5), rows: moved(5).rows.slice(0, 1) })).toBe("Edit (1)"); // never one alone
   });
 
-  test("a Sort: its scope and how many moved (T66 Q20)", () => {
-    const step = (scope: "day" | "screen"): Step => ({ ...edit(a, row({ start_col: 2, end_col: 2 })), hint: { verb: "sort", scope, count: 12 } });
-    expect([name(step("day")), name(step("screen"))]).toEqual(["Sort this day (12)", "Sort on screen (12)"]);
+  test("a Sort or Curve style: its kind, its name and how many moved (T67 Q22)", () => {
+    const step = (id: "pack" | "metro"): Step => ({ ...edit(a, row({ start_col: 2, end_col: 2 })), hint: { verb: "style", id, count: 12 } });
+    expect([name(step("pack")), name(step("metro"))]).toEqual(["Sort - Straight pack (12)", "Curve - Compact metro (12)"]);
   });
 
   test("plans", () => {

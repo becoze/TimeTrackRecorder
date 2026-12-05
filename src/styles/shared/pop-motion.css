@@ -1,0 +1,22 @@
+/* A pop-up that pops from its button (V3.4 T63 update U-Q1; shared T67 Q27): 85% to full size on the
+   toast tile's spring while fading in; it closes with a fade at half the toast card's time. The toast
+   variables (lib/motion/toastMotion.ts) are set on the pop-up itself; each sets its own transform-origin.
+   Used with <Transition name="pop-motion">: the undo history panel, the Sort and Curve rows. */
+.pop-motion-enter-active {
+  transition:
+    transform var(--toast-tile-ms) var(--toast-tile-ease),
+    opacity calc(var(--toast-card-ms) / 2) var(--toast-card-ease);
+}
+
+.pop-motion-enter-from {
+  opacity: 0;
+  transform: scale(var(--toast-tile-from));
+}
+
+.pop-motion-leave-active {
+  transition: opacity calc(var(--toast-card-ms) / 2) var(--toast-card-ease);
+}
+
+.pop-motion-leave-to {
+  opacity: 0;
+}

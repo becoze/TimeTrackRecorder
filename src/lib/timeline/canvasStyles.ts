@@ -1,4 +1,4 @@
-// The canvas styles (V3.4 T67 Q13, Q22, Q28; CP-36): the one registry of Sort and Curve. Each style takes
+﻿// The canvas styles (V3.4 T67 Q13, Q22, Q28; CP-36): the one registry of Sort and Curve. Each style takes
 // the rows on screen (out of scope or overnight ones pinned) and returns the moves of the rows it changes;
 // the shell holds them as one step, named "Sort - Straight pack (12)". A new style is a row here.
 import { compactMetro, trunksAndBranches, turnsThatPay } from "./curveColumns";
@@ -30,4 +30,15 @@ export function styleById(id: StyleId): CanvasStyle {
 export function styleStepName(id: StyleId, count: number): string {
   const s = styleById(id);
   return `${s.kind === "sort" ? "Sort" : "Curve"} - ${s.name} (${count})`;
+}
+
+/** Each button's style until one is run (Q20). */
+const DEFAULT_STYLE: Record<StyleKind, StyleId> = { sort: "pack", curve: "metro" };
+
+/** A button's rows, in the registry's order. */
+export const stylesOf = (kind: StyleKind): CanvasStyle[] => CANVAS_STYLES.filter((s) => s.kind === kind);
+
+/** A stored "last style run" for a button: one of its own styles, else its default. */
+export function parseStyle(kind: StyleKind, raw: string | null): StyleId {
+  return stylesOf(kind).find((s) => s.id === raw)?.id ?? DEFAULT_STYLE[kind];
 }

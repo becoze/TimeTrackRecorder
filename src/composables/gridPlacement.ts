@@ -4,7 +4,7 @@
 // measure and apply. A size written inside a ResizeObserver callback is a resize loop, so each
 // re-measure is written on the next frame (CHK-6).
 import type { ObjectDirective } from "vue";
-import { GAP_PX, GRID_PX, placePopup, stretchToSlot, type Box, type Point } from "../lib/layout/grid";
+import { GAP_PX, GRID_PX, placePopup, stretchToSlot, unscaled, type Box, type Point } from "../lib/layout/grid";
 
 /** The nearest ancestor that scrolls: its content carries the lines. */
 function scroller(el: HTMLElement): HTMLElement | null {
@@ -73,7 +73,9 @@ export const vGridBlock: ObjectDirective<HTMLElement, number | undefined> = {
 };
 
 export type GridAnchor = {
-  align: "start" | "end";
+  align: "start" | "end" | "centre";
+  /** Round the width up to whole squares: a pop-up as wide as its content (V3.4 T67 Q33). */
+  fit?: boolean;
   /** Anchor at a point in the offset parent (a click), framed by that parent; else the parent's box. */
   point?: Point | null;
 };
@@ -86,13 +88,22 @@ function frameOf(el: HTMLElement): Box {
   return s ? boxOf(s) : { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
 }
 
+/**
+ * A pop-up's own size, without its transform: it is placed as it mounts, while a pop motion still
+ * scales it (85% at the start; V3.4 T67 Q33), and must be sized as it will rest.
+ */
+function unscaledSize(el: HTMLElement): { width: number; height: number } {
+  const t = getComputedStyle(el).transform;
+  return unscaled(el.getBoundingClientRect(), t && t !== "none" ? new DOMMatrixReadOnly(t) : null);
+}
+
 function place(el: HTMLElement) {
   const opts = anchors.get(el);
   const parent = el.offsetParent as HTMLElement | null;
   if (!opts || !parent) return;
   el.style.width = "";
   el.style.minHeight = "";
-  const own = el.getBoundingClientRect();
+  const own = unscaledSize(el);
   const pr = boxOf(parent);
   const pt = opts.point;
   const frame = pt ? pr : frameOf(el);
@@ -101,6 +112,7 @@ function place(el: HTMLElement) {
     anchor,
     size: { width: own.width, height: own.height },
     align: opts.align,
+    fit: opts.fit,
     frame,
     origin: gridOrigin(el),
   });
@@ -129,7 +141,7 @@ export const vGridAnchor: ObjectDirective<HTMLElement, GridAnchor> = {
   },
   updated(el, { value, oldValue }) {
     anchors.set(el, value);
-    if (value.align !== oldValue?.align || value.point?.x !== oldValue?.point?.x || value.point?.y !== oldValue?.point?.y) {
+    if (value.align !== oldValue?.align || value.fit !== oldValue?.fit || value.point?.x !== oldValue?.point?.x || value.point?.y !== oldValue?.point?.y) {
       place(el);
     }
   },

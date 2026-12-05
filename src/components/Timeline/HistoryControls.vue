@@ -109,7 +109,7 @@ onUnmounted(() => {
       >
         <Icon name="history" />
       </button>
-      <Transition name="hist-pop" :css="!effectiveReduce">
+      <Transition name="pop-motion" :css="!effectiveReduce">
         <HistoryPanel v-if="open" :history-key="historyKey" @close="closePanel" />
       </Transition>
     </div>
@@ -117,6 +117,7 @@ onUnmounted(() => {
 </template>
 
 <style scoped src="../../styles/shared/icon-button.css"></style>
+<style scoped src="../../styles/shared/pop-motion.css"></style>
 <style scoped>
 .history-controls {
   display: flex;
@@ -151,27 +152,10 @@ onUnmounted(() => {
   position: relative;
 }
 
-/* The panel pops from the toggle's corner as a toast's tile does (T63 update U-Q1): 85% to full
-   size on the tile's spring while fading in; it closes with a fade at half the toast card's time.
-   The toast variables are set on the panel itself (HistoryPanel.vue). */
-.hist-pop-enter-active {
+/* The panel pops from the toggle's corner (styles/shared/pop-motion.css); the toast variables are
+   set on the panel itself (HistoryPanel.vue). */
+.pop-motion-enter-active {
   transform-origin: top right;
-  transition:
-    transform var(--toast-tile-ms) var(--toast-tile-ease),
-    opacity calc(var(--toast-card-ms) / 2) var(--toast-card-ease);
-}
-
-.hist-pop-enter-from {
-  opacity: 0;
-  transform: scale(var(--toast-tile-from));
-}
-
-.hist-pop-leave-active {
-  transition: opacity calc(var(--toast-card-ms) / 2) var(--toast-card-ease);
-}
-
-.hist-pop-leave-to {
-  opacity: 0;
 }
 
 /* Something skipped or failed while the panel was closed (Q19): an 8px Red disc. */

@@ -1,19 +1,19 @@
 {
   "coverage": {
     "lines": {
-      "pct": 92.92,
+      "pct": 92.94,
       "uncovered": 523
     },
     "statements": {
-      "pct": 91.56,
+      "pct": 91.58,
       "uncovered": 735
     },
     "branches": {
-      "pct": 86.66,
+      "pct": 86.69,
       "uncovered": 588
     },
     "functions": {
-      "pct": 94,
+      "pct": 94.03,
       "uncovered": 124
     }
   },

@@ -161,6 +161,23 @@ describe("v-grid-anchor", () => {
     expect(pop.dataset.grid).toBe("block");
   });
 
+  test("mid pop (scaled to 85%), it is sized as it will rest: centred and fit to its content (V3.4 T67 Q33)", () => {
+    vi.stubGlobal("getComputedStyle", () => ({ transform: "matrix(0.85, 0, 0, 0.85, 0, 0)" }));
+    vi.stubGlobal(
+      "DOMMatrixReadOnly",
+      class {
+        a = 0.85;
+        b = 0;
+        c = 0;
+        d = 0.85;
+      },
+    );
+    const wrap = fake({ width: 41, height: 24 }, { left: 1100, top: 101 });
+    const pop = fake({ width: 229.5, height: 127.5 }, { left: 0, top: 0 }, wrap); // 270 × 150 at 85%
+    vGridAnchor.mounted?.(asEl(pop), binding<GridAnchor>({ align: "centre", fit: true }), null as never, null);
+    expect([pop.style.width, pop.style.minHeight]).toEqual(["272px", "152px"]); // 270 × 150 rounded up, not 240 × 128
+  });
+
   test("a click point anchors it, framed by the wrapper", () => {
     const { pop } = setup({ align: "start", point: { x: 10, y: 5 } });
     // Point (1110, 106): left line 1104, top line 128.

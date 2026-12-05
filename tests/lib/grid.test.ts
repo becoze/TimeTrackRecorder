@@ -1,7 +1,7 @@
 // The app grid (V3.2 T25): snapping and block stretch, and that the maths matches the CSS tokens.
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { GAP_PX, GRID_PX, lineAtOrBefore, placePopup, snapDown, stretchToSlot } from "../../src/lib/layout/grid";
+import { GAP_PX, GRID_PX, lineAtOrBefore, placePopup, snapDown, stretchToSlot, unscaled } from "../../src/lib/layout/grid";
 
 describe("snapDown", () => {
   test("rounds down to the line at or before", () => {
@@ -56,6 +56,18 @@ describe("placePopup", () => {
     expect(placePopup({ anchor, size, align: "end", frame, origin }).right).toBe(1200);
   });
 
+  test("centred and fit to content (V3.4 T67 Q33): width rounds up, its middle on the line nearest the anchor's, kept in the frame", () => {
+    const split = { left: 1100, top: 101, right: 1141, bottom: 125 }; // the Sort button: 24 + 1 + 16
+    const box = placePopup({ anchor: split, size: { width: 170, height: 72 }, align: "centre", frame, origin, fit: true });
+    expect([box.left, box.right - box.left]).toEqual([1040, 176]); // 170 → 176; middle 1128, the anchor's 1120.5
+    // Heights to 8px units: two rows and three rows keep the same 6px under the last row (90 → 96, 114 → 120).
+    const tall = (height: number) => placePopup({ anchor: split, size: { width: 170, height }, align: "centre", frame, origin, fit: true });
+    expect([90, 114].map((height) => tall(height).bottom - tall(height).top - height)).toEqual([6, 6]);
+    const edge = placePopup({ anchor: { ...split, left: 1250, right: 1275 }, size: { width: 170, height: 72 }, align: "centre", frame, origin, fit: true });
+    expect(edge.right).toBeLessThanOrEqual(1280);
+    expect(edge.left % 16).toBe(0);
+  });
+
   test("start-aligned: left edge on the line at or left of the anchor's", () => {
     const box = placePopup({ anchor: { ...anchor, left: 101, right: 200 }, size, align: "start", frame, origin });
     expect(box.left).toBe(96);
@@ -103,4 +115,11 @@ test("the constants match --grid and --gap (one unit) in tokens.css", () => {
   expect(css).toContain(`--unit: ${GAP_PX}px;`);
   expect(css).toContain("--u-1: var(--unit);");
   expect(css).toContain("--gap: var(--u-1);");
+});
+
+describe("unscaled (V3.4 T67 Q33)", () => {
+  test("a pop-up mid pop (85%) is sized as it will rest; untransformed, as it is", () => {
+    expect(unscaled({ width: 170, height: 68 }, { a: 0.85, b: 0, c: 0, d: 0.85 })).toEqual({ width: 200, height: 80 });
+    expect(unscaled({ width: 170, height: 68 }, null)).toEqual({ width: 170, height: 68 });
+  });
 });

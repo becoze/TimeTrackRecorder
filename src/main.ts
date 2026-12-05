@@ -7,6 +7,7 @@ import { useRightClickExit } from "./composables/useRightClickExit";
 import { useCreateMethod } from "./composables/useCreateMethod";
 import { useGroupCreateMethod } from "./composables/useGroupCreateMethod";
 import { useCorners } from "./composables/useCorners";
+import { useLastStyle } from "./composables/canvasStyles";
 import { placeUnplacedLines } from "./composables/linePlacement";
 import { endSession, mayClose } from "./composables/positionSession";
 import { onCloseRequest } from "./lib/desktop/windowClose";
@@ -16,13 +17,15 @@ import "./styles/base.css";
 async function boot() {
   try {
     await initDb();
-    // Every setting once, before first paint (springs, right-click exit, create methods, corners).
+    // Every setting once, before first paint (springs, right-click exit, create methods, corners, the Sort and Curve buttons' styles).
     await Promise.all([
       useReduceMotion().load(),
       useRightClickExit().load(),
       useCreateMethod().load(),
       useGroupCreateMethod().load(),
       useCorners().load(),
+      useLastStyle("sort").load(),
+      useLastStyle("curve").load(),
     ]);
     // Station columns (V3.4 T62): the first open after the upgrade places every activity where it
     // showed. Not fatal: an unplaced row still draws (the canvas packs it) and is placed next time.

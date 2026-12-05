@@ -10,7 +10,7 @@ import { useCreateMethod } from "../../composables/useCreateMethod";
 import { useNowCluster } from "../../composables/useNowCluster";
 import { usePlans } from "../../composables/usePlans";
 import { HOME_HISTORY } from "../../composables/canvasHistory";
-import { registerSort } from "../../composables/canvasSort";
+import { registerStyles } from "../../composables/canvasStyles";
 import { useCanvasHistory } from "../../composables/useCanvasHistory";
 import { utcIsoToLocalParts } from "../../lib/timeline/aoInterval";
 import { TOTAL_DAYS, useTimelineViewport } from "../../composables/useTimelineViewport";
@@ -68,7 +68,6 @@ import {
 const viewport = useTimelineViewport();
 const {
   originDate,
-  focusedDate,
   zoomPercent,
   viewportHeight,
   contentHeight,
@@ -195,7 +194,7 @@ function spanFields(id: number, startAbs: number, endAbs: number) {
   return { start_at: encoded.start_at, end_at: live && isDoingEnd(live.end_at) ? DOING_END : encoded.end_at };
 }
 
-/** A junction moved as a whole (V3.4 T65 junction mode; CP-31), or a Sort (T66, CP-35): every row in one held step. */
+/** A junction moved as a whole (V3.4 T65 junction mode; CP-31), or a Sort or Curve (T66, T67; CP-35): every row in one held step. */
 function holdJunction(moves: { id: number; after: StationSpan }[], owner: SelectedStation, hint?: StepHint) {
   holdMany(heldPatches(moves, (id, s) => spanFields(id, s.startAbs, s.endAbs)), owner.id, hint ?? junctionHint(owner));
 }
@@ -491,10 +490,6 @@ const shell = useCanvasShell<ActivityObject>({
     hold(id, stationFields({ columns }));
   },
   persistGroup: holdJunction,
-  focusedDay: () => {
-    const from = absoluteMinutes(originDate.value, focusedDate.value, 0);
-    return { from, to: from + 1440 };
-  },
   persistSettle: async (settled) => {
     const instanceId = linkOf(settled.id);
     if (instanceId != null) {
@@ -552,11 +547,11 @@ watch(originDate, () => shell.forgetRows());
 // Shallow: the store replaces the array on every change; rows on screen ease to what changed.
 watch(activities, () => shell.syncRows());
 
-let unregisterSort: (() => void) | null = null;
+let unregisterStyles: (() => void) | null = null;
 
 onMounted(async () => {
   shell.attach();
-  unregisterSort = registerSort(HOME_HISTORY, (scope) => void shell.sort(scope));
+  unregisterStyles = registerStyles(HOME_HISTORY, (id) => void shell.runStyle(id));
 
   await load(); // Home's read, already in flight
   if (!shell.isAlive()) return;
@@ -600,7 +595,7 @@ const stopHistoryReveal = useCanvasHistory().onApplied((key, ids) => {
 });
 
 onUnmounted(() => {
-  unregisterSort?.();
+  unregisterStyles?.();
   clearCanvasAtNow();
   stopNowTicks();
   stopHistoryReveal();

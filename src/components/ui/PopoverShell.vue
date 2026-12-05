@@ -14,8 +14,12 @@ const props = withDefaults(
     guard: string;
     /** Root element; the Pomodoro builder needs `form`. */
     tag?: string;
+    /** Right-aligned under its button, or centred (the Sort and Curve rows, V3.4 T67 Q33). */
+    align?: "end" | "centre";
+    /** As wide as its content, rounded up to whole squares (Q33). */
+    fit?: boolean;
   }>(),
-  { tag: "div" },
+  { tag: "div", align: "end", fit: false },
 );
 
 const emit = defineEmits<{ close: [] }>();
@@ -30,7 +34,7 @@ onUnmounted(() => listen(false));
 </script>
 
 <template>
-  <component :is="tag" v-grid-anchor="{ align: 'end' }" class="popover surface-float">
+  <component :is="tag" v-grid-anchor="{ align, fit }" class="popover surface-float">
     <slot />
   </component>
 </template>

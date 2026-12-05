@@ -44,23 +44,32 @@ export function lineAtOrBefore(v: number, origin: number): number {
  * line at least one gap below the anchor, its aligned side on the line at or outside the anchor's
  * side, its size whole squares (width rounded down, so a pop-up as wide as its field stays inside
  * it; height up, so the content fits). It flips above, or to the other side, only when this side
- * runs out of the frame and the other fits.
+ * runs out of the frame and the other fits. `centre` (V3.4 T67 Q33) puts its middle on the line
+ * nearest the anchor's middle, kept inside the frame; `fit` rounds its width up instead, so a pop-up
+ * as wide as its content keeps it whole, and its height up to 8px units only, so every such pop-up
+ * keeps the same few pixels under its last row, whatever its row count.
  */
 export function placePopup(p: {
   anchor: Box;
   size: { width: number; height: number };
-  align: "start" | "end";
+  align: "start" | "end" | "centre";
   frame: Box;
   origin: Point;
+  fit?: boolean;
 }): Box {
   const { anchor, frame, origin } = p;
-  const w = Math.max(GRID_PX, snapDown(p.size.width));
-  const h = snapUp(p.size.height, GRID_PX);
+  const w = Math.max(GRID_PX, p.fit ? snapUp(p.size.width, GRID_PX) : snapDown(p.size.width));
+  const h = snapUp(p.size.height, p.fit ? GAP_PX : GRID_PX);
 
   let top = lineAtOrAfter(anchor.bottom + GAP_PX, origin.y);
   const above = lineAtOrBefore(anchor.top - GAP_PX, origin.y) - h;
   if (top + h > frame.bottom && above >= frame.top) top = above;
 
+  if (p.align === "centre") {
+    const mid = lineAtOrBefore((anchor.left + anchor.right) / 2 + GRID_PX / 2, origin.x);
+    const left = Math.max(lineAtOrAfter(frame.left, origin.x), Math.min(lineAtOrBefore(frame.right - w, origin.x), mid - snapDown(w / 2)));
+    return { left, top, right: left + w, bottom: top + h };
+  }
   const startLeft = lineAtOrBefore(anchor.left, origin.x);
   const endLeft = lineAtOrAfter(anchor.right, origin.x) - w;
   let left = p.align === "start" ? startLeft : endLeft;
@@ -68,4 +77,10 @@ export function placePopup(p: {
   if (p.align === "end" && left < frame.left && startLeft + w <= frame.right) left = startLeft;
 
   return { left, top, right: left + w, bottom: top + h };
+}
+
+/** A box's size without a transform's scale (a 2D matrix's a, b, c, d; none: as it is). */
+export function unscaled(size: { width: number; height: number }, m: { a: number; b: number; c: number; d: number } | null): { width: number; height: number } {
+  if (!m) return { width: size.width, height: size.height };
+  return { width: size.width / Math.hypot(m.a, m.b), height: size.height / Math.hypot(m.c, m.d) };
 }
