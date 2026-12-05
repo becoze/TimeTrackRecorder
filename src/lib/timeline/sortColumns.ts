@@ -8,7 +8,8 @@
 // straightened into the centre slot; members of one unit that overlap sit side by side in slots, left to
 // right (Q17, Q24). Plain maths; the shell holds the result as one step (CP-35).
 import { partsOf } from "./lineColumns";
-import type { StationSpan } from "./stationMoves";
+import { bendAbs, type StationSpan } from "./stationMoves";
+import { isDot as dotSpan, StyleKit, straightIn } from "./styleKit";
 
 /** A row as Sort reads it. */
 export interface SortRow {
@@ -174,4 +175,49 @@ export function sortColumns(rows: SortRow[]): SortMove[] {
     const after = moves.get(r.id);
     return after && !sameSpan(r.span, after) ? [{ id: r.id, before: r.span, after }] : [];
   });
+}
+
+/** Keep and dodge, a Dot (V3.4 T67 Q13): its junction's column, else where it is if free, else the nearest free. */
+function dodgeDot(k: StyleKit, r: SortRow): StationSpan {
+  const t = r.span.startAbs;
+  const here = r.span.startCol;
+  return straightIn(r.span, k.fixed(r.id, "start") ?? (k.freeAt(here, t, r.id) ? here : (k.nearest(here, (c) => k.freeAt(c, t, r.id)) ?? 0)));
+}
+
+/**
+ * Keep and dodge, a Line: kept when clear (its bend too, if still in the window); else its end moved to
+ * the nearest column with a bend window; else its start; never a station a junction holds.
+ */
+function dodgeLine(k: StyleKit, r: SortRow): StationSpan {
+  const { startAbs: a, endAbs: b } = r.span;
+  const sFixed = k.fixed(r.id, "start");
+  const eFixed = k.fixed(r.id, "end");
+  const s = sFixed ?? r.span.startCol;
+  const kept = eFixed ?? r.span.endCol;
+  const win = k.window(s, kept, a, b, r.id);
+  if (win) {
+    const span = k.line(r.span, s, kept, win);
+    const bend = bendAbs(r.span);
+    return s !== kept && bend >= win.lo && bend <= win.hi ? { ...span, turnMin: r.span.turnMin } : span;
+  }
+  const e = eFixed ?? k.nearest(r.span.endCol, (c) => k.window(s, c, a, b, r.id) != null);
+  const eWin = e == null ? null : k.window(s, e, a, b, r.id);
+  if (e != null && eWin) return k.line(r.span, s, e, eWin);
+  const endOf = (col: number) => eFixed ?? col;
+  const c = sFixed == null ? k.nearest(r.span.startCol, (col) => k.window(col, endOf(col), a, b, r.id) != null) : undefined;
+  const cWin = c == null ? null : k.window(c, endOf(c), a, b, r.id);
+  if (c != null && cWin) return k.line(r.span, c, endOf(c), cWin);
+  return { ...straightIn(r.span, s), endCol: endOf(s) };
+}
+
+/**
+ * Keep and dodge (V3.4 T67 Q13; CP-36): a sort style that tidies collisions, not the day. Lines in start-
+ * time order each keep their columns when clear (sub-lanes folded to the centre); a Line in another's
+ * way moves its end to the nearest column with a bend window, else goes straight in the column nearest
+ * its start that is clear for it. Few moves.
+ */
+export function keepAndDodge(rows: SortRow[]): SortMove[] {
+  const k = new StyleKit(rows);
+  for (const r of k.order()) k.commit(r.id, dotSpan(r.span) ? dodgeDot(k, r) : dodgeLine(k, r));
+  return k.moves();
 }
