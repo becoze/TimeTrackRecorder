@@ -6,13 +6,14 @@
 // floats over the neighbours (CP-17). The tick is the confirm, so there is no dialog (Q2). An
 // optional bubble (the `#bubble` slot, given `confirm` and `cancel`) floats on `bubbleSide`, or the
 // other side when there is no room (Q2b, Q6). Focus opens on the cross (Q10); Esc, a press outside
-// or Tab out cancel; the host may vanish on confirm (Q11).
+// or Tab out cancel; the host may vanish on confirm (Q11). On the canvas (V3.4 T70 Q6, Q7): `look="bare"`,
+// the canvas set's trash (`set="canvas"`), opening from the trash to the right (`align="start"`).
 import { computed, nextTick, onBeforeUnmount, ref, useId, useSlots } from "vue";
 import Icon from "./Icon.vue";
 import { clippingArea } from "../../composables/usePickerShell";
 import { useDismiss } from "../../composables/useDismiss";
 import { bubbleAbove, groupStart, keepInside } from "../../lib/layout/floatBox";
-import { DELETE_HOLD_MS, DELETE_MS, deleteMotionCssVars } from "../../lib/motion/deleteMotion";
+import { DELETE_HOLD_MS, DELETE_MS, deleteMotionCssVars, type TrashSet } from "../../lib/motion/deleteMotion";
 import { prefersReducedMotion } from "../../lib/timeline/spring";
 
 /** The group and the bubble stay this far inside their container, px (one unit). */
@@ -22,8 +23,8 @@ const props = withDefaults(
   defineProps<{
     /** Names the trash ("Delete tag"). */
     label: string;
-    /** `end`: the group ends at the trash (a neighbour on its right, the group header). */
-    align?: "center" | "end";
+    /** `end`: the group ends at the trash (a neighbour on its right, the group header); `start`: it starts there, the trash still (the station menus). */
+    align?: "center" | "end" | "start";
     /** The container to stay inside (a selector for an ancestor); default: the scrolling pane. */
     within?: string;
     /** Off when the bubble's own buttons are the confirm (a plan member, Q3). */
@@ -31,9 +32,13 @@ const props = withDefaults(
     /** The bubble's side when it fits; else the other (Q6: above at an editor's foot). */
     bubbleSide?: "below" | "above";
     /** `on-colour`: the trash on an activity's colour (the property editor's band, T59 Q8). */
-    look?: "plain" | "on-colour";
+    look?: "plain" | "on-colour" | "bare";
+    /** The trash's icon set: `canvas` on the canvas (V3.4 T70 Q16). */
+    set?: TrashSet;
+    /** Greyed, as a station menu's button in junction mode. */
+    disabled?: boolean;
   }>(),
-  { align: "center", within: undefined, tick: true, bubbleSide: "below", look: "plain" },
+  { align: "center", within: undefined, tick: true, bubbleSide: "below", look: "plain", set: "app", disabled: false },
 );
 
 const emit = defineEmits<{
@@ -71,7 +76,7 @@ const geo = ref({ x: 0, clipL: 0, clipR: 0, bubbleX: 0, tailX: 0 });
 const timers: ReturnType<typeof setTimeout>[] = [];
 
 const style = computed(() => ({
-  ...deleteMotionCssVars(still.value),
+  ...deleteMotionCssVars(still.value, props.set),
   "--del-x": `${geo.value.x}px`,
   "--del-clip-l": `${geo.value.clipL}px`,
   "--del-clip-r": `${geo.value.clipR}px`,
@@ -211,6 +216,7 @@ defineExpose({ open });
       'del--above': above,
       'del--no-tick': !tick,
       'del--on-colour': look === 'on-colour',
+      'del--bare': look === 'bare',
     }"
     :style="style"
     @focusout="onFocusOut"
@@ -240,6 +246,7 @@ defineExpose({ open });
       :aria-label="label"
       :title="label"
       :aria-expanded="isOpen"
+      :disabled="disabled"
       @click="onTrash"
     >
       <span
@@ -251,7 +258,7 @@ defineExpose({ open });
       >
         <Transition name="del-swap" mode="out-in">
           <Icon v-if="status === 'deleted'" key="done" name="success" class="del__done" />
-          <Icon v-else key="trash" name="trash" />
+          <Icon v-else key="trash" :set="set" name="trash" />
         </Transition>
       </span>
     </button>
@@ -306,12 +313,12 @@ defineExpose({ open });
 }
 .del__trash :deep(.icon__part--lid) {
   transform-box: view-box;
-  transform-origin: 2px 4px;
+  transform-origin: var(--del-lid-origin);
   transition: transform var(--del-lid-ms) var(--del-ease-lid);
 }
 .del__trash :deep(.icon__part--body) {
   transform-box: view-box;
-  transform-origin: 8px 15px;
+  transform-origin: var(--del-body-origin);
   transition: transform var(--del-wall-ms) var(--del-ease);
 }
 .del--open .del__trash :deep(.icon__part--lid) {
@@ -475,6 +482,23 @@ defineExpose({ open });
   top: auto;
   bottom: calc(var(--u-1) / -2);
   transform: rotate(225deg);
+}
+/* On the canvas (V3.4 T70 Q7): closed, the trash as its station menu's neighbours (T64 A · Bare), no
+   fill, in the activity's colour, hover Base, press Line, Grey when greyed; open, the strip as above. */
+.del--bare .del__trash {
+  background: transparent;
+  color: inherit;
+}
+.del--bare .del__trash:hover {
+  background: var(--color-bg);
+}
+.del--bare .del__trash:active {
+  background: var(--color-border);
+}
+.del--bare .del__trash:disabled {
+  color: var(--color-text-muted);
+  background: transparent;
+  cursor: default;
 }
 /* On an activity's colour (T59 Q8): closed, the trash fills with the band's text colour at 16%
    (28% on hover) and takes that colour; the strip, its buttons and the bubble keep the app's own look. */

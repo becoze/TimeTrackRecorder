@@ -26,6 +26,7 @@ import { AXIS_WIDTH, BLOCK_INSET, DOT_RADIUS, LANE0_GUTTER, LANE_COL_W, LANE_GAP
 import { paintAoBlock, type PaintAoBlockOpts } from "./paintBlock";
 import { paintHandles } from "./paintHandles";
 import { paintJunctionNode } from "./paintJunction";
+import { paintPresence, type PresenceLook } from "./presencePaint";
 import { bendAbs } from "../stationMoves";
 import type { DrawPreview, ManipState, PrecisionPhase, PrecisionState } from "./types";
 
@@ -216,6 +217,10 @@ export interface BodyContext<R> {
   moving?: (id: number) => boolean;
   /** After the Lines, before the marks and stations: the join picker's ghosts, under every station (V3.4 T65). */
   afterLines?: (frame: PaintFrame) => void;
+  /** A row entering (V3.4 T70): its progress 0 … 1, painted by the presence look, not the band's; null: at rest. */
+  presence?: (id: number) => number | null;
+  /** Every row's look as painted this frame, kept so it can leave once its store has dropped it (T70). */
+  onLook?: (look: PresenceLook) => void;
 }
 
 /**
@@ -224,10 +229,14 @@ export interface BodyContext<R> {
  * (Q43, Q49); then the marks stations make on the Lines under them (Q48); then the stations: rings,
  * inset stops, small Dots and capsules (Q23–Q32), so a station always shows (Q28); then the labels.
  */
-export function paintBandBodies<R>(frame: PaintFrame, band: LaneBand<R>, bc: BodyContext<R>) {
+export function paintBandBodies<R>(frame: PaintFrame, whole: LaneBand<R>, bc: BodyContext<R>) {
+  // Rows entering are left out of the band (its junctions, marks and stations), drawn by their look (T70).
+  const progress = new Map(whole.entries.map((en) => [en.id, bc.presence?.(en.id) ?? null]));
+  const entering = whole.entries.filter((en) => progress.get(en.id) != null);
+  const band = entering.length === 0 ? whole : { ...whole, entries: whole.entries.filter((en) => progress.get(en.id) == null) };
   const all = bandJunctions(band, bc, frame.c.accent);
   const nodes = all.filter((n) => band.ownsJunction(n.minutes));
-  const obstacles = labelObstacles(band, bc);
+  const obstacles = labelObstacles(whole, bc);
   const places = band.entries.map((en) => placeOf(band, en, bc, nodes)).filter((p): p is EntryPlace<R> => p != null);
   // Every junction groups its stations (no mark between joined ones); a band draws only its own.
   const shapes = stationShapes(
@@ -257,7 +266,19 @@ export function paintBandBodies<R>(frame: PaintFrame, band: LaneBand<R>, bc: Bod
   for (const shape of [...shapes.filter((sh) => !sh.node), ...shapes.filter((sh) => sh.node)]) {
     paintShape(frame, band, bc, shape, covered.has(shape));
   }
-  paintLabels(frame, places, bc, obstacles);
+  const comers = entering.map((en) => placeOf(whole, en, bc, nodes)).filter((p): p is EntryPlace<R> => p != null);
+  const labels = paintLabels(frame, [...places, ...comers], bc, obstacles, (id) => progress.get(id) == null);
+  keepLooks(frame, [...places, ...comers], labels, progress, bc);
+}
+
+/** Each row's look kept (T70), and the entering ones drawn by it, over the band. */
+function keepLooks<R>(frame: PaintFrame, places: EntryPlace<R>[], labels: Map<number, LabelPaint>, progress: Map<number, number | null>, bc: BodyContext<R>) {
+  for (const p of places) {
+    const look: PresenceLook = { id: p.en.id, pts: p.pts, colour: p.en.colour || frame.c.accent, isDot: p.en.seg.isDot, label: labels.get(p.en.id) ?? null, top: frame.top };
+    bc.onLook?.(look);
+    const at = progress.get(p.en.id);
+    if (at != null) paintPresence(frame.ctx, look, at);
+  }
 }
 
 /** The room a closed label needs to show its times row, px (as before T69). */
@@ -332,7 +353,13 @@ function wantedLabel<R>(
  * The label pass (V3.4 T69): after every Line and station, so none covers a label. Stacked per
  * column (Q50, Q51), wrapped or cut (Q56); the open ones last, over the rest (Q58).
  */
-function paintLabels<R>(frame: PaintFrame, places: EntryPlace<R>[], bc: BodyContext<R>, obstacles: LabelObstacle[]) {
+function paintLabels<R>(
+  frame: PaintFrame,
+  places: EntryPlace<R>[],
+  bc: BodyContext<R>,
+  obstacles: LabelObstacle[],
+  painted: (id: number) => boolean,
+): Map<number, LabelPaint> {
   const { ctx, c } = frame;
   const boldWidth = (text: string) => {
     ctx.font = canvasFont(13, 700);
@@ -343,6 +370,7 @@ function paintLabels<R>(frame: PaintFrame, places: EntryPlace<R>[], bc: BodyCont
   const wanted = places.map((p) => wantedLabel(p, places, bc, roomAt, boldWidth)).filter((w) => w != null);
   const placed = stackLabels(wanted.map((w) => w.slot));
   const late: LabelPaint[] = [];
+  const out = new Map<number, LabelPaint>();
   for (const { p, rows } of wanted) {
     const at = placed.get(p.en.id);
     if (!at) continue;
@@ -358,10 +386,13 @@ function paintLabels<R>(frame: PaintFrame, places: EntryPlace<R>[], bc: BodyCont
       dot: at.stacked ? p.en.colour || c.accent : null,
       colours: { text: c.text, muted: c.muted },
     };
+    out.set(p.en.id, label);
+    if (!painted(p.en.id)) continue; // an entering row's label fades in with it (T70)
     if (open > 0) late.push(label);
     else paintLabel(ctx, label);
   }
   for (const label of late) paintLabel(ctx, label);
+  return out;
 }
 
 /** One entry's geometry this frame: its stations, path and the ends it draws (as before T69). */

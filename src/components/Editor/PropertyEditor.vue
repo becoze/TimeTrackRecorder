@@ -26,6 +26,7 @@ import TagPicker from "../ui/TagPicker.vue";
 import Icon from "../ui/Icon.vue";
 import DialogShell from "../ui/DialogShell.vue";
 import DeleteButton from "../ui/DeleteButton.vue";
+import PlanDeleteChoices from "../ui/PlanDeleteChoices.vue";
 import DatePicker from "../ui/DatePicker.vue";
 import TimePicker from "../ui/TimePicker.vue";
 import type { ListOption } from "../ui/ListPicker.vue";
@@ -37,7 +38,7 @@ import { useCanvasHistory } from "../../composables/useCanvasHistory";
 import { endSession } from "../../composables/positionSession";
 import type { StepHint } from "../../lib/history/step";
 import { blankPatch, newColour, templatePatch } from "../../lib/timeline/templateApply";
-import { showDeleted } from "../../composables/deleteToast";
+import { deleteActivity } from "../../composables/deleteActivity";
 import { useMinuteClock } from "../../composables/useMinuteClock";
 import { formatDuration } from "../../lib/review/daySummary";
 import { dayGap, dayLabel } from "../../lib/time/datePicker";
@@ -54,7 +55,6 @@ const {
   update,
   startDoing,
   stopDoing,
-  remove,
   select,
   saveError,
   showSaveError,
@@ -81,8 +81,6 @@ const {
   membersOf,
   shift: shiftPlan,
   ungroup,
-  deleteOne,
-  deleteAll,
 } = usePlans();
 const plan = computed(() => (selected.value ? planOf(selected.value.id) : null));
 const planMembers = computed(() => (plan.value ? membersOf(plan.value.id) : []));
@@ -646,19 +644,12 @@ function openDeleteConfirm() {
 async function confirmDeleteAction(mode: "one" | "all" | "plain" = "plain") {
   const ao = selected.value;
   if (!ao) return;
-  const p = plan.value;
-  const count = planMembers.value.length;
   clearTimers();
   try {
-    // All three end the same way: rows leave the store, the selection clears.
-    if (p && mode === "all") await deleteAll(p.id);
-    else if (p) await deleteOne(ao.id);
-    else await remove(ao.id);
+    await deleteActivity(ao.id, mode);
   } catch (e) {
     showSaveError(e, "Delete failed");
-    return;
   }
-  showDeleted(p && mode === "all" ? `Plan “${p.name}” · ${count} activities` : `Activity “${ao.topic}”`);
 }
 
 /** The tick, or a plan member's bubble choice (T57 Q3). */
@@ -767,17 +758,8 @@ onUnmounted(() => {
           @open="(_open: boolean, reach: number) => (trashReach = reach)"
         >
           <template #bubble="{ confirm }">
-            <template v-if="plan">
-              <p class="bubble-title">This activity is in a plan</p>
-              <div class="bubble-actions">
-                <button type="button" class="btn-secondary" @click="confirm('one')">Only this one</button>
-                <button type="button" class="btn-danger" @click="confirm('all')">Whole plan</button>
-              </div>
-            </template>
-            <template v-else>
-              <p class="bubble-title">Delete this activity?</p>
-              <p class="bubble-warn">Can't be undone</p>
-            </template>
+            <PlanDeleteChoices v-if="plan" @choose="confirm" />
+            <p v-else class="bubble-title">Delete this activity?</p>
           </template>
         </DeleteButton>
       </template>
@@ -1113,19 +1095,11 @@ onUnmounted(() => {
   background: var(--color-border);
 }
 
-/* The delete bubble (T57 Q3, Q9): the question, then a warning or a plan member's two choices. */
+/* The delete bubble (T57 Q3, Q9): the question; a plan member's two choices are PlanDeleteChoices.vue
+   (no warning: a delete can be undone, V3.4 T70 Q4). */
 .bubble-title {
   margin: 0;
   font-weight: 700;
-}
-.bubble-warn {
-  margin: 0;
-  color: var(--color-danger);
-}
-.bubble-actions {
-  display: flex;
-  gap: var(--u-1);
-  margin-top: var(--u-1);
 }
 .plan-name {
   margin: 0;

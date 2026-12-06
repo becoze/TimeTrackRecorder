@@ -48,6 +48,10 @@ describe("a group around a button (T57 Update Q15)", () => {
     expect(groupStart(24, 80, "end")).toBe(-56);
   });
 
+  test("or starting at it, the trash still (`start`, the station menus, V3.4 T70 Q6)", () => {
+    expect(groupStart(24, 80, "start")).toBe(0);
+  });
+
   test("pushed back inside its area, one unit from the edge", () => {
     const panel = { left: 0, right: 400 };
     // A trash 16px from the panel's right edge (left at 360): moved left to stay 8px inside.

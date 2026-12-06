@@ -35,7 +35,8 @@ export function bubbleAbove(
  * Where a group of `width` that grows around a button starts, px from the button's left (T57
  * Update Q15): centred on the button, or ending at its right edge (`end`: a neighbour on the right).
  */
-export function groupStart(buttonWidth: number, width: number, align: "center" | "end"): number {
+export function groupStart(buttonWidth: number, width: number, align: "center" | "end" | "start"): number {
+  if (align === "start") return 0;
   return align === "end" ? buttonWidth - width : (buttonWidth - width) / 2;
 }
 

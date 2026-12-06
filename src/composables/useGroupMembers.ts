@@ -18,6 +18,7 @@ import { useTemplates } from "./useTemplates";
 import { groupHistory, recordStep } from "./canvasHistory";
 import type { RecordOptions } from "./useActivities";
 import { endSession, holdStep, registerRowMirror } from "./positionSession";
+import { announcePresence, type PresenceChange } from "./rowPresence";
 import type { StepHint } from "../lib/history/step";
 
 type NewMember = MemberFields & { category_ids: number[] };
@@ -56,14 +57,22 @@ function recordRows(changes: { id: number; before: GroupTemplateMember | null; a
   recordStep(groupHistory(groupId.value), { rows: changes.map((c) => ({ table: "member" as const, ...c })), plans: [], hint: null }, mergeKey);
 }
 
-/** An undo or redo wrote these members (stamped `stamp`, the group too): mirror it (V3.4 T63). */
+/** Members entered or left the open group's canvas (V3.4 T70 Q14). */
+function announce(change: Partial<PresenceChange>) {
+  if (groupId.value != null) announcePresence(groupHistory(groupId.value), change);
+}
+
+/** An undo or redo wrote these members (stamped `stamp`, the group too): mirror it (V3.4 T63); the added enter, the dropped leave. */
 function mirror(upserts: GroupTemplateMember[], dropIds: number[], stamp: string) {
   const gone = new Set(dropIds);
+  const had = new Set(rows.value.map((r) => r.id));
+  const change = { entered: upserts.filter((u) => !had.has(u.id)).map((u) => u.id), left: dropIds.filter((id) => had.has(id)) };
   rows.value = sortRows([
     ...rows.value.filter((r) => !gone.has(r.id) && !upserts.some((u) => u.id === r.id)),
     ...upserts,
   ]);
   stampOwner(stamp);
+  announce(change);
 }
 
 registerRowMirror("member", {
@@ -137,6 +146,7 @@ async function insert(fields: NewMember): Promise<GroupTemplateMember> {
   const row = await insertMember(currentGroup(), placed([fields])[0]);
   upsert([row]);
   recordRows([{ id: row.id, before: null, after: row }]);
+  announce({ entered: [row.id] });
   return row;
 }
 
@@ -146,6 +156,7 @@ async function addPomodoro(list: NewMember[]): Promise<GroupTemplateMember[]> {
   const added = await insertMembers(currentGroup(), placed(list));
   upsert(added);
   recordRows(added.map((r) => ({ id: r.id, before: null, after: r })));
+  announce({ entered: added.map((r) => r.id) });
   return added;
 }
 
@@ -187,6 +198,7 @@ async function remove(id: number): Promise<void> {
   rows.value = rows.value.filter((r) => r.id !== id);
   stampOwner(stamp);
   if (before) recordRows([{ id, before, after: null }]);
+  announce({ left: [id] });
 }
 
 /** Save a member's fields as a new template (the bank). */

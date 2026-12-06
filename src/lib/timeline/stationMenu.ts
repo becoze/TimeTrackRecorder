@@ -4,8 +4,8 @@
 import type { JunctionFacts } from "./junctionMode";
 import { placeStation, type StationKey, type StationSpan } from "./stationMoves";
 
-/** A menu button, in the order it shows (T64 Q15); `junction` toggles junction mode (Q27a); `straighten` (T66 Q18); `autoTurn` (T67 Q6). */
-export type MenuAction = "up" | "down" | "play" | "pause" | "now" | "grip" | "straighten" | "autoTurn" | "spread-up" | "spread-down" | "junction";
+/** A menu button, in the order it shows (T64 Q15); `junction` toggles junction mode (Q27a); `straighten` (T66 Q18); `autoTurn` (T67 Q6); `delete` (V3.4 T70 Q2). */
+export type MenuAction = "up" | "down" | "play" | "pause" | "now" | "straighten" | "autoTurn" | "spread-up" | "spread-down" | "junction" | "delete";
 
 /** What a station's menus depend on. */
 export interface MenuFacts {
@@ -33,12 +33,13 @@ export interface MenuColumns {
 }
 
 /**
- * The right column, on the Line: the grip, Straighten on a turned Line (any of its stations; columns
- * only, T66 Q42), Auto turn on any Line (T67 Q6), Spread on a Dot.
+ * The right column, on the Line: Straighten on a turned Line (any of its stations; columns only, T66
+ * Q42), Auto turn on any Line (T67 Q6), Spread on a Dot, and Delete last on every station (V3.4 T70 Q2).
+ * The grip left it (T70 Q1).
  */
 function rightColumn(f: MenuFacts): MenuAction[] {
-  if (f.station === "dot") return f.timesLocked ? ["grip"] : ["grip", "spread-up", "spread-down"];
-  return f.turned ? ["grip", "straighten", "autoTurn"] : ["grip", "autoTurn"];
+  if (f.station === "dot") return f.timesLocked ? ["delete"] : ["spread-up", "spread-down", "delete"];
+  return f.turned ? ["straighten", "autoTurn", "delete"] : ["autoTurn", "delete"];
 }
 
 function baseColumns(f: MenuFacts): { left: MenuAction[]; right: MenuAction[] } {
@@ -55,7 +56,7 @@ function baseColumns(f: MenuFacts): { left: MenuAction[]; right: MenuAction[] } 
 /**
  * A station's two columns: left acts on the station, right on the Line (Q9, Q12, Q13, Q15, Q16). A
  * junction station adds the junction-mode toggle last on the left, greyed when locked, pressed when
- * on (Q36, Q41, Q52); with the mode on play, Spread, Straighten and Auto turn grey (T66 Q19, T67 Q6), and Now when a
+ * on (Q36, Q41, Q52); with the mode on play, Spread, Straighten, Auto turn and Delete grey (T66 Q19, T67 Q6, T70 Q3), and Now when a
  * running start is in it (Q27b, Q61, Q64).
  */
 export function menuColumns(f: MenuFacts): MenuColumns {
@@ -64,7 +65,7 @@ export function menuColumns(f: MenuFacts): MenuColumns {
   if (!j) return { left, right, greyed: [], pressed: [] };
   left.push("junction");
   const greyed: MenuAction[] = j.locked ? ["junction"] : [];
-  if (j.on) greyed.push("play", "spread-up", "spread-down", "straighten", "autoTurn", ...(j.nowBlocked ? (["now"] as const) : []));
+  if (j.on) greyed.push("play", "spread-up", "spread-down", "straighten", "autoTurn", "delete", ...(j.nowBlocked ? (["now"] as const) : []));
   return { left, right, greyed: greyed.filter((a) => left.includes(a) || right.includes(a)), pressed: j.on ? ["junction"] : [] };
 }
 
@@ -125,4 +126,24 @@ export function menuHeight(cols: { left: unknown[]; right: unknown[] }): number 
 /** Auto (T64 Q4, R2d): both stations' menus unless their boxes, each centred on its station, overlap vertically. */
 export function bothMenusFit(a: { y: number; h: number }, b: { y: number; h: number }): boolean {
   return Math.abs(a.y - b.y) >= (a.h + b.h) / 2;
+}
+
+/** The unfocused station's columns, while both stations' menus show (V3.4 T70 Q8): 24px buttons to 16px. */
+export const MENU_UNFOCUSED_SCALE = 2 / 3;
+
+/**
+ * A station's hover box (V3.4 T70 Q10): from its left column's outer edge to its right column's, the
+ * full-size menu's height, centred on the station; the ring and both gaps inside it.
+ */
+export function inHoverBox(m: { x: number; y: number; left: unknown[]; right: unknown[] }, p: { x: number; y: number }): boolean {
+  const half = MENU_OFFSET_PX + MENU_BUTTON_PX;
+  return Math.abs(p.x - m.x) <= half && Math.abs(p.y - m.y) <= menuHeight(m) / 2;
+}
+
+/**
+ * Which station's menus have focus while both show (V3.4 T70 Q9, Q12): one with its delete open, else
+ * the hovered one, else the selected one.
+ */
+export function focusedStation<K>(selected: K, hovered: K | null, deleting: K | null): K {
+  return deleting ?? hovered ?? selected;
 }

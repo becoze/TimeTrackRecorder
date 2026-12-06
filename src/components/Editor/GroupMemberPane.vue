@@ -8,7 +8,7 @@ import { useCategories } from "../../composables/useCategories";
 import { COLOUR_CYCLE } from "../../lib/timeline/colourCycle";
 import { formatRelStamp } from "../../lib/timeline/relAxis";
 import { useGroupMembers } from "../../composables/useGroupMembers";
-import { showDeleted } from "../../composables/deleteToast";
+import { deleteMember } from "../../composables/deleteActivity";
 import { closeHistoryBurst, groupHistory } from "../../composables/canvasHistory";
 import { useCanvasHistory } from "../../composables/useCanvasHistory";
 import { endSession } from "../../composables/positionSession";
@@ -26,7 +26,6 @@ const emit = defineEmits<{
 const { load: loadCategories } = useCategories();
 const {
   update: updateMember,
-  remove: removeMember,
   saveAsTemplate,
   saveError,
   showSaveError,
@@ -214,14 +213,12 @@ onUnmounted(() => {
 /** The trash's tick (T57): the member goes, a toast says so, the pane closes. */
 async function confirmDeleteAction() {
   const id = props.member.id;
-  const name = props.member.topic;
   try {
-    await removeMember(id);
+    await deleteMember(id);
   } catch (e) {
     showSaveError(e, "Member delete failed");
     return;
   }
-  showDeleted(`Member “${name}”`);
   emit("deleted", id);
 }
 </script>

@@ -5,8 +5,11 @@ import StationOverlay from "./StationOverlay.vue";
 import { useCanvasShell, type DropCommit, type SelectedStation } from "../../composables/useCanvasShell";
 import { useGroupCreateMethod } from "../../composables/useGroupCreateMethod";
 import { useGroupMembers } from "../../composables/useGroupMembers";
+import { deleteMember } from "../../composables/deleteActivity";
+import { showDeleteFailed } from "../../composables/deleteToast";
 import { groupHistory } from "../../composables/canvasHistory";
 import { registerStyles } from "../../composables/canvasStyles";
+import { onRowPresence } from "../../composables/rowPresence";
 import { useCanvasHistory } from "../../composables/useCanvasHistory";
 import { useGroupSandboxCamera } from "../../composables/useGroupSandboxCamera";
 import { AXIS_WIDTH, DOT_RADIUS } from "../../lib/timeline/canvasKit/metrics";
@@ -29,6 +32,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   select: [id: number];
   empty: [];
+  /** A member deleted from its station menus (V3.4 T70): the view clears and prunes as for the pane's. */
+  deleted: [id: number];
 }>();
 
 const { createMethod, precisionBusy } = useGroupCreateMethod();
@@ -226,6 +231,8 @@ watch(
 );
 
 let unregisterStyles: (() => void) | null = null;
+// Members entering and leaving (V3.4 T70 Q14): a new member, a delete, an undo or redo of either.
+const stopPresence = onRowPresence(groupHistory(props.groupId), shell.rowsPresence);
 
 onMounted(() => {
   resetSession();
@@ -259,16 +266,29 @@ onUnmounted(() => {
   unregisterStyles?.();
   resetSession();
   stopHistoryReveal();
+  stopPresence();
 });
 
 /** The selected member, for its station menus' colour and name (no Now or play / pause here, T65 Q10). */
 const selectedRow = computed(() => props.members.find((m) => m.id === props.selectedId));
+
+/** The station menus' delete (V3.4 T70 Q3, Q13): the member pane's action; a failure as a toast. */
+function onMenuDelete() {
+  const id = props.selectedId;
+  if (id != null) deleteMember(id).then(() => emit("deleted", id), showDeleteFailed);
+}
 
 defineExpose({ abortIncompleteCreate: shell.abortIncompleteCreate });
 </script>
 
 <template>
   <CanvasViewport ref="host" :content-height="contentHeight" @keydown="shell.onStationKey">
-    <StationOverlay :shell="shell" :colour="selectedRow?.colour ?? ''" :topic="selectedRow?.topic || 'untitled'" />
+    <StationOverlay
+      :shell="shell"
+      :colour="selectedRow?.colour ?? ''"
+      :topic="selectedRow?.topic || 'untitled'"
+      delete-label="Delete member"
+      @delete="onMenuDelete"
+    />
   </CanvasViewport>
 </template>

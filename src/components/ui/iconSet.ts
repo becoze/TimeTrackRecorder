@@ -18,6 +18,8 @@
 // of ink in a 12–14px shape). A glyph sits in the set of the surface it is on; one meaning may have a
 // glyph in each (`grip`). The canvas set's weights: V3.4 T66's sheet (TTR-Design/V3/tracks/V3.4-polish/
 // scratch/demos/canvas-line/canvas-glyphs.html, Q36–Q40 picked 2026-12-05). More sets the same way.
+// The canvas trash: V3.4 T70's sheet (scratch/demos/canvas-line/trash-glyphs.html), T1 · Slotted picked
+// 2026-12-06; its lid and body edges are in lib/motion/deleteMotion.ts (TRASH_GEOMETRY.canvas).
 
 export type Glyph = {
   d: string;
@@ -31,6 +33,9 @@ export type Glyph = {
 
 const TRASH_LID = "M6 0h4v2H6Z M2 2h12v2H2Z";
 const TRASH_BODY = "M3 6h10l-.75 9h-8.5Z M7 8h2v5H7Z";
+/** The station menus' trash (V3.4 T70 Q16): the app's trimmed to the canvas set's weight, 68 px². */
+const CANVAS_TRASH_LID = "M6.5 1.5h3v1.5h-3Z M3 3h10v1.5H3Z";
+const CANVAS_TRASH_BODY = "M4 6.5h8l-.5 7.5h-7Z M7 8.5h2v4H7Z";
 
 const APP = {
   chevron: { d: "M2.293 5.707 3.707 4.293 8 8.586 12.293 4.293 13.707 5.707 8 11.414Z" },
@@ -90,6 +95,14 @@ const CANVAS = {
   // Auto turn (V3.4 T67 Q9, Q41): the S-bend between two station discs, with its spark.
   "auto-turn": {
     d: "M3 1H5V5.2L13 9.8V15H11V10.96L3 6.36Z M4 0.5a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0-5Z M12 10.5a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0-5Z M13 0.5l2 2-2 2-2-2Z",
+  },
+  trash: {
+    d: `${CANVAS_TRASH_LID} ${CANVAS_TRASH_BODY}`,
+    rule: "evenodd",
+    parts: [
+      { name: "lid", d: CANVAS_TRASH_LID },
+      { name: "body", d: CANVAS_TRASH_BODY, rule: "evenodd" },
+    ],
   },
 } satisfies Record<string, Glyph>;
 

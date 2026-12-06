@@ -3,7 +3,7 @@
 // With the mode on, ▲ / ▼, the keys and Now move every member's station at the point together: a
 // Dot whole, a Line's start or end alone; nothing merges, and the move stops 5 minutes before any
 // Line would be shorter than 5 minutes (Q40, Q51, Q88). Dragged, the junction's ring is a hinge (the
-// point moves in time and column) and a member's body or grip carries every member whole (Q38, Q39);
+// point moves in time and column) and a member's body carries every member whole (Q38, Q39);
 // each member keeps its slots and the group lands in the nearest column where all fit (Q85, Q86).
 // Plain maths on the members' spans; the shell holds the results as one step (CP-31).
 import { partsOf, type Occupant } from "./lineColumns";

@@ -32,6 +32,8 @@ export interface StationMenuView {
 export interface MenusView {
   id: number;
   menus: StationMenuView[];
+  /** The row's selected station, End when none of its own is (V3.4 T70 Q9). */
+  selected: StationKey;
 }
 
 /** Where the selected row's two stations are shown this frame (view px); null hides the menus. */
@@ -64,8 +66,6 @@ export interface StationMenusHost {
   straighten?: (id: number, before: StationSpan) => void;
   /** Auto turn (T67 Q6, Q21): the row's Line placed by the Curve button's style, one held move. */
   autoTurn?: (id: number, before: StationSpan & { running: boolean }) => void;
-  /** A station whose join picker is open: its right column hides (Q23). */
-  hideRight?: (id: number, station: StationKey) => boolean;
 }
 
 const atStation = (span: StationSpan, station: StationKey) => (station === "end" ? span.endAbs : span.startAbs);
@@ -103,14 +103,14 @@ export function createStationMenus(host: StationMenusHost) {
       const stations: StationKey[] = span.endAbs - span.startAbs < 0.01 ? ["dot"] : ["start", "end"];
       let menus = stations.map((station) => {
         const at = station === "end" ? anchors.end : anchors.start;
+        // Both columns stay while a join picker is open, its ghosts under them (V3.4 T70 Q18; was T65 Q23).
         const cols = menuColumns(facts(anchors.id, station, span));
-        const right = host.hideRight?.(anchors.id, station) ? [] : cols.right;
-        return { station, x: Math.round(at.x * 10) / 10, y: Math.round(at.y * 10) / 10, ...cols, right };
+        return { station, x: Math.round(at.x * 10) / 10, y: Math.round(at.y * 10) / 10, ...cols };
       });
       if (menus.length === 2 && !bothMenusFit({ y: menus[0].y, h: menuHeight(menus[0]) }, { y: menus[1].y, h: menuHeight(menus[1]) })) {
         menus = menus.filter((m) => m.station === selected);
       }
-      next = { id: anchors.id, menus: menus.filter((m) => m.y >= 0 && m.y <= viewHeight) };
+      next = { id: anchors.id, menus: menus.filter((m) => m.y >= 0 && m.y <= viewHeight), selected };
     }
     const key = JSON.stringify(next);
     if (key === viewKey) return;

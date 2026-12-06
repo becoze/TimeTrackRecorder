@@ -810,7 +810,6 @@ describe("useCanvasShell", () => {
     beforeEach(() => vi.stubGlobal("document", { querySelector: () => null }));
     const key = (k: string, shiftKey = false) =>
       ({ key: k, shiftKey, altKey: false, ctrlKey: false, metaKey: false, preventDefault() {} }) as unknown as KeyboardEvent;
-    const press = (clientX: number, clientY: number) => ({ button: 0, pointerId: 1, clientX, clientY }) as PointerEvent;
     const line: Row = { id: 1, start: 300, end: 420, topic: "A", col: [0, 0] };
     /** A menu's Y as laid out: rounded to a tenth of a pixel. */
     const menuY = (minutes: number) => Math.round(y(minutes) * 10) / 10;
@@ -826,16 +825,17 @@ describe("useCanvasShell", () => {
       expect(s.shell.menus.value).toEqual({
         id: 1,
         menus: [
-          { station: "start", x: laneSpineX(0), y: menuY(300), left: ["up", "down"], right: ["grip", "autoTurn"], greyed: [], pressed: [] },
-          { station: "end", x: laneSpineX(0), y: menuY(420), left: ["up", "down"], right: ["grip", "autoTurn"], greyed: [], pressed: [] },
+          { station: "start", x: laneSpineX(0), y: menuY(300), left: ["up", "down"], right: ["autoTurn", "delete"], greyed: [], pressed: [] },
+          { station: "end", x: laneSpineX(0), y: menuY(420), left: ["up", "down"], right: ["autoTurn", "delete"], greyed: [], pressed: [] },
         ],
+        selected: "end",
       });
     });
 
     test("Auto: a short Line shows the selected station's menus alone; Home adds Now and play", () => {
       const s = mount([{ ...line, end: 310 }], { nowAbs: () => 2000, canPlay: () => true });
       expect(s.shell.menus.value?.menus).toEqual([
-        { station: "end", x: laneSpineX(0), y: menuY(310), left: ["up", "down", "play", "now"], right: ["grip", "autoTurn"], greyed: [], pressed: [] },
+        { station: "end", x: laneSpineX(0), y: menuY(310), left: ["up", "down", "play", "now"], right: ["autoTurn", "delete"], greyed: [], pressed: [] },
       ]);
     });
 
@@ -903,7 +903,7 @@ describe("useCanvasShell", () => {
       const doing: string[] = [];
       const s = mount([{ ...line, end: 300 }], { nowAbs: () => 2000, canPlay: () => true, onDoing: (id, a) => doing.push(`${a}:${id}`) });
       expect(s.shell.menus.value?.menus).toEqual([
-        { station: "dot", x: laneSpineX(0), y: menuY(300), left: ["up", "down", "play", "now"], right: ["grip", "spread-up", "spread-down"], greyed: [], pressed: [] },
+        { station: "dot", x: laneSpineX(0), y: menuY(300), left: ["up", "down", "play", "now"], right: ["spread-up", "spread-down", "delete"], greyed: [], pressed: [] },
       ]);
       s.shell.menuAct("dot", "play", false);
       s.shell.menuAct("dot", "spread-up", false);
@@ -918,7 +918,7 @@ describe("useCanvasShell", () => {
     test("Straighten (T66 Q18): a turned Line's stations show it; one held move into the start's column, named a Straighten", () => {
       const settled: DropCommit[] = [];
       const s = mount([{ ...line, col: [0, 2] }], { persistSettle: async (d) => void settled.push(d) });
-      expect(s.shell.menus.value?.menus.map((m) => m.right)).toEqual([["grip", "straighten", "autoTurn"], ["grip", "straighten", "autoTurn"]]);
+      expect(s.shell.menus.value?.menus.map((m) => m.right)).toEqual([["straighten", "autoTurn", "delete"], ["straighten", "autoTurn", "delete"]]);
       s.shell.menuAct("end", "straighten", false);
       expect(settled).toEqual([
         {
@@ -969,17 +969,13 @@ describe("useCanvasShell", () => {
       expect(dot.shell.selectedStation()).toEqual({ id: 1, station: "dot" });
     });
 
-    test("the grip drags the whole row, keeping its offset from the pointer (Q8)", async () => {
+    test("a station's delete opening selects that station (V3.4 T70 Q9)", () => {
       const s = mount([line]);
-      const gripX = laneSpineX(0) + 28;
-      s.shell.gripDown(press(gripX, y(300)), "start");
-      s.scroll.move(gripX + 64, y(330)); // one column right, 30 minutes later
-      await s.scroll.up(gripX + 64, y(330));
-      runFrames(2);
-      await flush();
-      expect(s.persisted).toEqual([{ start: 330, end: 450 }]);
-      expect(s.settledColumns).toEqual([{ startCol: 1, endCol: 1, startSlot: 0, endSlot: 0 }]);
+      expect(s.shell.menus.value?.selected).toBe("end");
+      s.shell.menuPick("start");
+      runFrames(1);
       expect(s.shell.selectedStation()).toEqual({ id: 1, station: "start" });
+      expect(s.shell.menus.value?.selected).toBe("start");
     });
 
     describe("the join picker (Q94–Q106, CP-32)", () => {
@@ -1003,11 +999,18 @@ describe("useCanvasShell", () => {
         runFrames(1);
       };
       const rightOf = (s: ReturnType<typeof mount>, station: string) => s.shell.menus.value?.menus.find((m) => m.station === station)?.right;
+      /** Whether this frame paints the picker's ghosts (grey strokes; reduce motion: no fade). */
+      const ghostsShow = (s: ReturnType<typeof mount>) => {
+        s.log.length = 0;
+        s.shell.invalidate();
+        runFrames(1);
+        return s.log.includes("strokeStyle=#6b675e");
+      };
 
       test("a click on a start opens it; a press on a ghost opens the bubble; the tick joins, one held move (Q32, Q95, Q98, Q105)", async () => {
         const s = mountTwo(2);
         await click(s, laneSpineX(1), y(400));
-        expect(rightOf(s, "start")).toEqual([]); // its right column hides (Q23)
+        expect(rightOf(s, "start")).toEqual(["autoTurn", "delete"]); // its right column stays, as the left (T70 Q18)
         expect(s.log).toContain("lineWidth=10"); // the chain ghost
         const path = ghostPath({ x: laneSpineX(1), y: y(400) }, { x: laneSpineX(0), y: y(360) });
         const len = path.slice(1).reduce((n, p, i) => n + Math.hypot(p.x - path[i].x, p.y - path[i].y), 0);
@@ -1024,23 +1027,36 @@ describe("useCanvasShell", () => {
       test("an end opens it on a click; Esc closes it first; a drag closes it (Q48, Q98)", async () => {
         const s = mountTwo(1);
         await click(s, laneSpineX(0), y(360));
-        expect(rightOf(s, "end")).toEqual([]);
+        expect(ghostsShow(s)).toBe(true);
+        expect(rightOf(s, "end")).toEqual(["autoTurn", "delete"]);
         const stop = vi.fn();
         s.shell.onStationKey({ ...key("Escape"), stopPropagation: stop } as unknown as KeyboardEvent);
         runFrames(1);
         expect(stop).toHaveBeenCalled();
-        expect(rightOf(s, "end")).toEqual(["grip", "autoTurn"]);
+        expect(ghostsShow(s)).toBe(false);
 
         await click(s, laneSpineX(0), y(360));
-        expect(rightOf(s, "end")).toEqual([]);
+        expect(ghostsShow(s)).toBe(true);
         s.scroll.down(laneSpineX(0), y(330));
         s.scroll.move(laneSpineX(0), y(320));
         runFrames(1);
         await s.scroll.up(laneSpineX(0), y(320));
         await flush();
         runFrames(2);
-        expect(rightOf(s, "end")).toEqual(["grip", "autoTurn"]);
+        expect(ghostsShow(s)).toBe(false);
         expect(s.shell.joinBubble.value).toBeNull();
+      });
+
+      test("a press on the open picker's own station keeps it open; the click there doesn't close and reopen it (T70 Q18)", async () => {
+        const s = mountTwo(1);
+        await click(s, laneSpineX(0), y(360));
+        expect(ghostsShow(s)).toBe(true);
+        s.scroll.down(laneSpineX(0), y(360));
+        expect(ghostsShow(s)).toBe(true); // still open while pressed: no flicker
+        await s.scroll.up(laneSpineX(0), y(360));
+        await flush();
+        expect(ghostsShow(s)).toBe(true);
+        expect(rightOf(s, "end")).toEqual(["autoTurn", "delete"]);
       });
 
       test("with the picker open, a press on the clicked station drags it: no bubble (developer image 9)", async () => {
@@ -1059,7 +1075,7 @@ describe("useCanvasShell", () => {
       test("a station with nothing to join opens nothing", async () => {
         const s = mount([{ id: 1, start: 300, end: 360, topic: "A", col: [0, 0] }]);
         await click(s, laneSpineX(0), y(300));
-        expect(rightOf(s, "start")).toEqual(["grip", "autoTurn"]);
+        expect(rightOf(s, "start")).toEqual(["autoTurn", "delete"]);
       });
     });
 
@@ -1093,7 +1109,7 @@ describe("useCanvasShell", () => {
         expect(endMenu(s)).toMatchObject({ left: ["up", "down", "play", "now", "junction"], greyed: [], pressed: [] });
         s.shell.menuAct("end", "junction", false);
         runFrames(1);
-        expect(endMenu(s)).toMatchObject({ greyed: ["play", "autoTurn"], pressed: ["junction"] });
+        expect(endMenu(s)).toMatchObject({ greyed: ["play", "autoTurn", "delete"], pressed: ["junction"] });
         expect(s.log.some((l) => l.startsWith(`arc(${laneSpineX(0)},875,14.75,`))).toBe(true);
       });
 
@@ -1490,5 +1506,61 @@ describe("useCanvasShell", () => {
       for (let i = 0; i < 30; i++) frame(s);
       expect(s.shell.displayedX(1)).toMatchObject({ startX: laneSpineX(0), endX: laneSpineX(0), labelX: 0 });
     });
+  });
+});
+
+// V3.4 T70 Q14: a row the store dropped draws back from where it was last painted; one it added draws out.
+describe("rows entering and leaving (V3.4 T70)", () => {
+  /** Paints one timed frame; what text it drew. */
+  function rig(rows: Row[]) {
+    const s = mountShell(rows);
+    setSettingsReduceMotion(false);
+    let t = 10_000;
+    vi.spyOn(performance, "now").mockImplementation(() => t);
+    s.shell.startLoop();
+    const frame = () => {
+      t += 16;
+      s.log.length = 0;
+      s.shell.invalidate();
+      runFrames(1);
+      return s.log.filter((l) => l.startsWith("fillText(")).map((l) => l.slice(9).split(",")[0]);
+    };
+    return { ...s, frame };
+  }
+
+  test("a leaving row stays drawn from its last look, then goes", () => {
+    const rows: Row[] = [
+      { id: 1, start: 300, end: 360, topic: "A", col: [0, 0] },
+      { id: 2, start: 400, end: 460, topic: "B", col: [0, 0] },
+    ];
+    const s = rig(rows);
+    expect(s.frame()).toContain("B");
+    rows.splice(1, 1);
+    s.shell.rowsPresence({ entered: [], left: [2] });
+    expect(s.frame()).toContain("B"); // its label, still near whole
+    const later = Array.from({ length: 60 }, s.frame);
+    expect(later[later.length - 1]).not.toContain("B");
+    expect(later[later.length - 1]).toContain("A");
+  });
+
+  test("an entering row draws out: nothing of it at first, whole at the end", () => {
+    const rows: Row[] = [{ id: 1, start: 300, end: 360, topic: "A", col: [0, 0] }];
+    const s = rig(rows);
+    s.frame();
+    rows.push({ id: 2, start: 400, end: 460, topic: "B", col: [1, 1] });
+    s.shell.rowsPresence({ entered: [2], left: [] });
+    expect(s.frame()).not.toContain("B");
+    const later = Array.from({ length: 60 }, s.frame);
+    expect(later[later.length - 1]).toContain("B");
+  });
+
+  test("with reduce motion a leaving row goes at once", () => {
+    const rows: Row[] = [{ id: 1, start: 300, end: 360, topic: "A", col: [0, 0] }];
+    const s = rig(rows);
+    s.frame();
+    setSettingsReduceMotion(true);
+    rows.splice(0, 1);
+    s.shell.rowsPresence({ entered: [], left: [1] });
+    expect(s.frame()).not.toContain("A");
   });
 });

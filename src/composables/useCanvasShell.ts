@@ -31,6 +31,8 @@ import {
   type GridStyle,
   type PaintFrame,
 } from "../lib/timeline/canvasKit/paintPasses";
+import { paintPresence, type PresenceLook } from "../lib/timeline/canvasKit/presencePaint";
+import type { PresenceChange } from "./rowPresence";
 import { snapAbsMinutes } from "../lib/timeline/canvasKit/clock";
 import { applySoftJoinSnap, softJoinContextFromManip, softJoinPartner } from "../lib/timeline/canvasKit/resolveManipCommit";
 import type { Clock, HitResult, HitSpan, ManipState } from "../lib/timeline/canvasKit/types";
@@ -408,16 +410,23 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
    * so a press there drags the station (as in the T64 playground).
    */
   function ghostIndexAt(e: PointerEvent): number {
+    const g = ghostsAt(e);
+    if (!g || g.onStation) return -1;
+    const i = ghostAt(g.paths, g.at, distanceToPath);
+    return i >= 0 && (lastGhosts[i]?.draw ?? 1) >= 0.95 ? i : -1;
+  }
+
+  /** The open picker's ghosts (content px), the pointer, and whether it is on the clicked station's ring. */
+  function ghostsAt(e: PointerEvent): { paths: { pts: Pt[]; kind: JoinKind }[]; at: Pt; onStation: boolean } | null {
     const el = scrollEl.value;
-    if (!el) return -1;
+    if (!el) return null;
     const rect = el.getBoundingClientRect();
     const dayH = dayHeightPx(camera.zoomPercent.value, Math.max(1, camera.viewportHeight.value));
     const paths = ghostPaths(dayH);
     const at = { x: e.clientX - rect.left, y: e.clientY - rect.top + el.scrollTop };
     const from = paths[0]?.pts[0];
-    if (!from || Math.hypot(at.x - from.x, at.y - from.y) <= RING_R + 4) return -1;
-    const i = ghostAt(paths, at, distanceToPath);
-    return i >= 0 && (lastGhosts[i]?.draw ?? 1) >= 0.95 ? i : -1;
+    if (!from) return null;
+    return { paths, at, onStation: Math.hypot(at.x - from.x, at.y - from.y) <= RING_R + 4 };
   }
 
   /** This frame's ghosts (view px): drawn out one after another, nearest first; a hovered one's stroke growing, the others dimmed (Q97, Q104). */
@@ -446,6 +455,49 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
 
   let ghostFade = 0;
   let ghostLinesPainted = false;
+
+  // ── Rows entering and leaving (V3.4 T70 Q14) ────────────────────────────────
+  /** Every row's look in the last frame painted, and the one being painted. */
+  let lastLooks = new Map<number, PresenceLook[]>();
+  let frameLooks = new Map<number, PresenceLook[]>();
+  /** Rows gone from the store, drawn back from their last look until their spring is home. */
+  const leaving = new Map<number, PresenceLook[]>();
+
+  function keepLook(look: PresenceLook) {
+    const list = frameLooks.get(look.id);
+    if (list) list.push(look);
+    else frameLooks.set(look.id, [look]);
+  }
+
+  /**
+   * A store's write made rows enter or leave this canvas: an entering row draws out where it lands; a
+   * leaving one draws back from where it was last painted (one not on screen just goes).
+   */
+  function rowsPresence(change: PresenceChange) {
+    for (const id of change.left) {
+      const looks = lastLooks.get(id);
+      if (!looks) continue;
+      leaving.set(id, looks);
+      motion.presenceTo(id, 0);
+    }
+    for (const id of change.entered) {
+      leaving.delete(id);
+      motion.presenceTo(id, 1);
+    }
+    invalidate();
+  }
+
+  /** The leaving rows, over every band, shifted by the scroll since they were last painted. */
+  function paintLeaving(frame: PaintFrame) {
+    for (const [id, looks] of leaving) {
+      const at = motion.presenceOf(id);
+      if (at == null) {
+        leaving.delete(id);
+        continue;
+      }
+      for (const look of looks) paintPresence(frame.ctx, look, at, look.top - frame.top);
+    }
+  }
 
   /** The ghosts' Lines, once a frame, in the first band: after its Lines, under every station (as in the T64 playground). */
   function paintGhostsUnder(frame: PaintFrame) {
@@ -521,7 +573,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
 
   // ── Junction drags (V3.4 T65 Q38, Q39, Q62, Q85–Q89; CP-31) ────────────────
 
-  /** A drag in junction mode: a press on the ring is a hinge, on a member's body or grip a carry. */
+  /** A drag in junction mode: a press on the ring is a hinge, on a member's body a carry. */
   interface GroupDrag {
     kind: "hinge" | "carry";
     point: JunctionPoint;
@@ -778,6 +830,8 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     stylePreview.value = null;
     previewSpans = null;
     motion.coords.clear();
+    leaving.clear(); // their places were counted from the old midnight
+    lastLooks = new Map();
     invalidate();
   }
 
@@ -1125,7 +1179,6 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     abortPrecision,
     abortIncompleteCreate,
     onPointerDown,
-    pressBody,
     onPointerMove,
     onPointerUp,
     onPointerCancel,
@@ -1249,7 +1302,6 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     },
     toggleJunction,
     moveJunction,
-    hideRight: (id, station) => joinPicker.value?.id === id && joinPicker.value.station === station,
     // Among the start's day's rows, as a drop (an overnight Line's other day: MF-77).
     straighten: (id, before) => persistMove(id, before, straightenSpan(before, occupantsOf(opts.bands.bandAtAbs(before.startAbs), id)), { menuVerb: "straighten" }),
     autoTurn,
@@ -1270,24 +1322,18 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     scrollEl.value?.focus({ preventScroll: true });
   }
 
+  /** A station's delete opened from its menus: the station becomes the selected one, as a button's click does (V3.4 T70 Q9). */
+  function menuPick(station: StationKey) {
+    const id = opts.selectedId();
+    if (id != null) pickStation(id, station);
+  }
+
   /** A station menu button (Q47: its station becomes the selected one). */
   function menuAct(station: StationKey, action: MenuAction, shift: boolean) {
     const id = opts.selectedId();
     if (id == null) return;
     focusCanvas();
     stationMenus.act(id, station, action, shift);
-  }
-
-  /** A press on a menu's grip drags the whole row, as its body does (Q8). */
-  function gripDown(e: PointerEvent, station: StationKey) {
-    const id = opts.selectedId();
-    const el = scrollEl.value;
-    const shown = id == null ? null : displayedX(id);
-    if (id == null || !el) return;
-    focusCanvas();
-    const pointerX = e.clientX - el.getBoundingClientRect().left;
-    pressBody(e, id, shown ? shown.startX - pointerX : 0);
-    pickStation(id, station);
   }
 
   /**
@@ -1429,6 +1475,8 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
         labelOpen: (id, open) => motion.labelOpenFor(id, open),
         moving: (id) => manip.value?.id === id || pendingSpans.has(id) || pendingColumns.has(id) || motion.coords.isTravelling(id),
         afterLines: paintGhostsUnder,
+        presence: (id) => motion.presenceOf(id),
+        onLook: keepLook,
         hoveredId: manip.value ? null : (hoverHit.value?.id ?? null),
         softJoin: liveSoftJoin(),
         selectedId: opts.selectedId(),
@@ -1484,7 +1532,10 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     if (sp) paintPreviewWatermark(frame, sp.from, sp.to, styleById(sp.id).name);
     ghostFade = frameGhosts(frame);
     ghostLinesPainted = false;
+    frameLooks = new Map();
     for (const band of bands) paintBodies(frame, band);
+    lastLooks = frameLooks;
+    paintLeaving(frame);
     if (!ghostLinesPainted) paintGhostLines(frame.ctx, lastGhosts, ghostFade, frame.c.muted); // no band drew
     paintGhostRings(frame.ctx, lastGhosts, ghostFade, frame.c.muted); // over the station each would join
     motion.pruneAfterPaint();
@@ -1580,13 +1631,28 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
         invalidate();
         return;
       }
-      closeJoinPicker(); // a press elsewhere (Q98)
+      // A press elsewhere closes it (Q98); one on the clicked station keeps it, so a click there doesn't
+      // close and reopen it (T70 Q18); a drag from there still closes it.
+      if (!ghostsAt(e)?.onStation) closeJoinPicker();
     }
     onPointerDown(e);
   }
 
+  /**
+   * Where the pointer is over the canvas (view px), for the station menus' hover boxes (V3.4 T70 Q10);
+   * null off the canvas, over the menus too (they sit beside it and report their own hover).
+   */
+  const menuPointer = shallowRef<{ x: number; y: number } | null>(null);
+
+  function onCanvasPointerLeave() {
+    menuPointer.value = null;
+    onPointerLeave();
+  }
+
   /** Hovering a ghost strengthens it (Q104). */
   function onCanvasPointerMove(e: PointerEvent) {
+    const r = scrollEl.value?.getBoundingClientRect();
+    if (r) menuPointer.value = { x: e.clientX - r.left, y: e.clientY - r.top };
     if (joinPicker.value) {
       const i = ghostIndexAt(e);
       if (i !== joinHover.value) {
@@ -1670,7 +1736,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     el.addEventListener("pointermove", onCanvasPointerMove);
     el.addEventListener("pointerup", onPointerUp);
     el.addEventListener("pointercancel", onPointerCancel);
-    el.addEventListener("pointerleave", onPointerLeave);
+    el.addEventListener("pointerleave", onCanvasPointerLeave);
     el.addEventListener("dblclick", onDoubleClick);
     window.addEventListener("keydown", onKeydown, true);
   }
@@ -1708,7 +1774,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
       el.removeEventListener("pointermove", onCanvasPointerMove);
       el.removeEventListener("pointerup", onPointerUp);
       el.removeEventListener("pointercancel", onPointerCancel);
-      el.removeEventListener("pointerleave", onPointerLeave);
+      el.removeEventListener("pointerleave", onCanvasPointerLeave);
       el.removeEventListener("dblclick", onDoubleClick);
     }
     window.removeEventListener("keydown", onKeydown, true);
@@ -1731,10 +1797,12 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     movingSpan,
     syncRows,
     forgetRows,
+    rowsPresence,
     movingIds: () => [...new Set([...motion.coords.movingIds(), ...pendingSpans.keys()])],
     displayedX,
     selectedStation,
     menus: stationMenus.view,
+    menuPointer,
     runStyle,
     setPreview,
     stylePreview,
@@ -1742,7 +1810,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     joinTick,
     joinCancel: closeJoinPicker,
     menuAct,
-    gripDown,
+    menuPick,
     onStationKey,
     abortIncompleteCreate,
     invalidate,

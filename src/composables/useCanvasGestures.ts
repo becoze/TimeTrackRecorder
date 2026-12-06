@@ -202,7 +202,7 @@ export function useCanvasGestures(host: GestureHost) {
     host.onManipPreview?.();
   }
 
-  function beginManip(aoId: number, zone: KitHitZone, pointerAbs: number, grabOffsetX = 0) {
+  function beginManip(aoId: number, zone: KitHitZone, pointerAbs: number) {
     host.onBeginManip?.(aoId);
     const span = host.getSpan(aoId);
     if (!span) return;
@@ -221,7 +221,6 @@ export function useCanvasGestures(host: GestureHost) {
       originLane: span.originLane,
       previewLane: span.originLane,
       previewSpineX: null,
-      grabOffsetX,
       moved: false,
       laneMoved: false,
     };
@@ -361,7 +360,6 @@ export function useCanvasGestures(host: GestureHost) {
     pt: { x: number; y: number },
     absMinutes: number,
     hit: HitResult | { id: number; zone: "menu" },
-    grabOffsetX = 0,
   ) {
     if (precision.value.phase !== "idle") abortPrecision();
     host.onSelect(hit.id, hit.zone);
@@ -373,7 +371,7 @@ export function useCanvasGestures(host: GestureHost) {
     const zone = hit.zone as KitHitZone;
     const pendingEnd = zone === "endpoint-end" || zone === "dot";
     if (!pendingEnd) {
-      beginManip(hit.id, zone, absMinutes, grabOffsetX);
+      beginManip(hit.id, zone, absMinutes);
     }
     holdPointer(
       el,
@@ -484,17 +482,6 @@ export function useCanvasGestures(host: GestureHost) {
       return;
     }
     downDraw(e, el, pt, absMinutes);
-  }
-
-  /**
-   * A press on something drawn over the canvas that moves a whole row (a station menu's grip, V3.4
-   * T65 Q8): a press on its body, the row keeping its offset from the pointer.
-   */
-  function pressBody(e: PointerEvent, id: number, grabOffsetX: number) {
-    const el = host.getScrollEl();
-    if (e.button !== 0 || !el) return;
-    const pt = contentPoint(el, e.clientX, e.clientY);
-    downOnHit(e, el, pt, host.clock.clamp(host.clock.absAtY(pt.y)), { id, zone: "body" }, grabOffsetX);
   }
 
   /** A press on an end or Dot that moved past the threshold becomes a drag, unless that end is locked. */
@@ -651,7 +638,6 @@ export function useCanvasGestures(host: GestureHost) {
     abortIncompleteCreate,
     beginManip,
     onPointerDown,
-    pressBody,
     onPointerMove,
     onPointerUp,
     onPointerCancel,

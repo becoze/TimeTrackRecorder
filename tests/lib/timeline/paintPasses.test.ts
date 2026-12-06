@@ -289,7 +289,6 @@ const manip = (patch: Partial<ManipState>): ManipState => ({
   originLane: 0,
   previewLane: 0,
   previewSpineX: null,
-  grabOffsetX: 0,
   moved: true,
   laneMoved: false,
   ...patch,
@@ -343,5 +342,42 @@ describe("live chrome", () => {
     paintAxisBorder(frameOf(ctx));
     expect(texts(log)).toEqual(["Precision · click-hold to place end · Esc cancel"]);
     expect(log).toContain("moveTo(68.5,0)");
+  });
+});
+
+// V3.4 T70 Q14: a row entering is left out of the band and drawn by its presence look; every row's look is kept.
+describe("paintBandBodies: rows entering (V3.4 T70)", () => {
+  const entries = [entry(1, 480, 540), entry(2, 540, 600), entry(3, 700, 700)];
+  const lanes = new Map([
+    [1, 0],
+    [2, 0],
+    [3, 1],
+  ]);
+
+  test("an entering row gets no band paint (no hook, no junction with it); every row's look is kept", () => {
+    const { ctx, log } = recordingCtx();
+    const calls: string[] = [];
+    const looks: number[] = [];
+    const bc = bodyContext(lanes, calls, { presence: (id) => (id === 2 ? 0.5 : null), onLook: (l) => looks.push(l.id) });
+    paintBandBodies(frameOf(ctx), bandOf(entries), bc);
+    expect(calls).toEqual(["after:1@110", "after:3@174"]); // 2 is not a band row, so no junction at 540
+    expect(looks.sort()).toEqual([1, 2, 3]);
+    expect(texts(log)).toContain("T2"); // its label, fading in with it
+  });
+
+  test("an entering row at 0 draws nothing; its look still keeps its path and colour", () => {
+    const { ctx, log } = recordingCtx();
+    const kept: { id: number; pts: { x: number; y: number }[]; colour: string; isDot: boolean }[] = [];
+    paintBandBodies(frameOf(ctx), bandOf([entry(1, 480, 540)]), bodyContext(new Map([[1, 0]]), [], { presence: () => 0, onLook: (l) => kept.push(l) }));
+    expect(log.filter((l) => l.startsWith("stroke") || l.startsWith("fillText("))).toEqual([]);
+    expect(kept).toMatchObject([{ id: 1, colour: "#4670F6", isDot: false, pts: [{ y: 480 }, { y: 540 }] }]);
+  });
+
+  test("with no row in transit the band paints as before", () => {
+    const a = recordingCtx();
+    const b = recordingCtx();
+    paintBandBodies(frameOf(a.ctx), bandOf(entries), bodyContext(lanes, []));
+    paintBandBodies(frameOf(b.ctx), bandOf(entries), bodyContext(lanes, [], { presence: () => null, onLook: () => {} }));
+    expect(b.log).toEqual(a.log);
   });
 });

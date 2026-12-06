@@ -9,8 +9,11 @@ import { useCanvasShell, type DropCommit, type SelectedStation, type ShellHooks 
 import { useCreateMethod } from "../../composables/useCreateMethod";
 import { useNowCluster } from "../../composables/useNowCluster";
 import { usePlans } from "../../composables/usePlans";
+import { deleteActivity, type DeleteChoice } from "../../composables/deleteActivity";
+import { showDeleteFailed } from "../../composables/deleteToast";
 import { HOME_HISTORY } from "../../composables/canvasHistory";
 import { registerStyles } from "../../composables/canvasStyles";
+import { onRowPresence } from "../../composables/rowPresence";
 import { useCanvasHistory } from "../../composables/useCanvasHistory";
 import { utcIsoToLocalParts } from "../../lib/timeline/aoInterval";
 import { TOTAL_DAYS, useTimelineViewport } from "../../composables/useTimelineViewport";
@@ -548,6 +551,8 @@ watch(originDate, () => shell.forgetRows());
 watch(activities, () => shell.syncRows());
 
 let unregisterStyles: (() => void) | null = null;
+// Activities entering and leaving (V3.4 T70 Q14): a delete, an Insert plan, an undo or redo of either.
+const stopPresence = onRowPresence(HOME_HISTORY, shell.rowsPresence);
 
 onMounted(async () => {
   shell.attach();
@@ -593,6 +598,13 @@ function revealChanged(ids: number[]) {
 
 /** The selected activity, for its station menus' colour and name. */
 const selectedRow = computed(() => (selectedId.value == null ? undefined : activityIndex.value.byId.get(selectedId.value)));
+const selectedInPlan = computed(() => selectedId.value != null && linkOf(selectedId.value) != null);
+
+/** The station menus' delete (V3.4 T70 Q3, Q13): the editor's action; a failure as a toast. */
+function onMenuDelete(choice: DeleteChoice) {
+  const id = selectedId.value;
+  if (id != null) deleteActivity(id, choice).catch(showDeleteFailed);
+}
 
 const stopHistoryReveal = useCanvasHistory().onApplied((key, ids) => {
   if (key === HOME_HISTORY) revealChanged(ids.activity);
@@ -600,6 +612,7 @@ const stopHistoryReveal = useCanvasHistory().onApplied((key, ids) => {
 
 onUnmounted(() => {
   unregisterStyles?.();
+  stopPresence();
   clearCanvasAtNow();
   stopNowTicks();
   stopHistoryReveal();
@@ -608,7 +621,14 @@ onUnmounted(() => {
 
 <template>
   <CanvasViewport ref="host" :content-height="contentHeight" @keydown="shell.onStationKey">
-    <StationOverlay :shell="shell" :colour="selectedRow?.colour ?? ''" :topic="selectedRow?.topic || 'untitled'" />
+    <StationOverlay
+      :shell="shell"
+      :colour="selectedRow?.colour ?? ''"
+      :topic="selectedRow?.topic || 'untitled'"
+      delete-label="Delete activity"
+      :in-plan="selectedInPlan"
+      @delete="onMenuDelete"
+    />
     <NowCluster
       :viewport-y="nowViewportY"
       :visible="clockVisible"

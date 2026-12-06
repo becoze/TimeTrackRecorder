@@ -91,6 +91,8 @@ export interface LabelPaint {
   /** Its Line's colour, for the dot of a stacked label. */
   dot: string | null;
   colours: { text: string; muted: string };
+  /** The whole label's strength, a row entering or leaving (V3.4 T70); absent: 1. */
+  alpha?: number;
 }
 
 const fontOf = (r: LabelRow) => canvasFont(r.bold ? 13 : 11, r.bold ? 700 : 400);
@@ -104,13 +106,14 @@ function widthOf(ctx: CanvasRenderingContext2D, rows: LabelRow[]): number {
 
 /** Rows' text at the label's rows, each at its own alpha (none drawn at 0), cut to `cut` when given. */
 function drawRows(ctx: CanvasRenderingContext2D, p: LabelPaint, rows: LabelRow[], x: number, alphaOf: (i: number) => number, cut: number | null) {
+  const base = p.alpha ?? 1;
   ctx.save();
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
   rows.forEach((r, i) => {
     const alpha = alphaOf(i);
     if (alpha <= 0) return;
-    ctx.globalAlpha = alpha;
+    ctx.globalAlpha = base * alpha;
     ctx.font = fontOf(r);
     ctx.fillStyle = r.bold ? p.colours.text : p.colours.muted;
     ctx.fillText(cut == null ? r.text : truncate(ctx, r.text, cut), x, p.y + i * ROW_PX);
@@ -121,7 +124,7 @@ function drawRows(ctx: CanvasRenderingContext2D, p: LabelPaint, rows: LabelRow[]
 /** The open rows' Paper halo, all of it before any text, so it never lies over a row. */
 function drawHalos(ctx: CanvasRenderingContext2D, p: LabelPaint, x: number) {
   ctx.save();
-  ctx.globalAlpha = p.open;
+  ctx.globalAlpha = (p.alpha ?? 1) * p.open;
   ctx.strokeStyle = canvasPaper();
   ctx.lineWidth = 6 * p.open;
   ctx.lineJoin = "round";

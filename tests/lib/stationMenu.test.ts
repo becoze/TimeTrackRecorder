@@ -3,6 +3,8 @@
 import { describe, expect, test } from "vitest";
 import {
   bothMenusFit,
+  focusedStation,
+  inHoverBox,
   menuColumns,
   menuHeight,
   moveStation,
@@ -18,22 +20,34 @@ const turned: StationSpan = { startAbs: 600, endAbs: 720, startCol: 0, endCol: 2
 const limits = { min: 0, max: 10_000 };
 
 describe("menuColumns (Q9, Q10, Q12, Q13, Q15, Q16)", () => {
+  test("no grip; Delete last on every station's right column, a plan member's Dot too (V3.4 T70 Q1, Q2)", () => {
+    const facts: Omit<MenuFacts, "station">[] = [home, { ...home, turned: true }, { ...home, timesLocked: true }, { ...home, running: true }];
+    for (const f of facts) {
+      for (const station of ["start", "end", "dot"] as const) {
+        const right = menuColumns({ ...f, station }).right;
+        expect(right[right.length - 1]).toBe("delete");
+        expect(right).not.toContain("grip");
+      }
+    }
+    expect(menuColumns({ ...home, station: "dot", timesLocked: true }).right).toEqual(["delete"]);
+  });
+
   test("Home: the order of T64 Q15; play on an end and a Dot, never a start", () => {
-    expect(menuColumns({ ...home, station: "start" })).toEqual({ left: ["up", "down", "now"], right: ["grip", "autoTurn"], greyed: [], pressed: [] });
-    expect(menuColumns({ ...home, station: "end" })).toEqual({ left: ["up", "down", "play", "now"], right: ["grip", "autoTurn"], greyed: [], pressed: [] });
+    expect(menuColumns({ ...home, station: "start" })).toEqual({ left: ["up", "down", "now"], right: ["autoTurn", "delete"], greyed: [], pressed: [] });
+    expect(menuColumns({ ...home, station: "end" })).toEqual({ left: ["up", "down", "play", "now"], right: ["autoTurn", "delete"], greyed: [], pressed: [] });
     expect(menuColumns({ ...home, station: "dot" })).toEqual({
       left: ["up", "down", "play", "now"],
-      right: ["grip", "spread-up", "spread-down"],
+      right: ["spread-up", "spread-down", "delete"],
       greyed: [],
       pressed: [],
     });
   });
 
-  test("Straighten under the grip on a turned Line's start and end, a plan member's and a running end's too; never a Dot (T66 Q18, Q42)", () => {
-    expect(menuColumns({ ...home, station: "start", turned: true }).right).toEqual(["grip", "straighten", "autoTurn"]);
-    expect(menuColumns({ ...home, station: "end", turned: true, timesLocked: true }).right).toEqual(["grip", "straighten", "autoTurn"]);
-    expect(menuColumns({ ...home, station: "end", turned: true, running: true }).right).toEqual(["grip", "straighten", "autoTurn"]);
-    expect(menuColumns({ ...home, station: "dot", turned: true }).right).toEqual(["grip", "spread-up", "spread-down"]);
+  test("Straighten on a turned Line's start and end, a plan member's and a running end's too; never a Dot (T66 Q18, Q42)", () => {
+    expect(menuColumns({ ...home, station: "start", turned: true }).right).toEqual(["straighten", "autoTurn", "delete"]);
+    expect(menuColumns({ ...home, station: "end", turned: true, timesLocked: true }).right).toEqual(["straighten", "autoTurn", "delete"]);
+    expect(menuColumns({ ...home, station: "end", turned: true, running: true }).right).toEqual(["straighten", "autoTurn", "delete"]);
+    expect(menuColumns({ ...home, station: "dot", turned: true }).right).toEqual(["spread-up", "spread-down", "delete"]);
   });
 
   test("no play where Doing can't start; Now moves up", () => {
@@ -41,22 +55,22 @@ describe("menuColumns (Q9, Q10, Q12, Q13, Q15, Q16)", () => {
   });
 
   test("a running Doing: its end shows pause alone, a plan member's too; its start keeps ▲ / ▼ and Now", () => {
-    expect(menuColumns({ ...home, station: "end", running: true })).toEqual({ left: ["pause"], right: ["grip", "autoTurn"], greyed: [], pressed: [] });
-    expect(menuColumns({ ...home, station: "end", running: true, timesLocked: true })).toEqual({ left: ["pause"], right: ["grip", "autoTurn"], greyed: [], pressed: [] });
+    expect(menuColumns({ ...home, station: "end", running: true })).toEqual({ left: ["pause"], right: ["autoTurn", "delete"], greyed: [], pressed: [] });
+    expect(menuColumns({ ...home, station: "end", running: true, timesLocked: true })).toEqual({ left: ["pause"], right: ["autoTurn", "delete"], greyed: [], pressed: [] });
     expect(menuColumns({ ...home, station: "start", running: true }).left).toEqual(["up", "down", "now"]);
   });
 
-  test("a plan member: no left column, no Spread; the grip moves the plan; a Line's stations keep Auto turn (columns only, T67 Q6)", () => {
+  test("a plan member: no left column, no Spread; a Line's stations keep Auto turn (columns only, T67 Q6)", () => {
     for (const station of ["start", "end"] as const) {
-      expect(menuColumns({ ...home, station, timesLocked: true })).toEqual({ left: [], right: ["grip", "autoTurn"], greyed: [], pressed: [] });
+      expect(menuColumns({ ...home, station, timesLocked: true })).toEqual({ left: [], right: ["autoTurn", "delete"], greyed: [], pressed: [] });
     }
-    expect(menuColumns({ ...home, station: "dot", timesLocked: true })).toEqual({ left: [], right: ["grip"], greyed: [], pressed: [] });
+    expect(menuColumns({ ...home, station: "dot", timesLocked: true })).toEqual({ left: [], right: ["delete"], greyed: [], pressed: [] });
   });
 
   test("the sandbox: no clock, so no Now and no play / pause", () => {
     expect(menuColumns({ ...home, station: "dot", clock: false })).toEqual({
       left: ["up", "down"],
-      right: ["grip", "spread-up", "spread-down"],
+      right: ["spread-up", "spread-down", "delete"],
       greyed: [],
       pressed: [],
     });
@@ -69,26 +83,26 @@ describe("the junction-mode toggle (Q27b, Q36, Q41, Q52, Q61, Q64)", () => {
   test("last on the left of a junction station; greyed when locked, even on a plan member", () => {
     expect(menuColumns({ ...home, station: "end", junction: off })).toEqual({
       left: ["up", "down", "play", "now", "junction"],
-      right: ["grip", "autoTurn"],
+      right: ["autoTurn", "delete"],
       greyed: [],
       pressed: [],
     });
     expect(menuColumns({ ...home, station: "start", timesLocked: true, junction: { ...off, locked: true } })).toEqual({
       left: ["junction"],
-      right: ["grip", "autoTurn"],
+      right: ["autoTurn", "delete"],
       greyed: ["junction"],
       pressed: [],
     });
   });
 
-  test("on: pressed; play and Spread grey, and Now with a running start in it", () => {
+  test("on: pressed; play, Spread and Delete grey, and Now with a running start in it", () => {
     expect(menuColumns({ ...home, station: "dot", junction: { ...off, on: true } })).toMatchObject({
-      greyed: ["play", "spread-up", "spread-down"],
+      greyed: ["play", "spread-up", "spread-down", "delete"],
       pressed: ["junction"],
     });
-    expect(menuColumns({ ...home, station: "end", junction: { ...off, on: true, nowBlocked: true } }).greyed).toEqual(["play", "autoTurn", "now"]);
-    // Straighten and Auto turn greyed with the mode on (T66 Q19, T67 Q6).
-    expect(menuColumns({ ...home, station: "start", turned: true, junction: { ...off, on: true } }).greyed).toEqual(["straighten", "autoTurn"]);
+    expect(menuColumns({ ...home, station: "end", junction: { ...off, on: true, nowBlocked: true } }).greyed).toEqual(["play", "autoTurn", "delete", "now"]);
+    // Straighten, Auto turn and Delete greyed with the mode on (T66 Q19, T67 Q6, T70 Q3).
+    expect(menuColumns({ ...home, station: "start", turned: true, junction: { ...off, on: true } }).greyed).toEqual(["straighten", "autoTurn", "delete"]);
   });
 });
 
@@ -134,9 +148,30 @@ describe("spreadDot (Q29)", () => {
 
 describe("Auto (T64 Q4)", () => {
   test("both menus unless their boxes overlap; a box is its taller column", () => {
-    const h = menuHeight({ left: ["up", "down", "play", "now"], right: ["grip", "autoTurn"] });
+    const h = menuHeight({ left: ["up", "down", "play", "now"], right: ["autoTurn", "delete"] });
     expect(h).toBe(96);
     expect(bothMenusFit({ y: 100, h }, { y: 196, h })).toBe(true);
     expect(bothMenusFit({ y: 100, h }, { y: 195, h })).toBe(false);
+  });
+});
+
+describe("focus while both menus show (V3.4 T70 Q8–Q12)", () => {
+  // A station at (100, 200) with a two-button left column and a three-button right one: 72px tall.
+  const m = { x: 100, y: 200, left: ["up", "down"], right: ["straighten", "autoTurn", "delete"] };
+
+  test("the hover box: both columns' outer edges, the full-size menu's height, the ring and gaps inside", () => {
+    expect(inHoverBox(m, { x: 100, y: 200 })).toBe(true); // the ring
+    expect(inHoverBox(m, { x: 108, y: 200 })).toBe(true); // the gap between ring and right column
+    expect(inHoverBox(m, { x: 100 + 40, y: 200 + 36 })).toBe(true); // the right column's outer corner
+    expect(inHoverBox(m, { x: 100 - 40, y: 200 - 36 })).toBe(true); // the left side, the taller column's height
+    expect(inHoverBox(m, { x: 141, y: 200 })).toBe(false);
+    expect(inHoverBox(m, { x: 100, y: 237 })).toBe(false);
+  });
+
+  test("an open delete's station, else the hovered one, else the selected one", () => {
+    expect(focusedStation("end", null, null)).toBe("end");
+    expect(focusedStation("end", "start", null)).toBe("start");
+    expect(focusedStation("end", "start", "end")).toBe("end");
+    expect(focusedStation("start", null, "end")).toBe("end");
   });
 });

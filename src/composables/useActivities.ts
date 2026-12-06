@@ -15,6 +15,7 @@ import { errorText, listStore } from "./listStore";
 import { activityOccupants, epochSpan, landing, nearestFreeColumn, slotsNear } from "../lib/timeline/lineColumns";
 import { HOME_HISTORY, forgetDraw, recordStep } from "./canvasHistory";
 import { endSession, holdStep, registerRowMirror } from "./positionSession";
+import { announcePresence } from "./rowPresence";
 import type { StepHint } from "../lib/history/step";
 
 /** The fields a canvas move changes: a station's time or column, the bend (V3.4 T68). */
@@ -87,6 +88,7 @@ async function leaveSelection() {
     try {
       await hardDeleteActivity(id);
       activities.value = activities.value.filter((a) => a.id !== id);
+      announcePresence(HOME_HISTORY, { left: [id] });
       forgetDraw(HOME_HISTORY, "activity", id); // never intentionally made, so nothing to undo (T63 Q3)
     } catch (e) {
       // Logged only, by rule (QA-N20, like gesture creates in CQ-2.5): nothing is selected to show
@@ -209,19 +211,24 @@ function dropTags(ids: number[], stamp: string) {
   activities.value = withoutTags(activities.value, ids, stamp);
 }
 
-/** Rows another store wrote (plan insert / shift): replace by id or add. */
+/** Rows another store wrote (plan insert / shift, an undo or redo): replace by id or add; the added enter. */
 function upsertRows(rows: ActivityObject[]) {
   const next = new Map(rows.map((r) => [r.id, r]));
   const kept = activities.value.filter((a) => !next.has(a.id));
+  const had = new Set(activities.value.map((a) => a.id));
+  const entered = [...next.keys()].filter((id) => !had.has(id));
   activities.value = sortActivities([...kept, ...next.values()]);
+  announcePresence(HOME_HISTORY, { entered });
 }
 
-/** Rows deleted elsewhere or here: drop them and any selection on them. */
+/** Rows deleted elsewhere or here: drop them and any selection on them; the dropped leave. */
 function dropRows(ids: number[]) {
   const gone = new Set(ids);
+  const left = activities.value.filter((a) => gone.has(a.id)).map((a) => a.id);
   activities.value = activities.value.filter((a) => !gone.has(a.id));
   if (selectedId.value != null && gone.has(selectedId.value)) selectedId.value = null;
   if (justCreatedId.value != null && gone.has(justCreatedId.value)) justCreatedId.value = null;
+  announcePresence(HOME_HISTORY, { left });
 }
 
 /** Confirmed delete — soft tombstone + drop from list + clear selection. */

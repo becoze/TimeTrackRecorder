@@ -1,6 +1,6 @@
 // The canvas's motion loop (V3.4 T62 A13): it steps the one motion core (every activity's station
 // coordinates, `lib/motion/aoMotion.ts`), the join rings' size, the labels' opening (T69) and the
-// join picker's ghosts (T65 Q97), and repaints while anything moves.
+// join picker's ghosts (T65 Q97), the rows entering and leaving (T70 Q14), and repaints while anything moves.
 import { JOIN_SCALE_ACTIVE, type JunctionNode } from "../lib/timeline/junctionLayout";
 import { CHANGE_SPRING, createAoMotion } from "../lib/motion/aoMotion";
 import { prefersReducedMotion, SPRING_JOIN, SPRING_LABEL_OPEN, SpringValue } from "../lib/timeline/spring";
@@ -31,6 +31,8 @@ export function useCanvasMotion(host: CanvasMotionHost) {
   const ghostSeen = new Set<string>();
   /** Each ghost's hover stroke (grows along it) and its dim while another is hovered, as in the T64 playground (Q104). */
   const ghostTo = new Map<string, SpringValue>();
+  /** Each row entering (heading for 1) or leaving (for 0), V3.4 T70; gone once there. */
+  const presenceSprings = new Map<number, SpringValue>();
   let ghostsOpen = false;
   let ghostsClosedAt = 0;
   let motionRaf = 0;
@@ -49,7 +51,7 @@ export function useCanvasMotion(host: CanvasMotionHost) {
   function anyMotionActive(): boolean {
     if (coords.anyMoving() || ghostsClosedAt > 0) return true;
     if ([...ghostSprings.values()].some((g) => performance.now() < g.from)) return true;
-    for (const s of [...joinScaleSprings.values(), ...labelSprings.values(), ...ghostValues()]) {
+    for (const s of [...joinScaleSprings.values(), ...labelSprings.values(), ...ghostValues(), ...presenceSprings.values()]) {
       if (!s.atRest) return true;
     }
     return false;
@@ -59,7 +61,7 @@ export function useCanvasMotion(host: CanvasMotionHost) {
     const dt = Math.min(lastMotionTs ? (now - lastMotionTs) / 1000 : 1 / 60, MAX_STEP_S);
     lastMotionTs = now;
     let moving = coords.step(dt);
-    for (const s of [...joinScaleSprings.values(), ...labelSprings.values()]) {
+    for (const s of [...joinScaleSprings.values(), ...labelSprings.values(), ...presenceSprings.values()]) {
       if (s.step(dt)) moving = true;
     }
     for (const g of ghostSprings.values()) if (now >= g.from && g.spring.step(dt)) moving = true;
@@ -178,6 +180,32 @@ export function useCanvasMotion(host: CanvasMotionHost) {
     return Math.max(0, left);
   }
 
+  /**
+   * A row starts entering (`to` 1) or leaving (`to` 0), on the label's spring as in the playground; a
+   * row turned back mid-way goes on from where it is. Nothing with reduce motion: it is there or gone.
+   */
+  function presenceTo(id: number, to: 0 | 1) {
+    if (prefersReducedMotion()) return;
+    let spring = presenceSprings.get(id);
+    if (!spring) {
+      spring = new SpringValue(1 - to, SPRING_LABEL_OPEN, 0.002);
+      presenceSprings.set(id, spring);
+    }
+    spring.setTarget(to);
+    ensureMotionLoop();
+  }
+
+  /** How far a row in transit shows (0 gone … 1 whole); null when it is not (or no longer) in transit. */
+  function presenceOf(id: number): number | null {
+    const spring = presenceSprings.get(id);
+    if (!spring) return null;
+    if (spring.atRest || Math.abs(spring.value - spring.target) < 0.005) {
+      presenceSprings.delete(id);
+      return null;
+    }
+    return Math.max(0, Math.min(1, spring.value));
+  }
+
   /** After a frame's paint: forget the rings, labels and activities it didn't draw, so none comes back stale. */
   function pruneAfterPaint() {
     for (const key of [...joinScaleSprings.keys()]) if (!joinSeen.has(key)) joinScaleSprings.delete(key);
@@ -200,6 +228,7 @@ export function useCanvasMotion(host: CanvasMotionHost) {
     ghostSprings.clear();
     ghostTo.clear();
     ghostSeen.clear();
+    presenceSprings.clear();
   }
 
   return {
@@ -211,6 +240,8 @@ export function useCanvasMotion(host: CanvasMotionHost) {
     ghostDrawFor,
     ghostToward,
     ghostFadeFor,
+    presenceTo,
+    presenceOf,
     pruneAfterPaint,
     clearSprings,
   };

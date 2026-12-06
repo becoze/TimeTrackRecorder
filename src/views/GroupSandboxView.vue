@@ -385,6 +385,7 @@ onUnmounted(() => {
               :selected-id="selectedId"
               @select="selectedId = $event"
               @empty="selectedId = null"
+              @deleted="onMemberDeleted"
             />
           </template>
           <template #rail>

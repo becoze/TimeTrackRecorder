@@ -53,7 +53,7 @@ function previewRange(manip: ManipState, clock: Clock, curAbs: number): void {
 
 /** Every drag follows the pointer's lane (a station drag too, V3.4 T65 Q4); past the threshold it marks a lane move. */
 function previewLane(manip: ManipState, contentX: number, clientDx: number, cssW: number): void {
-  manip.previewSpineX = clampGhostSpineX(contentX + manip.grabOffsetX, cssW);
+  manip.previewSpineX = clampGhostSpineX(contentX, cssW);
   if (Math.abs(clientDx) > DOT_DRAG_PX) {
     manip.laneMoved = true;
   }
