@@ -1,16 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, watch } from "vue";
 import CanvasViewport from "./CanvasViewport.vue";
 import StationOverlay from "./StationOverlay.vue";
-import { useCanvasShell, type DropCommit, type SelectedStation } from "../../composables/useCanvasShell";
+import { useCanvasShell } from "../../composables/useCanvasShell";
+import { canvasViewport, useCanvasHost } from "../../composables/useCanvasHost";
 import { useGroupCreateMethod } from "../../composables/useGroupCreateMethod";
 import { useGroupMembers } from "../../composables/useGroupMembers";
 import { deleteMember } from "../../composables/deleteActivity";
-import { showDeleteFailed } from "../../composables/deleteToast";
 import { groupHistory } from "../../composables/canvasHistory";
-import { registerStyles } from "../../composables/canvasStyles";
-import { onRowPresence } from "../../composables/rowPresence";
-import { useCanvasHistory } from "../../composables/useCanvasHistory";
 import { useGroupSandboxCamera } from "../../composables/useGroupSandboxCamera";
 import { AXIS_WIDTH, DOT_RADIUS } from "../../lib/timeline/canvasKit/metrics";
 import type { GridDay } from "../../lib/timeline/canvasKit/axisLoadIn";
@@ -20,8 +17,7 @@ import { GROUP_MAX_ABS_MIN, GROUP_SPAN_DAYS } from "../../lib/timeline/group";
 import { formatRelHourLabel, formatRelStamp } from "../../lib/timeline/relAxis";
 import { MINUTES_PER_DAY } from "../../lib/timeline/timeMath";
 import type { GroupTemplateMember } from "../../lib/models/types";
-import type { StepHint } from "../../lib/history/step";
-import { heldPatches, junctionHint, stationFields, type StationSpan } from "../../lib/timeline/stationMoves";
+import { heldWrites } from "../../lib/timeline/stationMoves";
 
 const props = defineProps<{
   groupId: number;
@@ -38,9 +34,7 @@ const emit = defineEmits<{
 
 const { createMethod, precisionBusy } = useGroupCreateMethod();
 
-const host = ref<InstanceType<typeof CanvasViewport> | null>(null);
-const scrollEl = computed(() => host.value?.scrollEl ?? null);
-const canvasEl = computed(() => host.value?.canvasEl ?? null);
+const { host, scrollEl, canvasEl } = canvasViewport();
 
 const camera = useGroupSandboxCamera();
 const { contentHeight, spacerPx, yAtAbs, absAtY, resetSession, jumpToDay } = camera;
@@ -138,11 +132,6 @@ const groupGrid: GridStyle = {
   beforeDays: paintOutsideWorkspace,
 };
 
-/** A settled move or resize, with a drop's columns and bend, held in the member's position session (V3.4 T68, T65). */
-function holdSpan(settled: DropCommit, hint: StepHint | null) {
-  holdMember(settled.id, { ...memberSpan(settled.commitStartAbs, settled.commitEndAbs), ...stationFields(settled) }, hint);
-}
-
 /** A span as a member's fields, inside the workspace. */
 function memberSpan(a: number, b: number) {
   const start = clampAbs(Math.min(a, b));
@@ -150,10 +139,13 @@ function memberSpan(a: number, b: number) {
   return { offset_min: start, duration_min: Math.max(0, end - start) };
 }
 
-/** A junction moved as a whole (V3.4 T65 junction mode; CP-31), or a Sort or Curve (T66, T67; CP-35): every member in one held step. */
-function holdJunction(moves: { id: number; after: StationSpan }[], owner: SelectedStation, hint?: StepHint) {
-  holdMembers(heldPatches(moves, (_id, s) => memberSpan(s.startAbs, s.endAbs)), owner.id, hint ?? junctionHint(owner));
-}
+/** Drops, columns and junction moves, held in the members' position sessions (V3.4 T68; one copy, T71). */
+const writes = heldWrites({
+  hold: holdMember,
+  holdMany: holdMembers,
+  fields: (_id, a, b) => memberSpan(a, b),
+  partnerOf: (id) => props.members.find((m) => m.id === id),
+});
 
 const shell = useCanvasShell<GroupTemplateMember>({
   scrollEl,
@@ -202,18 +194,7 @@ const shell = useCanvasShell<GroupTemplateMember>({
     });
     return { id: row.id };
   },
-  persistColumns: async (id, columns) => {
-    holdMember(id, stationFields({ columns }));
-  },
-  persistGroup: holdJunction,
-  persistSettle: async (settled) => {
-    if (settled.menuVerb) {
-      holdSpan(settled, { verb: settled.menuVerb });
-      return;
-    }
-    const partner = settled.joinedTo == null ? undefined : props.members.find((m) => m.id === settled.joinedTo);
-    holdSpan(settled, partner ? { verb: "join", partner } : null);
-  },
+  ...writes,
   onSelect: (id) => emit("select", id),
   onEmptyDown: () => emit("empty"),
   onCreated: (id, fromSpineX) => {
@@ -230,23 +211,6 @@ watch(
   { deep: true },
 );
 
-let unregisterStyles: (() => void) | null = null;
-// Members entering and leaving (V3.4 T70 Q14): a new member, a delete, an undo or redo of either.
-const stopPresence = onRowPresence(groupHistory(props.groupId), shell.rowsPresence);
-
-onMounted(() => {
-  resetSession();
-  shell.attach();
-  unregisterStyles = registerStyles(groupHistory(props.groupId), {
-    run: (id) => void shell.runStyle(id),
-    preview: shell.setPreview,
-    previewed: () => shell.stylePreview.value?.id ?? null,
-  });
-  jumpToDay(1);
-  shell.startLoop();
-  shell.reveal();
-});
-
 /** After an undo, redo or jump: when no changed member shows, move to the first one (V3.4 T63 Q20). */
 function revealChanged(ids: number[]) {
   const rows = ids.flatMap((id) => props.members.find((m) => m.id === id) ?? []);
@@ -258,25 +222,24 @@ function revealChanged(ids: number[]) {
   if (!shows) camera.animateJumpToAbs(rows[0].offset_min);
 }
 
-const stopHistoryReveal = useCanvasHistory().onApplied((key, ids) => {
-  if (key === groupHistory(props.groupId)) revealChanged(ids.member);
-});
-
-onUnmounted(() => {
-  unregisterStyles?.();
-  resetSession();
-  stopHistoryReveal();
-  stopPresence();
+// Enter / leave, the undo reveal, the Sort and Curve runner and the menus' delete (V3.4 T71: one host).
+const { onMenuDelete } = useCanvasHost(shell, {
+  historyKey: groupHistory(props.groupId),
+  table: "member",
+  revealChanged,
+  selectedId: () => props.selectedId,
+  deleteRow: (id) => deleteMember(id).then(() => emit("deleted", id)),
+  beforeAttach: resetSession,
+  start: () => {
+    jumpToDay(1);
+    shell.startLoop();
+    shell.reveal();
+  },
+  stop: resetSession,
 });
 
 /** The selected member, for its station menus' colour and name (no Now or play / pause here, T65 Q10). */
 const selectedRow = computed(() => props.members.find((m) => m.id === props.selectedId));
-
-/** The station menus' delete (V3.4 T70 Q3, Q13): the member pane's action; a failure as a toast. */
-function onMenuDelete() {
-  const id = props.selectedId;
-  if (id != null) deleteMember(id).then(() => emit("deleted", id), showDeleteFailed);
-}
 
 defineExpose({ abortIncompleteCreate: shell.abortIncompleteCreate });
 </script>

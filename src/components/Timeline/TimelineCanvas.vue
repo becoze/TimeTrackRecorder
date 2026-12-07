@@ -1,20 +1,17 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, watch } from "vue";
 import { useRoute } from "vue-router";
 import CanvasViewport from "./CanvasViewport.vue";
 import NowCluster from "./NowCluster.vue";
 import StationOverlay from "./StationOverlay.vue";
 import { useActivities } from "../../composables/useActivities";
-import { useCanvasShell, type DropCommit, type SelectedStation, type ShellHooks } from "../../composables/useCanvasShell";
+import { useCanvasShell, type ShellHooks } from "../../composables/useCanvasShell";
+import { canvasViewport, useCanvasHost } from "../../composables/useCanvasHost";
 import { useCreateMethod } from "../../composables/useCreateMethod";
 import { useNowCluster } from "../../composables/useNowCluster";
 import { usePlans } from "../../composables/usePlans";
 import { deleteActivity, type DeleteChoice } from "../../composables/deleteActivity";
-import { showDeleteFailed } from "../../composables/deleteToast";
 import { HOME_HISTORY } from "../../composables/canvasHistory";
-import { registerStyles } from "../../composables/canvasStyles";
-import { onRowPresence } from "../../composables/rowPresence";
-import { useCanvasHistory } from "../../composables/useCanvasHistory";
 import { utcIsoToLocalParts } from "../../lib/timeline/aoInterval";
 import { TOTAL_DAYS, useTimelineViewport } from "../../composables/useTimelineViewport";
 import {
@@ -58,8 +55,7 @@ import {
   yWithinDay,
 } from "../../lib/timeline/timeMath";
 import type { ActivityObject } from "../../lib/models/types";
-import type { StepHint } from "../../lib/history/step";
-import { heldPatches, junctionHint, stationFields, type StationSpan } from "../../lib/timeline/stationMoves";
+import { heldWrites, stationFields } from "../../lib/timeline/stationMoves";
 import {
   buildDayIndex,
   dayEntriesFrom,
@@ -103,9 +99,7 @@ const route = useRoute();
  * remounts Home), so it never takes the follow; decided now, not after an await (QA-N2).
  */
 const createdForDeepLink = route.query.ao != null;
-const host = ref<InstanceType<typeof CanvasViewport> | null>(null);
-const scrollEl = computed(() => host.value?.scrollEl ?? null);
-const canvasEl = computed(() => host.value?.canvasEl ?? null);
+const { host, scrollEl, canvasEl } = canvasViewport();
 
 const {
   nowViewportY,
@@ -182,14 +176,6 @@ function storedSpanAbs(ao: ActivityObject): AbsSpan {
   return storedSpanFrom(ao, originDate.value);
 }
 
-/**
- * A settled move or resize, with the columns of a sideways drop, held in the activity's position
- * session (V3.4 T62; T68): saved once when the user stops moving it.
- */
-function holdSpan(settled: DropCommit, hint: StepHint | null) {
-  hold(settled.id, { ...spanFields(settled.id, settled.commitStartAbs, settled.commitEndAbs), ...stationFields(settled) }, hint);
-}
-
 /** A span as an activity's fields: a Doing's open end stays open. */
 function spanFields(id: number, startAbs: number, endAbs: number) {
   const encoded = encodeAbsSpan(startAbs, endAbs);
@@ -197,10 +183,13 @@ function spanFields(id: number, startAbs: number, endAbs: number) {
   return { start_at: encoded.start_at, end_at: live && isDoingEnd(live.end_at) ? DOING_END : encoded.end_at };
 }
 
-/** A junction moved as a whole (V3.4 T65 junction mode; CP-31), or a Sort or Curve (T66, T67; CP-35): every row in one held step. */
-function holdJunction(moves: { id: number; after: StationSpan }[], owner: SelectedStation, hint?: StepHint) {
-  holdMany(heldPatches(moves, (id, s) => spanFields(id, s.startAbs, s.endAbs)), owner.id, hint ?? junctionHint(owner));
-}
+/** Drops, columns and junction moves, held in the activities' position sessions (V3.4 T68; one copy, T71). */
+const writes = heldWrites({
+  hold,
+  holdMany,
+  fields: spanFields,
+  partnerOf: (id) => activities.value.find((a) => a.id === id),
+});
 
 
 /** Activities by the days they touch, rebuilt when the rows or the origin change (T40). */
@@ -489,10 +478,8 @@ const shell = useCanvasShell<ActivityObject>({
     const created = await create({ ...encodeAbsSpan(startAbs, endAbs), start_col: place.col, start_slot: place.slot });
     return { id: created.id };
   },
-  persistColumns: async (id, columns) => {
-    hold(id, stationFields({ columns }));
-  },
-  persistGroup: holdJunction,
+  persistColumns: writes.persistColumns,
+  persistGroup: writes.persistGroup,
   persistSettle: async (settled) => {
     const instanceId = linkOf(settled.id);
     if (instanceId != null) {
@@ -503,12 +490,7 @@ const shell = useCanvasShell<ActivityObject>({
       if (Object.keys(own).length > 0) hold(settled.id, own, settled.menuVerb ? { verb: settled.menuVerb } : null);
       return;
     }
-    if (settled.menuVerb) {
-      holdSpan(settled, { verb: settled.menuVerb });
-      return;
-    }
-    const partner = settled.joinedTo == null ? undefined : activities.value.find((a) => a.id === settled.joinedTo);
-    holdSpan(settled, partner ? { verb: "join", partner } : null);
+    await writes.persistSettle(settled);
   },
   // A plan member moves the whole plan: snapped delta, no soft join; its stations move only sideways (T65 Q26).
   commitSnap: (m, step) => (linkOf(m.id) == null ? null : planDragCommit(m, step)),
@@ -550,31 +532,32 @@ watch(originDate, () => shell.forgetRows());
 // Shallow: the store replaces the array on every change; rows on screen ease to what changed.
 watch(activities, () => shell.syncRows());
 
-let unregisterStyles: (() => void) | null = null;
-// Activities entering and leaving (V3.4 T70 Q14): a delete, an Insert plan, an undo or redo of either.
-const stopPresence = onRowPresence(HOME_HISTORY, shell.rowsPresence);
+// Enter / leave, the undo reveal, the Sort and Curve runner and the menus' delete (V3.4 T71: one host).
+const { onMenuDelete } = useCanvasHost(shell, {
+  historyKey: HOME_HISTORY,
+  table: "activity",
+  revealChanged,
+  selectedId: () => selectedId.value,
+  deleteRow: (id, choice: DeleteChoice) => deleteActivity(id, choice),
+  start: async () => {
+    await load(); // Home's read, already in flight
+    if (!shell.isAlive()) return;
 
-onMounted(async () => {
-  shell.attach();
-  unregisterStyles = registerStyles(HOME_HISTORY, {
-    run: (id) => void shell.runStyle(id),
-    preview: shell.setPreview,
-    previewed: () => shell.stylePreview.value?.id ?? null,
-  });
+    jumpToDate(todayLocal(), minutesOfDay());
+    // `?ao=` is about to be cleared, which rebuilds Home. Leave the follow spring
+    // for the canvas that stays up.
+    const stayForFollow = !createdForDeepLink;
+    shell.reveal(() => {
+      if (stayForFollow) noteCanvasAtNow();
+    });
 
-  await load(); // Home's read, already in flight
-  if (!shell.isAlive()) return;
-
-  jumpToDate(todayLocal(), minutesOfDay());
-  // `?ao=` is about to be cleared, which rebuilds Home. Leave the follow spring
-  // for the canvas that stays up.
-  const stayForFollow = !createdForDeepLink;
-  shell.reveal(() => {
-    if (stayForFollow) noteCanvasAtNow();
-  });
-
-  startNowTicks();
-  shell.startLoop();
+    startNowTicks();
+    shell.startLoop();
+  },
+  stop: () => {
+    clearCanvasAtNow();
+    stopNowTicks();
+  },
 });
 
 /**
@@ -599,24 +582,6 @@ function revealChanged(ids: number[]) {
 /** The selected activity, for its station menus' colour and name. */
 const selectedRow = computed(() => (selectedId.value == null ? undefined : activityIndex.value.byId.get(selectedId.value)));
 const selectedInPlan = computed(() => selectedId.value != null && linkOf(selectedId.value) != null);
-
-/** The station menus' delete (V3.4 T70 Q3, Q13): the editor's action; a failure as a toast. */
-function onMenuDelete(choice: DeleteChoice) {
-  const id = selectedId.value;
-  if (id != null) deleteActivity(id, choice).catch(showDeleteFailed);
-}
-
-const stopHistoryReveal = useCanvasHistory().onApplied((key, ids) => {
-  if (key === HOME_HISTORY) revealChanged(ids.activity);
-});
-
-onUnmounted(() => {
-  unregisterStyles?.();
-  stopPresence();
-  clearCanvasAtNow();
-  stopNowTicks();
-  stopHistoryReveal();
-});
 </script>
 
 <template>

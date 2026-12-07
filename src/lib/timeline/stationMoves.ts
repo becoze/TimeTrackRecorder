@@ -1,6 +1,7 @@
 // How a station moves on the canvas (V3.4 T65): a Line's two stations, each a time, a column and a
 // slot in it (T69), and the bend between them. Plain maths on one row's span, shared by Home and the sandbox; the shell
-// and the stores turn the results into writes.
+// and the stores turn the results into writes; `heldWrites` is that turn, once for both (V3.4 T71).
+import type { StepHint } from "../history/step";
 
 /** Which station of a row: a Line's start or end, or a Dot (one station). */
 export type StationKey = "start" | "end" | "dot";
@@ -18,6 +19,22 @@ export interface StationSpan extends StationColumns {
   startAbs: number;
   endAbs: number;
   turnMin: number | null;
+}
+
+/** A drop, handed over the moment it is released (V3.4 T62 A13.4), with a sideways drop's columns. */
+export interface DropCommit {
+  id: number;
+  commitStartAbs: number;
+  commitEndAbs: number;
+  originStartAbs: number;
+  originEndAbs: number;
+  columns?: StationColumns;
+  /** The activity the soft join pulled this drop onto (V3.4 T63: its step is a Join). */
+  joinedTo?: number;
+  /** A station drop's new bend (V3.4 T65 Q6, Q7); absent = unchanged. */
+  turnMin?: number | null;
+  /** A Straighten from the menus (V3.4 T66 Q18): its step is "Straighten for [AO]". */
+  menuVerb?: "straighten" | "autoTurn";
 }
 
 /** A Line runs straight when both stations sit in one column and one slot; otherwise it turns (an S-bend). */
@@ -95,4 +112,43 @@ export function heldPatches<P extends object>(moves: { id: number; after: Statio
 /** A junction-mode step's hint, named by the station that owns it (T65 Q42, Q63). */
 export function junctionHint(owner: { id: number; station: StationKey }): { verb: "junction"; ownerId: number; station: StationKey } {
   return { verb: "junction", ownerId: owner.id, station: owner.station };
+}
+
+/** A drop's columns, slots and bend as row fields: what `stationFields` gives. */
+type StationPatch = ReturnType<typeof stationFields>;
+/** The row a soft join pulled a drop onto, named in its Join step. */
+type JoinPartner = Extract<StepHint, { verb: "join" }>["partner"];
+
+/**
+ * A canvas's held writes (V3.4 T71; one copy for Home and the sandbox): a drop, a sideways drop's
+ * columns and a junction or style move, each held in its store's position session (T68). A canvas
+ * gives its store's `hold` / `holdMany`, its span as its row's fields (`fields`) and its rows by id
+ * (`partnerOf`, for a Join's name). A menu's Straighten or Auto turn names its step; a soft join
+ * names its partner; a junction move is named by its owner unless the caller names it (a style).
+ */
+export function heldWrites<F extends object>(o: {
+  /** A span with its station fields, or the station fields alone (a sideways drop's columns). */
+  hold: (id: number, patch: (F & StationPatch) | StationPatch, hint?: StepHint | null) => void;
+  holdMany: (patches: { id: number; patch: F & StationPatch }[], ownerId: number, hint?: StepHint | null) => void;
+  fields: (id: number, startAbs: number, endAbs: number) => F;
+  partnerOf: (id: number) => JoinPartner | undefined;
+}) {
+  const holdSpan = (settled: DropCommit, hint: StepHint | null) =>
+    o.hold(settled.id, { ...o.fields(settled.id, settled.commitStartAbs, settled.commitEndAbs), ...stationFields(settled) }, hint);
+  return {
+    persistColumns: async (id: number, columns: StationColumns) => {
+      o.hold(id, stationFields({ columns }));
+    },
+    persistGroup: (moves: { id: number; after: StationSpan }[], owner: { id: number; station: StationKey }, hint?: StepHint) => {
+      o.holdMany(heldPatches(moves, (id, s) => o.fields(id, s.startAbs, s.endAbs)), owner.id, hint ?? junctionHint(owner));
+    },
+    persistSettle: async (settled: DropCommit) => {
+      if (settled.menuVerb) {
+        holdSpan(settled, { verb: settled.menuVerb });
+        return;
+      }
+      const partner = settled.joinedTo == null ? undefined : o.partnerOf(settled.joinedTo);
+      holdSpan(settled, partner ? { verb: "join", partner } : null);
+    },
+  };
 }

@@ -2,6 +2,8 @@
 import { describe, expect, test } from "vitest";
 import {
   heldPatches,
+  heldWrites,
+  type DropCommit,
   junctionHint,
   bendAbs,
   isStraight,
@@ -94,5 +96,76 @@ describe("heldPatches and junctionHint (V3.4 T65, T66)", () => {
       { id: 7, patch: { offset_min: 607, start_col: 2, end_col: 2, start_slot: 0, end_slot: 0, turn_min: null } },
     ]);
     expect(junctionHint({ id: 3, station: "end" })).toEqual({ verb: "junction", ownerId: 3, station: "end" });
+  });
+});
+
+// V3.4 T71: the held writes both canvases made in their own copies (TimelineCanvas.vue, GroupCanvas.vue
+// at c715ca9, read line by line), now one. Each branch pinned as both did it.
+describe("heldWrites", () => {
+  type Call = [string, ...unknown[]];
+  const partner = { id: 7, topic: "Lunch" } as never;
+  function rig() {
+    const calls: Call[] = [];
+    const w = heldWrites({
+      hold: (id, patch, ...hint) => void calls.push(["hold", id, patch, ...hint]),
+      holdMany: (patches, owner, hint) => void calls.push(["holdMany", patches, owner, hint]),
+      fields: (id: number, a: number, b: number) => ({ span: `${id}:${a}-${b}` }),
+      partnerOf: (id) => (id === 7 ? partner : undefined),
+    });
+    return { w, calls };
+  }
+  const drop = (patch: Partial<DropCommit> = {}): DropCommit => ({ id: 1, commitStartAbs: 600, commitEndAbs: 660, originStartAbs: 590, originEndAbs: 650, ...patch });
+  const cols = { startCol: 2, endCol: 3, startSlot: 0, endSlot: 1 };
+
+  test("a drop: its span as the row's fields, unnamed", async () => {
+    const { w, calls } = rig();
+    await w.persistSettle(drop());
+    expect(calls).toEqual([["hold", 1, { span: "1:600-660" }, null]]);
+  });
+
+  test("a sideways station drop: its columns, slots and bend too", async () => {
+    const { w, calls } = rig();
+    await w.persistSettle(drop({ columns: cols, turnMin: 15 }));
+    expect(calls).toEqual([["hold", 1, { span: "1:600-660", start_col: 2, end_col: 3, start_slot: 0, end_slot: 1, turn_min: 15 }, null]]);
+  });
+
+  test("a soft join names its partner; a partner no longer there, nothing", async () => {
+    const { w, calls } = rig();
+    await w.persistSettle(drop({ joinedTo: 7 }));
+    await w.persistSettle(drop({ joinedTo: 8 }));
+    expect(calls).toEqual([
+      ["hold", 1, { span: "1:600-660" }, { verb: "join", partner }],
+      ["hold", 1, { span: "1:600-660" }, null],
+    ]);
+  });
+
+  test("a menu's Straighten or Auto turn names its step, before any join", async () => {
+    const { w, calls } = rig();
+    await w.persistSettle(drop({ menuVerb: "straighten", joinedTo: 7 }));
+    await w.persistSettle(drop({ menuVerb: "autoTurn" }));
+    expect(calls.map((c) => c[3])).toEqual([{ verb: "straighten" }, { verb: "autoTurn" }]);
+  });
+
+  test("columns alone: held with no span and no name", async () => {
+    const { w, calls } = rig();
+    await w.persistColumns(4, cols);
+    expect(calls).toEqual([["hold", 4, { start_col: 2, end_col: 3, start_slot: 0, end_slot: 1 }]]);
+  });
+
+  test("a junction move: every row's span and columns in one held step, named by its owner unless named", () => {
+    const { w, calls } = rig();
+    const after = { startAbs: 600, endAbs: 660, ...cols, turnMin: null };
+    w.persistGroup([{ id: 1, after }, { id: 2, after }], { id: 2, station: "end" });
+    w.persistGroup([{ id: 1, after }], { id: 1, station: "start" }, { verb: "style", id: "straight-pack", count: 1 } as never);
+    expect(calls[0]).toEqual([
+      "holdMany",
+      [
+        { id: 1, patch: { span: "1:600-660", start_col: 2, end_col: 3, start_slot: 0, end_slot: 1, turn_min: null } },
+        { id: 2, patch: { span: "2:600-660", start_col: 2, end_col: 3, start_slot: 0, end_slot: 1, turn_min: null } },
+      ],
+      2,
+      { verb: "junction", ownerId: 2, station: "end" },
+    ]);
+    expect(calls[1][3]).toEqual({ verb: "style", id: "straight-pack", count: 1 });
   });
 });

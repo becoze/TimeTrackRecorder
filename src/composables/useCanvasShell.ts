@@ -44,7 +44,7 @@ import { laneSpineX, stationX } from "../lib/timeline/canvasKit/laneGeometry";
 import { prefersReducedMotion } from "../lib/timeline/spring";
 import { dayHeightPx, hourHeightPx, hourLabelStep, showHalfHourTicks, snapStepFor } from "../lib/timeline/timeMath";
 import { registerCreateAbort } from "../lib/desktop/homeBack";
-import { bendAbs, placeStation, stationOfZone, type StationColumns, type StationKey, type StationSpan } from "../lib/timeline/stationMoves";
+import { bendAbs, placeStation, stationOfZone, type DropCommit, type StationColumns, type StationKey, type StationSpan } from "../lib/timeline/stationMoves";
 import { MENU_LABEL_SHIFT_PX, type MenuAction } from "../lib/timeline/stationMenu";
 import { canPick, ghostPath, joinCandidates, type JoinCandidate, type JoinKind, type JoinRow } from "../lib/timeline/joinPicker";
 import { GHOST_DIM, ghostAt, paintGhostLines, paintGhostRings, type GhostPaint } from "../lib/timeline/canvasKit/joinGhosts";
@@ -106,22 +106,6 @@ export interface StoredSpan {
 export interface SelectedStation {
   id: number;
   station: StationKey;
-}
-
-/** A drop, handed over the moment it is released (V3.4 T62 A13.4), with a sideways drop's columns. */
-export interface DropCommit {
-  id: number;
-  commitStartAbs: number;
-  commitEndAbs: number;
-  originStartAbs: number;
-  originEndAbs: number;
-  columns?: StationColumns;
-  /** The activity the soft join pulled this drop onto (V3.4 T63: its step is a Join). */
-  joinedTo?: number;
-  /** A station drop's new bend (V3.4 T65 Q6, Q7); absent = unchanged. */
-  turnMin?: number | null;
-  /** A Straighten from the menus (V3.4 T66 Q18): its step is "Straighten for [AO]". */
-  menuVerb?: "straighten" | "autoTurn";
 }
 
 /** Paint points a canvas may add to, on top of the body hooks. */

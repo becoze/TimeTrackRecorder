@@ -2,7 +2,8 @@
 // element's pointer events, animation frames run by hand, a recording 2D context.
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { effectScope, ref, type EffectScope } from "vue";
-import { useCanvasShell, type CanvasShellOptions, type DropCommit } from "../../src/composables/useCanvasShell";
+import { useCanvasShell, type CanvasShellOptions } from "../../src/composables/useCanvasShell";
+import type { DropCommit } from "../../src/lib/timeline/stationMoves";
 import type { CreateMethod } from "../../src/composables/useCreateMethod";
 import type { CanvasEntry, LaneBand } from "../../src/lib/timeline/canvasKit/bands";
 import { laneSpineX } from "../../src/lib/timeline/canvasKit/laneGeometry";
