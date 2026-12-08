@@ -244,6 +244,43 @@ export function landing(
   return { col: want, slot: 0 };
 }
 
+/** A straight Line's columns: both stations in column `col`, slot `slot`. */
+export const straightIn = (col: number, slot = 0) => ({ startCol: col, endCol: col, startSlot: slot, endSlot: slot });
+
+/** A new Line's station as aimed: the column it was put in and that column's slots in the order to try. */
+export interface StationAim {
+  col: number;
+  order: (col: number) => number[];
+}
+
+/** A station aimed at column `col` and slot `slot`: its slots nearest that one first (a store's order). */
+export const aimAt = (col: number, slot = 0): StationAim => ({ col, order: () => slotsNear(slot) });
+
+/**
+ * Where a new Line lands (V3.4 T73 Q2). Aimed at one column (or a Dot): straight, by `landing` with
+ * its whole span free, as before. Aimed at two: as two station drops, the start by `landing` with its
+ * part free (start to the bend, the middle), then the end with its part (bend to end); the two parts
+ * only touch at the bend, so neither blocks the other. An end pushed back into its start's column
+ * makes the Line straight, landed as one there.
+ */
+export function newLineLanding(
+  span: { start: number; end: number },
+  start: StationAim,
+  end: StationAim,
+  others: Occupant[],
+): { startCol: number; endCol: number; startSlot: number; endSlot: number } {
+  const straight = () => {
+    const at = landing(start.col, start.order, (col, slot) => [{ col, slot, ...span }], others);
+    return straightIn(at.col, at.slot);
+  };
+  if (span.end <= span.start || Math.round(start.col) === Math.round(end.col)) return straight();
+  const bend = bendAbs({ startAbs: span.start, endAbs: span.end, turnMin: null });
+  const s = landing(start.col, start.order, (col, slot) => [{ col, slot, start: span.start, end: bend }], others);
+  const e = landing(end.col, end.order, (col, slot) => [{ col, slot, start: bend, end: span.end }], others);
+  if (e.col === s.col) return straight();
+  return { startCol: s.col, endCol: e.col, startSlot: s.slot, endSlot: e.slot };
+}
+
 /**
  * Straighten (V3.4 T66 Q5, Q18): both stations to the start's column and slot when the whole span is
  * free there, else that column's nearest free slot, else the nearest column with room; times kept.

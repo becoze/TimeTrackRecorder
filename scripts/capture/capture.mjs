@@ -594,6 +594,12 @@ async function homeScenes(page, manifest, dir) {
     await holdAndDrag(page, { x: c.x(3), y: c.y(hm("09:40")) }, { x: c.x(3), y: c.y(hm("11:20")) });
     return () => cancelGesture(page);
   });
+  // A Line drawn across columns: its ghost turns, each station in its own column (V3.4 T73 Q4).
+  await scene(page, dir, "home-draw-turn", async () => {
+    const c = await openPointer();
+    await holdAndDrag(page, { x: c.x(3), y: c.y(hm("09:40")) }, { x: c.x(5), y: c.y(hm("11:20")) });
+    return () => cancelGesture(page);
+  });
   // Late reading 21:00 → 01:00 next day, dragged down across midnight (S07).
   await scene(page, dir, "home-drag-midnight", async () => {
     const c = await openPointer(hm("19:00"));

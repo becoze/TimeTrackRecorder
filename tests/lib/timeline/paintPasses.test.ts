@@ -8,14 +8,13 @@ import {
   paintDrawGhost,
   paintGrid,
   paintManipIndicator,
-  paintPrecision,
   paintPrecisionCue,
   type BodyContext,
   type GridLine,
   type GridStyle,
   type PaintFrame,
 } from "../../../src/lib/timeline/canvasKit/paintPasses";
-import type { ManipState, PrecisionState } from "../../../src/lib/timeline/canvasKit/types";
+import type { ManipState } from "../../../src/lib/timeline/canvasKit/types";
 import { recordingCtx, stubTokens } from "../../support/canvas";
 
 beforeAll(() => stubTokens());
@@ -309,31 +308,25 @@ describe("live chrome", () => {
     expect(labelFor("move")).toEqual(["t600 – t660"]);
   });
 
-  test("draw ghost: a Dot shows one time, a Line its range, snapped to the zoom's unit (T60)", () => {
-    const label = (startAbs: number, endAbs: number, step: number) => {
+  test("draw ghost: the Line along its landed path (V3.4 T73 Q4); a Dot shows one time, a Line its range, snapped to the zoom's unit (T60)", () => {
+    const draw = (startAbs: number, endAbs: number, step: number) => {
       const { ctx, log } = recordingCtx();
-      paintDrawGhost(frameOf(ctx), { startAbs, endAbs, spineX: 110 }, stamp, step);
-      return texts(log).slice(-1);
-    };
-    expect(label(602, 602, 5)).toEqual(["t600"]);
-    expect(label(662, 601, 5)).toEqual(["t600 – t660"]);
-    expect(label(602.4, 602.4, 1)).toEqual(["t602"]);
-    expect(label(662, 601, 1)).toEqual(["t601 – t662"]);
-  });
-
-  test("precision: start disc once committed, dashed line only while holding the end", () => {
-    const draw = (p: Partial<PrecisionState>) => {
-      const { ctx, log } = recordingCtx();
-      paintPrecision(frameOf(ctx), { phase: "idle", startAbs: 600, ghostAbs: 660, startSpineX: 110, ...p }, 120, stamp);
+      paintDrawGhost(frameOf(ctx), { pts: [{ x: 110, y: 100 }, { x: 110, y: 140 }, { x: 174, y: 160 }, { x: 174, y: 200 }], startAbs, endAbs }, stamp, step);
       return log;
     };
-    const holdingEnd = draw({ phase: "holding_end" });
-    expect(texts(holdingEnd)).toEqual(["Start t600", "t660"]);
-    expect(holdingEnd).toContain("setLineDash([4,4])");
-    expect(texts(draw({ phase: "start_committed" }))).toEqual(["Start t600"]);
-    const holdingStart = draw({ phase: "holding_start", startAbs: null });
-    expect(texts(holdingStart)).toEqual(["t660"]);
-    expect(holdingStart).not.toContain("setLineDash([4,4])");
+    const label = (startAbs: number, endAbs: number, step: number) => texts(draw(startAbs, endAbs, step)).slice(-1);
+    expect(label(602, 602, 5)).toEqual(["t600"]);
+    expect(label(601, 662, 5)).toEqual(["t600 – t660"]);
+    expect(label(602.4, 602.4, 1)).toEqual(["t602"]);
+    expect(label(601, 662, 1)).toEqual(["t601 – t662"]);
+    const line = draw(600, 660, 5);
+    expect(line).toEqual(expect.arrayContaining(["moveTo(110,100)", "lineTo(174,200)", "translate(110,100)", "translate(174,200)"])); // the path, both rings
+    const faint = line.indexOf("globalAlpha=0.55"); // a ghost's strength, as a placed block's (T73 C6)
+    expect(faint).toBeGreaterThan(-1);
+    expect(faint).toBeLessThan(line.indexOf("moveTo(110,100)"));
+    const beforePill = line.slice(0, line.findIndex((l) => l.startsWith("fillText(t600 – t660")));
+    const count = (op: string) => beforePill.filter((l) => l === op).length;
+    expect(count("restore()")).toBe(count("save()")); // the time pill at full strength
   });
 
   test("precision cue text per phase; the axis border", () => {

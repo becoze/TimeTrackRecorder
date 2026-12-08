@@ -1,6 +1,5 @@
 import { computed, ref, type Ref } from "vue";
 import { useActivities } from "./useActivities";
-import { AXIS_WIDTH, SPINE_X } from "../lib/timeline/canvasKit/metrics";
 import { encodeChronologicalSpan } from "../lib/timeline/aoInterval";
 import { DOING_END } from "../lib/timeline/doing";
 import {
@@ -16,8 +15,6 @@ export function useNowCluster(opts: {
   zoomPercent: Ref<number>;
   viewportHeight: Ref<number>;
   scrollTop: Ref<number>;
-  getContentWidth: () => number;
-  onCreated: (id: number, date: string, fromSpineX: number) => void;
   onInvalidate: () => void;
 }) {
   const { create } = useActivities();
@@ -44,11 +41,6 @@ export function useNowCluster(opts: {
     return y >= -40 && y <= vh + 40;
   });
 
-  function ghostSpineX(): number {
-    const cssW = opts.getContentWidth();
-    return AXIS_WIDTH + Math.max(SPINE_X, (cssW - AXIS_WIDTH) * 0.4);
-  }
-
   async function createMarkAtOffset(offsetMinutes: NowMarkOffset) {
     if (markBusy.value) return;
     markBusy.value = true;
@@ -63,8 +55,7 @@ export function useNowCluster(opts: {
         date,
         snapped,
       );
-      const created = await create(encoded);
-      opts.onCreated(created.id, date, ghostSpineX());
+      await create(encoded); // it enters with its motion (V3.4 T73 Q3)
       opts.onInvalidate();
     } catch (err) {
       console.error("Mark-now create failed", err);
@@ -78,12 +69,7 @@ export function useNowCluster(opts: {
     markBusy.value = true;
     try {
       const now = new Date();
-      const date = todayLocal();
-      const created = await create({
-        start_at: now.toISOString(),
-        end_at: DOING_END,
-      });
-      opts.onCreated(created.id, date, ghostSpineX());
+      await create({ start_at: now.toISOString(), end_at: DOING_END }); // it enters with its motion (V3.4 T73 Q3)
       opts.onInvalidate();
     } catch (err) {
       console.error("Doing create failed", err);

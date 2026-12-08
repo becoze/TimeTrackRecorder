@@ -87,6 +87,7 @@ describe("connectCanvas", () => {
     const other = rig(groupHistory(4));
     const row = await useActivities().create({ start_at: S, end_at: E, start_col: 0 });
     await useActivities().update(row.id, { topic: "Kept" });
+    home.log.length = 0; // its entering (V3.4 T73)
     await useCanvasHistory().undo(HOME_HISTORY);
     expect(home.log).toEqual([`reveal ${row.id}`]);
     expect(other.log).toEqual([]);

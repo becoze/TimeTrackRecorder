@@ -114,10 +114,6 @@ const {
   zoomPercent,
   viewportHeight,
   scrollTop,
-  getContentWidth: () => scrollEl.value?.clientWidth ?? 800,
-  onCreated: (id, date, fromSpineX) => {
-    shell.settleAfterCreate(id, absoluteMinutes(originDate.value, date, 0), fromSpineX);
-  },
   onInvalidate: () => {
     shell.invalidate();
   },
@@ -474,8 +470,8 @@ const shell = useCanvasShell<ActivityObject>({
     const { startAbs, endAbs } = storedSpanAbs(ao);
     return { startAbs, endAbs, uuid: ao.uuid, keepDoing: isDoingEnd(ao.end_at), startCol: ao.start_col, endCol: ao.end_col, startSlot: ao.start_slot, endSlot: ao.end_slot, turnMin: ao.turn_min };
   },
-  persistCreate: async (startAbs, endAbs, place) => {
-    const created = await create({ ...encodeAbsSpan(startAbs, endAbs), start_col: place.col, start_slot: place.slot });
+  persistCreate: async (startAbs, endAbs, aim) => {
+    const created = await create({ ...encodeAbsSpan(startAbs, endAbs), start_col: aim.startCol, start_slot: aim.startSlot, end_col: aim.endCol, end_slot: aim.endSlot });
     return { id: created.id };
   },
   persistColumns: writes.persistColumns,
@@ -499,11 +495,6 @@ const shell = useCanvasShell<ActivityObject>({
   },
   onEmptyDown: () => {
     void dismiss();
-  },
-  onCreated: (id, fromSpineX) => {
-    const ao = activities.value.find((a) => a.id === id);
-    if (!ao) return;
-    shell.settleAfterCreate(id, storedSpanAbs(ao).startAbs, fromSpineX);
   },
   // The station menus (V3.4 T65): Now, and play / pause where Doing may start or runs (Q15, Q16).
   nowAbs: () => absoluteMinutes(originDate.value, todayLocal(), minutesOfDay()),

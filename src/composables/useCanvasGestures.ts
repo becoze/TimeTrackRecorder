@@ -44,8 +44,8 @@ export type GestureHost = {
     startAbs: number,
     endAbs: number,
     reason: PersistReason,
-    /** Where a new row was drawn (its spine X), for its column (V3.4 T62). */
-    spineX?: number,
+    /** A new row's two points' X, `startAbs`'s then `endAbs`'s, for its stations' columns (V3.4 T62, T73). */
+    xs: { fromX: number; toX: number },
   ) => Promise<{ id: number } | void>;
   onInvalidate: () => void;
   /** A press on an activity, with the zone it hit (a station, the body), V3.4 T65 Q2. */
@@ -53,7 +53,8 @@ export type GestureHost = {
   onEmptyDown: () => void;
   /** Sandbox spacer above 0h: no draw / precision. */
   rejectCreateAt?: (contentY: number) => boolean;
-  onCreated: (id: number, fromSpineX: number) => void;
+  /** A new row was saved (the sandbox selects it). */
+  onCreated?: (id: number) => void;
   onCommitManip: (manip: ManipState) => Promise<void>;
   /** Return true if Home handled (the selected activity's mini menu button). */
   onSpecialHit?: (id: number, zone: string) => boolean;
@@ -167,6 +168,7 @@ export function useCanvasGestures(host: GestureHost) {
       startAbs: o.absMinutes,
       endAbs: host.clock.clamp(host.clock.absAtY(pt.y)),
       spineX: clampGhostSpineX(pt.x, el.clientWidth),
+      fromX: clampGhostSpineX(o.contentX, el.clientWidth),
     };
   }
 
@@ -263,10 +265,8 @@ export function useCanvasGestures(host: GestureHost) {
     const endRaw = pt
       ? host.clock.clamp(host.clock.absAtY(pt.y))
       : origin.absMinutes;
-    const fromSpineX = clampGhostSpineX(
-      pt?.x ?? origin.contentX,
-      el?.clientWidth ?? 800,
-    );
+    const width = el?.clientWidth ?? 800;
+    const xs = { fromX: clampGhostSpineX(origin.contentX, width), toX: clampGhostSpineX(pt?.x ?? origin.contentX, width) };
     const span = finishDrawSpan(
       origin.absMinutes,
       endRaw,
@@ -275,11 +275,12 @@ export function useCanvasGestures(host: GestureHost) {
       host.clock,
     );
     try {
-      const created = await host.persist(span.startAbs, span.endAbs, "create", fromSpineX);
-      if (created) host.onCreated(created.id, fromSpineX);
+      const created = await host.persist(span.startAbs, span.endAbs, "create", xs);
+      if (created) host.onCreated?.(created.id);
     } catch (err) {
       console.error("Draw create failed", err);
     }
+    preview.value = null; // kept through the write, so nothing blanks before the new row enters (V3.4 T73 Q10, Q15)
     ghostPointerContentX.value = null;
     host.onInvalidate();
   }
@@ -304,7 +305,7 @@ export function useCanvasGestures(host: GestureHost) {
       precision.value = {
         phase: "start_committed",
         startAbs: snapped,
-        ghostAbs: null,
+        ghostAbs: snapped, // the Line grows from here as the pointer hovers (V3.4 T73 Q12)
         startSpineX: spineX,
       };
       syncPrecisionBusy();
@@ -314,15 +315,14 @@ export function useCanvasGestures(host: GestureHost) {
 
     if (precision.value.phase === "holding_end" && precision.value.startAbs != null) {
       const startAbs = precision.value.startAbs;
-      const startSpineX = precision.value.startSpineX ?? spineX; // the column is the start's
-      abortPrecision();
+      const fromX = precision.value.startSpineX ?? spineX; // each click's column is its station's (V3.4 T73)
       try {
-        const created = await host.persist(startAbs, snapped, "create", startSpineX);
-        if (created) host.onCreated(created.id, spineX);
+        const created = await host.persist(startAbs, snapped, "create", { fromX, toX: spineX });
+        if (created) host.onCreated?.(created.id);
       } catch (err) {
         console.error("Precision create failed", err);
       }
-      host.onInvalidate();
+      abortPrecision(); // the ghost kept through the write, so nothing blanks before the new row enters (V3.4 T73 Q10, Q15)
     }
   }
 
@@ -443,6 +443,7 @@ export function useCanvasGestures(host: GestureHost) {
       startAbs: absMinutes,
       endAbs: absMinutes,
       spineX: clampGhostSpineX(pt.x, el.clientWidth),
+      fromX: clampGhostSpineX(pt.x, el.clientWidth),
     };
     edgeScrollRaf = requestAnimationFrame(tickEdgeScroll);
     host.onInvalidate();
@@ -553,14 +554,25 @@ export function useCanvasGestures(host: GestureHost) {
       followGesture(o, e);
       return;
     }
-    if (!o && precision.value.phase === "idle") hoverAt(e);
+    if (o) return;
+    if (precision.value.phase === "idle") hoverAt(e);
+    else if (precision.value.phase === "start_committed") hoverPrecisionEnd(e);
+  }
+
+  /** Between precision's clicks the ghost's end follows the pointer (V3.4 T73 Q12). */
+  function hoverPrecisionEnd(e: PointerEvent) {
+    const el = host.getScrollEl();
+    if (!el) return;
+    const pt = contentPoint(el, e.clientX, e.clientY);
+    ghostPointerContentX.value = pt.x;
+    precision.value.ghostAbs = host.clock.snap(host.clock.clamp(host.clock.absAtY(pt.y)));
+    host.onInvalidate();
   }
 
   async function onPointerUp(e: PointerEvent) {
     const o = pointerOrigin.value;
     if (!o || e.pointerId !== o.pointerId) return;
     pointerOrigin.value = null;
-    preview.value = null;
     stopEdgeScroll();
     host.getScrollEl()?.classList.remove("is-drawing");
 

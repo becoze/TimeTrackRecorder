@@ -22,6 +22,8 @@ export interface AoCoords {
 
 type Key = keyof AoCoords;
 const KEYS: Key[] = ["startX", "endX", "startAbs", "endAbs", "labelX", "bendMin"];
+/** The coordinates a start and an end station each hold, in pairs. */
+const ENDS: [Key, Key][] = [["startX", "endX"], ["startAbs", "endAbs"]];
 /** Where a row's Line is: its place and bend, without the label's slide. */
 const STATION_KEYS: Key[] = ["startX", "endX", "startAbs", "endAbs", "bendMin"];
 /** The coordinates in minutes, on the time springs; the rest are px. */
@@ -59,10 +61,15 @@ export interface AimOptions {
   exact?: Key[];
   /** No motion at all (reduced motion). */
   instant?: boolean;
+  /**
+   * A kind for some coordinates instead of the call's (V3.4 T73 Q9, Q14): a create ghost's pointer
+   * station follows the pointer while its other station settles onto its column.
+   */
+  kinds?: Partial<Record<Key, MotionKind>>;
 }
 
 interface Item {
-  kind: MotionKind;
+  kinds: Record<Key, MotionKind>;
   springs: Record<Key, SpringValue>;
 }
 
@@ -79,15 +86,21 @@ export function createAoMotion() {
   /** Points an activity's coordinates at `target` and returns what to show now. */
   function aim(id: number, target: AoCoords, kind: MotionKind, opts: AimOptions = {}): AoCoords {
     seen.add(id);
+    const kindOf = (k: Key) => opts.kinds?.[k] ?? kind;
     let item = items.get(id);
     if (!item) {
       const start = { ...target, ...opts.from };
-      item = { kind, springs: Object.fromEntries(KEYS.map((k) => [k, spring(k, start[k], kind)])) as Record<Key, SpringValue> };
+      item = {
+        kinds: Object.fromEntries(KEYS.map((k) => [k, kindOf(k)])) as Record<Key, MotionKind>,
+        springs: Object.fromEntries(KEYS.map((k) => [k, spring(k, start[k], kindOf(k))])) as Record<Key, SpringValue>,
+      };
       items.set(id, item);
-    } else if (item.kind !== kind) {
-      // A new kind keeps where the coordinates are and how fast they move: no seam (G2).
-      for (const k of KEYS) item.springs[k] = spring(k, item.springs[k].value, kind, item.springs[k].velocity);
-      item.kind = kind;
+    }
+    for (const k of KEYS) {
+      if (item.kinds[k] === kindOf(k)) continue;
+      // A new kind keeps where the coordinate is and how fast it moves: no seam (G2).
+      item.springs[k] = spring(k, item.springs[k].value, kindOf(k), item.springs[k].velocity);
+      item.kinds[k] = kindOf(k);
     }
     for (const k of KEYS) {
       if (opts.instant || opts.exact?.includes(k)) item.springs[k].jump(target[k]);
@@ -99,19 +112,6 @@ export function createAoMotion() {
   function shown(item: Item): AoCoords {
     const s = item.springs;
     return Object.fromEntries(KEYS.map((k) => [k, s[k].value])) as unknown as AoCoords;
-  }
-
-  /** Shows some coordinates somewhere else now, at rest there; their targets stay (a Line just drawn). */
-  function place(id: number, at: Partial<AoCoords>): void {
-    const item = items.get(id);
-    if (!item) return;
-    for (const k of KEYS) {
-      const v = at[k];
-      if (v == null) continue;
-      const target = item.springs[k].target;
-      item.springs[k].jump(v);
-      item.springs[k].setTarget(target);
-    }
   }
 
   /** What an activity shows now, or undefined when the core doesn't hold it. */
@@ -141,6 +141,24 @@ export function createAoMotion() {
     return moving;
   }
 
+  /**
+   * Hands one activity's motion to another id, every position and speed kept, replacing what that id
+   * held (V3.4 T73 Q16: a create ghost becoming its saved row). `swapEnds`: the two keep their stations
+   * in the other order (a ghost keeps its first point first; a row, its start).
+   */
+  function rekey(from: number, to: number, swapEnds = false): void {
+    const item = items.get(from);
+    if (!item) return; // released before a frame showed it
+    items.delete(from);
+    if (swapEnds) {
+      for (const [a, b] of ENDS) {
+        [item.springs[a], item.springs[b]] = [item.springs[b], item.springs[a]];
+        [item.kinds[a], item.kinds[b]] = [item.kinds[b], item.kinds[a]];
+      }
+    }
+    items.set(to, item);
+  }
+
   /** After a frame's paint: forget activities not aimed since the last prune (no longer drawn). */
   function prune(): void {
     for (const id of [...items.keys()]) if (!seen.has(id)) items.delete(id);
@@ -149,7 +167,6 @@ export function createAoMotion() {
 
   return {
     aim,
-    place,
     displayed,
     has: (id: number) => items.has(id),
     ids: () => [...items.keys()],
@@ -159,6 +176,7 @@ export function createAoMotion() {
     anyMoving: () => [...items.keys()].some(isMoving),
     step,
     prune,
+    rekey,
     clear: () => {
       items.clear();
       seen.clear();

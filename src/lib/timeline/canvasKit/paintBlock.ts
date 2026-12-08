@@ -154,12 +154,15 @@ function paintLineLabels(ctx: CanvasRenderingContext2D, opts: PaintAoBlockOpts, 
   }
 }
 
+/** How strong a ghost paints: a block being placed, a Line being drawn. */
+export const GHOST_ALPHA = 0.55;
+
 export function paintAoBlock(
   ctx: CanvasRenderingContext2D,
   opts: PaintAoBlockOpts,
 ) {
   const { x, y0, y1, ghost, paintDoing } = opts;
-  const alphaMul = ghost ? 0.55 : 1;
+  const alphaMul = ghost ? GHOST_ALPHA : 1;
   const cx = x + SPINE_X;
 
   if (opts.isDot) {

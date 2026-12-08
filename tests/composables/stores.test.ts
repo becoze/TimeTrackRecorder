@@ -112,6 +112,20 @@ describe("activities store (CQ-2.1, CQ-2.4, CQ-5.5)", () => {
     expect((await store.startDoing(straight.id, { inPlan: false })).turn_min).toBeNull();
   });
 
+  test("a new Line drawn across columns is saved turned, each station landed as a station drop (V3.4 T73 Q2)", async () => {
+    const store = useActivities();
+    const L = "2026-01-01T02:00:00.000Z";
+    const drawn = await store.create({ start_at: S, end_at: L, start_col: 1, start_slot: 1, end_col: 3, end_slot: -1 });
+    expect(drawn).toMatchObject({ start_col: 1, end_col: 3, start_slot: 0, end_slot: 0, turn_min: null }); // centred, bend in the middle
+    expect((await listActivities()).find((r) => r.id === drawn.id)).toMatchObject({ start_col: 1, end_col: 3 });
+    await store.update(drawn.id, { topic: "Kept" }); // past the silent discard
+    // Column 3 taken after the bend: the next Line's end shares it in its free slot nearest the aim.
+    const next = await store.create({ start_at: S, end_at: L, start_col: 0, end_col: 3, end_slot: 1 });
+    expect(next).toMatchObject({ start_col: 0, start_slot: 0, end_col: 3, end_slot: 1 });
+    // One column asked: straight, as before.
+    expect(await store.create({ start_at: S, end_at: L, start_col: 5, end_col: 5 })).toMatchObject({ start_col: 5, end_col: 5 });
+  });
+
   test("QA-N15: a future activity can't start Doing; at exactly now it can", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(S));

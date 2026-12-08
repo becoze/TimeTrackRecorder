@@ -183,24 +183,23 @@ const shell = useCanvasShell<GroupTemplateMember>({
       turnMin: row.turn_min,
     };
   },
-  persistCreate: async (startAbs, endAbs, place) => {
-    const start = clampAbs(Math.max(0, Math.min(startAbs, endAbs)));
-    const end = clampAbs(Math.max(startAbs, endAbs));
+  persistCreate: async (startAbs, endAbs, aim) => {
+    const start = clampAbs(Math.max(0, startAbs));
+    const end = clampAbs(endAbs);
     const row = await createMember({
       offset_min: start,
       duration_min: Math.max(0, end - start),
-      start_col: place.col,
-      start_slot: place.slot,
+      start_col: aim.startCol,
+      start_slot: aim.startSlot,
+      end_col: aim.endCol,
+      end_slot: aim.endSlot,
     });
     return { id: row.id };
   },
   ...writes,
   onSelect: (id) => emit("select", id),
   onEmptyDown: () => emit("empty"),
-  onCreated: (id, fromSpineX) => {
-    emit("select", id);
-    shell.settleAfterCreate(id, 0, fromSpineX);
-  },
+  onCreated: (id) => emit("select", id),
   rejectCreateAt: outsideWorkspace,
 });
 

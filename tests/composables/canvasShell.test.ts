@@ -3,10 +3,11 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { effectScope, ref, type EffectScope } from "vue";
 import { useCanvasShell, type CanvasShellOptions } from "../../src/composables/useCanvasShell";
-import type { DropCommit } from "../../src/lib/timeline/stationMoves";
+import type { DropCommit, StationColumns } from "../../src/lib/timeline/stationMoves";
 import type { CreateMethod } from "../../src/composables/useCreateMethod";
 import type { CanvasEntry, LaneBand } from "../../src/lib/timeline/canvasKit/bands";
-import { laneSpineX } from "../../src/lib/timeline/canvasKit/laneGeometry";
+import { laneSpineX, stationX } from "../../src/lib/timeline/canvasKit/laneGeometry";
+import { newLineLanding, slotsNear } from "../../src/lib/timeline/lineColumns";
 import { ghostPath } from "../../src/lib/timeline/joinPicker";
 import { stretchOf } from "../../src/lib/timeline/linePath";
 import { planDragCommit } from "../../src/lib/timeline/planMath";
@@ -104,7 +105,7 @@ function mountShell(rows: Row[], patch: Partial<CanvasShellOptions<Row>> = {}) {
   const calls: string[] = [];
   const persisted: { start: number; end: number }[] = [];
   const created: [number, number][] = [];
-  const createdColumns: number[] = [];
+  const createdColumns: StationColumns[] = [];
   const columnSaves: [number, number, number][] = [];
   const settledColumns: ({ startCol: number; endCol: number; startSlot: number; endSlot: number } | undefined)[] = [];
   /** 100%: a minute is 4+ px, so the shell snaps to 1 minute; 10%: under 1.5 px, so 5 (T60). */
@@ -190,9 +191,9 @@ function mountShell(rows: Row[], patch: Partial<CanvasShellOptions<Row>> = {}) {
         ? { startAbs: row.start, endAbs: row.end, uuid: `u${id}`, keepDoing: false, startCol: row.col?.[0] ?? null, endCol: row.col?.[1] ?? null, startSlot: row.slot?.[0] ?? 0, endSlot: row.slot?.[1] ?? 0, turnMin: null }
         : null;
     },
-    persistCreate: async (start, end, place) => {
+    persistCreate: async (start, end, aim) => {
       created.push([start, end]);
-      createdColumns.push(place.col);
+      createdColumns.push(aim);
       return { id: 99 };
     },
     persistColumns: async (id, c) => {
@@ -368,8 +369,231 @@ describe("useCanvasShell", () => {
       return [s.calls, s.created, s.createdColumns];
     };
     // The column it was drawn in goes with it; the store nudges it to a free one (V3.4 T62 Q15).
-    expect(await draw(100)).toEqual([["empty", "created:99"], [[501, 559]], [2]]);
-    expect(await draw(10)).toEqual([["empty", "created:99"], [[500, 560]], [2]]);
+    const col2 = { startCol: 2, endCol: 2, startSlot: 0, endSlot: 0 };
+    expect(await draw(100)).toEqual([["empty", "created:99"], [[501, 559]], [col2]]);
+    expect(await draw(10)).toEqual([["empty", "created:99"], [[500, 560]], [col2]]);
+  });
+
+  describe("a Line created across columns (V3.4 T73)", () => {
+    const aims = (startCol: number, endCol: number) => ({ startCol, endCol, startSlot: 0, endSlot: 0 });
+
+    test("drawn: each station's column goes with it, the press's and the release's (Q1)", async () => {
+      const s = mountShell([]);
+      s.scroll.down(laneSpineX(1), y(500));
+      s.scroll.move(laneSpineX(3), y(560));
+      await s.scroll.up(laneSpineX(3), y(560));
+      expect([s.created, s.createdColumns]).toEqual([[[500, 560]], [aims(1, 3)]]);
+    });
+
+    test("drawn upward: each station keeps its own point's column, the press the end's (Q5)", async () => {
+      const s = mountShell([]);
+      s.scroll.down(laneSpineX(3), y(560));
+      s.scroll.move(laneSpineX(1), y(500));
+      await s.scroll.up(laneSpineX(1), y(500));
+      expect([s.created, s.createdColumns]).toEqual([[[500, 560]], [aims(1, 3)]]);
+    });
+
+    test("by precision, the end clicked before the start: each click keeps its column (Q1, Q5)", async () => {
+      const s = mountShell([], { createMethod: ref<CreateMethod>("precision") });
+      s.scroll.down(laneSpineX(3), y(560));
+      await s.scroll.up(laneSpineX(3), y(560));
+      s.scroll.down(laneSpineX(1), y(500));
+      await s.scroll.up(laneSpineX(1), y(500));
+      await flush();
+      expect([s.created, s.createdColumns]).toEqual([[[500, 560]], [aims(1, 3)]]);
+    });
+  });
+
+  // V3.4 T73 Q9 – Q16: the ghost moves like a held station drag; on release it becomes the row, which settles as it draws out (T70's enter).
+  describe("the create ghost (V3.4 T73 Q9 – Q16)", () => {
+    /** Motion on, frames 16 ms apart; `rings(abs)`: the X of every ring painted at that minute. */
+    function rig(rows: Row[], patch: Partial<CanvasShellOptions<Row>> = {}, motion = true) {
+      const s = mountShell(rows, patch);
+      setSettingsReduceMotion(!motion);
+      let t = 10_000;
+      vi.spyOn(performance, "now").mockImplementation(() => t);
+      s.shell.startLoop();
+      const frame = () => {
+        t += 16;
+        s.log.length = 0;
+        s.shell.invalidate();
+        runFrames(1);
+        return s.log;
+      };
+      const settle = (n = 60) => {
+        for (let i = 0; i < n; i++) frame();
+        return s.log;
+      };
+      const rings = (abs: number) =>
+        s.log
+          .filter((l) => l.startsWith("arc(") || l.startsWith("translate("))
+          .map((l) => l.slice(l.indexOf("(") + 1, -1).split(",").map(Number))
+          .filter((a) => Math.abs(a[1] - y(abs)) < 0.5 && a[0] !== 0)
+          .map((a) => Math.round(a[0] * 10) / 10);
+      return { ...s, frame, settle, rings };
+    }
+    const near = (xs: number[], x: number) => xs.some((v) => Math.abs(v - x) < 1);
+
+    test("held, the pointer's station is at the pointer, not its column; the column guide alone shows the landing (Q9)", () => {
+      const s = rig([]);
+      const pointerX = stationX(3, 0) + 9; // in column 3, off its track
+      s.scroll.down(stationX(1, 0), y(200));
+      s.scroll.move(pointerX, y(260));
+      s.settle();
+      expect(near(s.rings(260), pointerX)).toBe(true);
+      expect(near(s.rings(260), stationX(3, 0))).toBe(false);
+      expect(s.log.some((l) => l.startsWith("fillText(3,"))).toBe(true); // the guide's column number
+    });
+
+    test("the guide marks the column the store lands the end in: a full column sends it to the nearest with room (Q9, T73 Q2)", () => {
+      const full: Row[] = [-1, 0, 1].map((slot, i) => ({ id: i + 1, start: 200, end: 320, topic: `R${i}`, col: [3, 3], slot: [slot, slot] }));
+      const s = rig(full);
+      s.scroll.down(stationX(1, 0), y(200));
+      s.scroll.move(stationX(3, 0), y(260));
+      s.settle();
+      const styleBefore = (text: string) => {
+        const i = s.log.findIndex((l) => l.startsWith(`fillText(${text},`));
+        return s.log.slice(0, i).reverse().find((l) => l.startsWith("fillStyle="));
+      };
+      const others = full.map((r) => ({ col: 3, slot: r.slot![0], start: r.start, end: r.end }));
+      const store = newLineLanding({ start: 200, end: 260 }, { col: 1, order: () => slotsNear(0) }, { col: 3, order: () => slotsNear(0) }, others);
+      expect(store.endCol).toBe(2);
+      expect(styleBefore("2")).not.toEqual(styleBefore("3")); // the landing's number in Ink, the pointer's column not
+      expect(styleBefore("2")).not.toEqual(styleBefore("4"));
+    });
+
+    test("crossing a column edge, the end glides with the pointer: no jump of a column (Q9)", () => {
+      const s = rig([]);
+      s.scroll.down(stationX(1, 0), y(200));
+      s.scroll.move(stationX(1, 0) + 20, y(260));
+      s.settle();
+      const before = s.rings(260);
+      s.scroll.move(stationX(1, 0) + 30, y(260)); // past column 1's edge
+      s.frame();
+      const after = s.rings(260);
+      expect(after).toHaveLength(1);
+      expect(Math.abs(after[0] - before[0])).toBeLessThan(11); // at most the pointer's own 10 px
+    });
+
+    test("a draw's start ring appears at the press and eases onto its station (Q14)", () => {
+      const s = rig([]);
+      const pressX = stationX(1, 0) + 9;
+      s.scroll.down(pressX, y(200));
+      s.scroll.move(pressX, y(260));
+      s.frame();
+      expect(near(s.rings(200), pressX)).toBe(true);
+      s.settle();
+      expect(near(s.rings(200), stationX(1, 0))).toBe(true);
+    });
+
+    test("released, the ghost stays until the row is saved; then the ghost becomes the row: its end eases from the click onto its track as it draws out (Q15, Q16)", async () => {
+      const rows: Row[] = [];
+      let land: () => void = () => {};
+      const s = rig(rows, {
+        persistCreate: (start, end, aim) =>
+          new Promise((resolve) => {
+            land = () => {
+              rows.push({ id: 99, start, end, topic: "untitled", col: [aim.startCol, aim.endCol] });
+              s.shell.rowsPresence({ entered: [99], left: [] }); // the store's announce
+              resolve({ id: 99 });
+            };
+          }),
+      });
+      const pointerX = stationX(3, 0) + 9;
+      s.scroll.down(stationX(1, 0), y(200));
+      s.scroll.move(pointerX, y(260));
+      s.settle();
+      const up = s.scroll.up(pointerX, y(260));
+      s.frame();
+      expect(near(s.rings(260), pointerX)).toBe(true); // the write in flight: the ghost still shows
+      land();
+      await up;
+      await flush();
+      s.frame();
+      const first = s.shell.displayedX(99);
+      s.frame();
+      const next = s.shell.displayedX(99);
+      s.settle();
+      const rest = s.shell.displayedX(99);
+      // The ghost became the row (Q16): its end from the click, 9 px off its track, easing on as it draws out.
+      expect((first?.endX ?? 0) - (rest?.endX ?? 0)).toBeCloseTo(9, 0);
+      expect(next?.endX).toBeLessThan(first?.endX ?? 0);
+      expect(next?.endX).toBeGreaterThan(rest?.endX ?? 0);
+      expect(first?.startX).toBeCloseTo(rest?.startX ?? 0, 0); // its start already on its station
+      expect(first?.bendMin).toBeCloseTo(rest?.bendMin ?? 0, 0); // the bend where the ghost showed it
+      expect(near(s.rings(200), stationX(1, 0))).toBe(true); // drawn out, whole, in its columns
+      expect(near(s.rings(260), stationX(3, 0))).toBe(true);
+    });
+
+    test("drawn upward: the press is the end and eases onto the end's station; the row lands in both columns, each station from where it showed (Q5, Q14, Q16)", async () => {
+      const rows: Row[] = [{ id: 1, start: 100, end: 150, topic: "Other", col: [0, 0] }];
+      const s = rig(rows, {
+        persistCreate: async (start, end, aim) => {
+          rows.push({ id: 99, start, end, topic: "untitled", col: [aim.startCol, aim.endCol] });
+          s.shell.rowsPresence({ entered: [99], left: [] });
+          return { id: 99 };
+        },
+      });
+      const pressX = stationX(3, 0) + 9;
+      const pointerX = stationX(1, 0) + 9;
+      s.scroll.down(pressX, y(260));
+      s.scroll.move(pointerX, y(200)); // upward: the pointer is the start
+      s.settle();
+      expect(near(s.rings(260), stationX(3, 0))).toBe(true); // the press, now the end, on its station
+      expect(near(s.rings(200), pointerX)).toBe(true); // the start at the pointer
+      expect(s.log.some((l) => l.startsWith("fillText(1,"))).toBe(true); // the guide, on the start's column
+      await s.scroll.up(pointerX, y(200));
+      await flush();
+      s.frame();
+      const first = s.shell.displayedX(99);
+      s.settle();
+      const rest = s.shell.displayedX(99);
+      expect((first?.startX ?? 0) - (rest?.startX ?? 0)).toBeCloseTo(9, 0); // the release, now the row's start, eases on (Q16)
+      expect(first?.endX).toBeCloseTo(rest?.endX ?? 0, 0); // the press, the row's end, already on its station
+      expect(near(s.rings(200), stationX(1, 0))).toBe(true);
+      expect(near(s.rings(260), stationX(3, 0))).toBe(true);
+      expect(near(s.rings(100), stationX(0, 0))).toBe(true); // the other row, as it was
+    });
+
+    test("precision: the start ring follows the held pointer, eases onto its station on release, and the Line follows the hover (Q11, Q12)", async () => {
+      const s = rig([], { createMethod: ref<CreateMethod>("precision") });
+      const clickX = stationX(1, 0) + 9;
+      s.scroll.down(clickX, y(200));
+      s.settle();
+      expect(near(s.rings(200), clickX)).toBe(true); // held: at the pointer
+      await s.scroll.up(clickX, y(200));
+      s.settle();
+      expect(near(s.rings(200), stationX(1, 0))).toBe(true); // placed: on its station
+      expect(s.log.some((l) => l.startsWith("fillText(Start"))).toBe(false); // no black disc and its text
+      const hoverX = stationX(3, 0) + 9;
+      s.scroll.move(hoverX, y(260)); // no button: the hover
+      s.settle();
+      expect(near(s.rings(260), hoverX)).toBe(true);
+      expect(near(s.rings(200), stationX(1, 0))).toBe(true);
+      expect(s.log.some((l) => l.startsWith("fillText(3,"))).toBe(true); // the guide
+    });
+
+    test("reduced motion: the ghost at the pointer and its start on its station at once; the row whole in its column at once (Q13, Q15)", async () => {
+      const rows: Row[] = [];
+      const s = rig(rows, {
+        persistCreate: async (start, end, aim) => {
+          rows.push({ id: 99, start, end, topic: "untitled", col: [aim.startCol, aim.endCol] });
+          s.shell.rowsPresence({ entered: [99], left: [] });
+          return { id: 99 };
+        },
+      }, false);
+      const pointerX = stationX(3, 0) + 9;
+      s.scroll.down(stationX(1, 0) + 9, y(200));
+      s.scroll.move(pointerX, y(260));
+      s.frame();
+      expect(near(s.rings(260), pointerX)).toBe(true);
+      expect(near(s.rings(200), stationX(1, 0))).toBe(true);
+      await s.scroll.up(pointerX, y(260));
+      await flush();
+      s.frame();
+      expect(near(s.rings(260), stationX(3, 0))).toBe(true); // whole, at once
+      expect(near(s.rings(260), pointerX)).toBe(false);
+    });
   });
 
   test("hitFirst wins over the rows (Home's mini menu)", async () => {
@@ -1444,19 +1668,19 @@ describe("useCanvasShell", () => {
       }
     });
 
-    test("a Line just drawn eases from where it was drawn into its column; a moved origin starts every row afresh", () => {
+    test("a moved origin starts every row afresh: a row gliding to a new column is there at once", () => {
       const row: Row = { id: 1, start: 300, end: 360, topic: "A", col: [0, 0] };
       const s = mountShell([row]);
       s.shell.startLoop();
       frame(s);
-      s.shell.settleAfterCreate(1, 300, laneSpineX(2));
-      expect(s.shell.displayedX(1)?.startX).toBe(laneSpineX(2)); // where it was drawn
+      row.col = [2, 2]; // changed elsewhere (an undo): it glides (V3.4 T73 C5: a draw no longer slides)
+      s.shell.syncRows();
       for (let i = 0; i < 4; i++) frame(s);
       const mid = s.shell.displayedX(1)?.startX ?? 0;
-      expect(mid).toBeLessThan(laneSpineX(2));
       expect(mid).toBeGreaterThan(laneSpineX(0));
+      expect(mid).toBeLessThan(laneSpineX(2));
       s.shell.forgetRows(); // Home's origin moved
-      expect(s.shell.displayedX(1)?.startX).toBe(laneSpineX(0)); // at its target, no motion
+      expect(s.shell.displayedX(1)?.startX).toBe(laneSpineX(2)); // at its target, no motion
       expect(s.shell.movingIds()).toEqual([]);
     });
 

@@ -25,7 +25,6 @@ import {
   paintDrawGhost,
   paintGrid,
   paintManipIndicator,
-  paintPrecision,
   paintPrecisionCue,
   type BodyHooks,
   type GridStyle,
@@ -37,10 +36,10 @@ import { snapAbsMinutes } from "../lib/timeline/canvasKit/clock";
 import { applySoftJoinSnap, softJoinContextFromManip, softJoinPartner } from "../lib/timeline/canvasKit/resolveManipCommit";
 import type { Clock, HitResult, HitSpan, ManipState } from "../lib/timeline/canvasKit/types";
 import { createScrollCoast, wheelDeltaPixels } from "../lib/timeline/inertialCoast";
-import { landing, packBand, partsOf, SLOTS, straightenSpan, type Occupant } from "../lib/timeline/lineColumns";
+import { aimAt, landing, newLineLanding, packBand, partsOf, SLOTS, straightenSpan, type Occupant } from "../lib/timeline/lineColumns";
 import type { SoftJoinContext } from "../lib/timeline/junctionLayout";
 import type { AoCoords, MotionKind } from "../lib/motion/aoMotion";
-import { laneSpineX, stationX } from "../lib/timeline/canvasKit/laneGeometry";
+import { clampGhostSpineX, laneSpineX, stationX } from "../lib/timeline/canvasKit/laneGeometry";
 import { prefersReducedMotion } from "../lib/timeline/spring";
 import { dayHeightPx, hourHeightPx, hourLabelStep, showHalfHourTicks, snapStepFor } from "../lib/timeline/timeMath";
 import { registerCreateAbort } from "../lib/desktop/homeBack";
@@ -49,7 +48,7 @@ import { MENU_LABEL_SHIFT_PX, type MenuAction } from "../lib/timeline/stationMen
 import { canPick, ghostPath, joinCandidates, type JoinCandidate, type JoinKind, type JoinRow } from "../lib/timeline/joinPicker";
 import { GHOST_DIM, ghostAt, paintGhostLines, paintGhostRings, type GhostPaint } from "../lib/timeline/canvasKit/joinGhosts";
 import { RING_R } from "../lib/timeline/canvasKit/stationLooks";
-import { distanceToPath, type Pt } from "../lib/timeline/linePath";
+import { bendCentreY, distanceToPath, linePath, type Pt } from "../lib/timeline/linePath";
 import { formatAmount } from "../lib/history/stepName";
 import type { StepHint } from "../lib/history/step";
 import type { SortRow } from "../lib/timeline/sortColumns";
@@ -117,6 +116,17 @@ export interface ShellHooks<R> extends BodyHooks<R> {
 
 export type MenuHit = { id: number; zone: "menu" };
 
+/** The create ghost's key in the motion core: no row has it (V3.4 T73 Q9). */
+const GHOST_ID = -1;
+
+/** A new Line's two points as they were put: the first (`startAbs`, `fromX`), then the second (`endAbs`, `toX`). */
+export interface CreatePoints {
+  startAbs: number;
+  endAbs: number;
+  fromX: number;
+  toX: number;
+}
+
 export interface CanvasShellOptions<R> {
   scrollEl: Readonly<Ref<HTMLElement | null>>;
   canvasEl: Readonly<Ref<HTMLCanvasElement | null>>;
@@ -133,8 +143,11 @@ export interface CanvasShellOptions<R> {
   precisionBusy: Ref<boolean>;
   selectedId: () => number | null;
   storedSpan: (id: number) => StoredSpan | null;
-  /** Save a new row in the column and slot it was drawn in (the store lands it beside what runs there, V3.4 T69). */
-  persistCreate: (startAbs: number, endAbs: number, place: { col: number; slot: number }) => Promise<{ id: number }>;
+  /**
+   * Save a new row (`startAbs` ≤ `endAbs`) with each station's column and slot as put (`aim`); the
+   * store lands each beside what runs there (V3.4 T69, T73).
+   */
+  persistCreate: (startAbs: number, endAbs: number, aim: StationColumns) => Promise<{ id: number }>;
   /**
    * A row's station columns and slots (a sideways drop, V3.4 T62, T69). This and `persistSettle`
    * hold the move in the row's position session, saved when the user stops moving it (V3.4 T68).
@@ -149,7 +162,8 @@ export interface CanvasShellOptions<R> {
   commitSnap?: (m: ManipState, step: number) => { startAbs: number; endAbs: number } | "skip" | null;
   onSelect: (id: number) => void;
   onEmptyDown: () => void;
-  onCreated: (id: number, fromSpineX: number) => void;
+  /** A new row was saved (the sandbox selects it). */
+  onCreated?: (id: number) => void;
   /** Hit tested before the activities (Home's mini menu button). */
   hitFirst?: (contentX: number, contentY: number) => MenuHit | null;
   onSpecialHit?: GestureHost["onSpecialHit"];
@@ -928,16 +942,6 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     };
   }
 
-  /** A new activity eases from where it was drawn into its column. */
-  function settleAfterCreate(id: number, _startAbs: number, fromSpineX: number) {
-    const shown = shownOf(id);
-    if (!shown || prefersReducedMotion()) return;
-    settling.add(id);
-    motion.coords.place(id, { startX: fromSpineX, endX: fromSpineX + shown.endX - shown.startX });
-    motion.ensureMotionLoop();
-    invalidate();
-  }
-
   /** A drop's span (with any new columns) saved at release, in one write; shown as pending until mirrored. */
   function saveDrop(
     m: ManipState,
@@ -1176,11 +1180,14 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     getScrollEl: () => scrollEl.value,
     hitTest,
     getSpan,
-    persist: async (startAbs, endAbs, reason, spineX) => {
+    persist: async (startAbs, endAbs, reason, xs) => {
       if (reason !== "create") return;
-      if (spineX == null) return opts.persistCreate(startAbs, endAbs, { col: 0, slot: 0 });
-      const col = columnAtSpineX(spineX);
-      return opts.persistCreate(startAbs, endAbs, { col, slot: slotsByX(spineX)(col)[0] });
+      const c = createAims({ startAbs, endAbs, ...xs });
+      const row = await opts.persistCreate(c.startAbs, c.endAbs, c.aim);
+      // The ghost becomes the row: it settles from where the ghost showed, as a drop, while it draws out (V3.4 T73 Q16).
+      motion.coords.rekey(GHOST_ID, row.id, c.pointerIsStart);
+      settling.add(row.id);
+      return row;
     },
     onInvalidate: invalidate,
     onSelect: onSelectHit,
@@ -1411,23 +1418,105 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     return { col: bodyColumns(m, m.previewSpineX, committed)?.next.startCol ?? 0 };
   }
 
-  /** Where a Line being drawn would land (the store lands it the same way). */
-  function drawLanding(p: { startAbs: number; endAbs: number; spineX: number }): { col: number } {
-    const start = Math.min(p.startAbs, p.endAbs);
-    const end = Math.max(p.startAbs, p.endAbs);
-    const band = opts.bands.bandAtAbs(start);
-    return landing(columnAtSpineX(p.spineX), slotsByX(p.spineX), (col, slot) => [{ col, slot, start, end }], occupantsOf(band, -1));
+  /**
+   * A new Line's two points (`startAbs` at `fromX`, `endAbs` at `toX`, in the order they were put) in
+   * time order, each station aimed at its own point's column and its slot nearest it (V3.4 T73 Q1, Q5).
+   */
+  function createAims(p: CreatePoints): { startAbs: number; endAbs: number; aim: StationColumns; pointerIsStart: boolean } {
+    const pointerIsStart = p.endAbs < p.startAbs;
+    const [startX, endX] = pointerIsStart ? [p.toX, p.fromX] : [p.fromX, p.toX];
+    const aimOf = (x: number) => {
+      const col = columnAtSpineX(x);
+      return { col, slot: slotsByX(x)(col)[0] };
+    };
+    const s = aimOf(startX);
+    const e = aimOf(endX);
+    return {
+      startAbs: Math.min(p.startAbs, p.endAbs),
+      endAbs: Math.max(p.startAbs, p.endAbs),
+      aim: { startCol: s.col, startSlot: s.slot, endCol: e.col, endSlot: e.slot },
+      pointerIsStart,
+    };
   }
 
-  /** The guide's place this frame: the pointer, the dragged row's top and the landing while a drag runs (Q14); null otherwise. */
+  /** Where a Line being created lands, by the store's rule and slot order (V3.4 T73 Q2, Q4). */
+  function createLanding(p: CreatePoints) {
+    const c = createAims(p);
+    const span = { start: c.startAbs, end: c.endAbs };
+    const others = occupantsOf(opts.bands.bandAtAbs(c.startAbs), -1);
+    const columns = newLineLanding(span, aimAt(c.aim.startCol, c.aim.startSlot), aimAt(c.aim.endCol, c.aim.endSlot), others);
+    return { ...c, columns };
+  }
+
+  /**
+   * The create ghost's two points as the gesture holds them (V3.4 T73 Q9, Q11, Q12): the first put
+   * (`startAbs`, `fromX`: a draw's press, precision's placed start) and the pointer (`endAbs`, `toX`).
+   * `anchored`: the first is put, so it eases onto its station; while precision's first click is held
+   * it is the pointer itself. Null when nothing is being created.
+   */
+  function ghostPoints(cssW: number): (CreatePoints & { anchored: boolean }) | null {
+    const d = preview.value;
+    if (d) return { startAbs: d.startAbs, endAbs: d.endAbs, fromX: d.fromX, toX: d.spineX, anchored: true };
+    const p = precision.value;
+    const rawX = ghostPointerContentX.value ?? p.startSpineX;
+    if (rawX == null) return null;
+    const x = clampGhostSpineX(rawX, cssW);
+    if (p.phase === "holding_start" && p.ghostAbs != null) return { startAbs: p.ghostAbs, endAbs: p.ghostAbs, fromX: x, toX: x, anchored: false };
+    if ((p.phase === "start_committed" || p.phase === "holding_end") && p.startAbs != null) {
+      return { startAbs: p.startAbs, endAbs: p.ghostAbs ?? p.startAbs, fromX: p.startSpineX ?? x, toX: x, anchored: true };
+    }
+    return null;
+  }
+
+  /**
+   * The ghost on the motion core, as a held station drag (V3.4 T73 Q9, Q14): the pointer's station
+   * follows the pointer, never snapped to a column; the first put eases from where it was put onto its
+   * landed station (column and slot) and glides if that landing changes.
+   */
+  function aimGhost(g: CreatePoints & { anchored: boolean }): AoCoords {
+    const land = createLanding(g);
+    const c = land.columns;
+    const anchorX = land.pointerIsStart ? stationX(c.endCol, c.endSlot) : stationX(c.startCol, c.startSlot);
+    // Its bend centred, in minutes from its earlier point, as it paints and as a new row keeps it (Q16).
+    const bendMin = Math.abs(g.endAbs - g.startAbs) / 2;
+    const target = { startX: g.anchored ? anchorX : g.toX, endX: g.toX, startAbs: g.startAbs, endAbs: g.endAbs, labelX: 0, bendMin };
+    const shown = motion.coords.aim(GHOST_ID, target, "follow", {
+      from: { startX: g.fromX },
+      kinds: { startX: g.anchored ? "settle" : "follow" },
+      exact: ["startAbs"],
+      instant: prefersReducedMotion(),
+    });
+    if (motion.coords.isMoving(GHOST_ID)) motion.ensureMotionLoop();
+    return shown;
+  }
+
+  /** The ghost of a Line being created, where its stations are shown, its Line by `railOf`'s formula (V3.4 T73 Q4, Q9). */
+  function paintCreateGhost(frame: PaintFrame, g: CreatePoints & { anchored: boolean }, step: number) {
+    const shown = aimGhost(g);
+    const first = { x: shown.startX, y: frame.yView(shown.startAbs) };
+    const pointer = { x: shown.endX, y: frame.yView(shown.endAbs) };
+    const startAbs = Math.min(g.startAbs, g.endAbs);
+    const endAbs = Math.max(g.startAbs, g.endAbs);
+    const [from, to] = pointer.y < first.y ? [pointer, first] : [first, pointer];
+    const pts = endAbs === startAbs ? [first] : linePath(from, to, bendCentreY(from.y, to.y, null, endAbs - startAbs)).points;
+    paintDrawGhost(frame, { pts, startAbs, endAbs }, opts.stamp, step);
+  }
+
+  /** The column the pointer's station lands in, for the guide. */
+  function ghostLanding(g: CreatePoints): { col: number } {
+    const l = createLanding(g);
+    return { col: l.pointerIsStart ? l.columns.startCol : l.columns.endCol };
+  }
+
+  /** The guide's place this frame: the pointer, the dragged row's top and the landing while a drag or a create runs (Q14; T73 Q9); null otherwise. */
   function guideNow(frame: PaintFrame): GuidePlace | null {
     const m = manip.value;
     if (m?.moved && m.pointerAbs != null && m.pointerX != null) {
       const labelTop = frame.yView(Math.min(m.previewStartAbs, m.previewEndAbs));
       return { x: m.pointerX, y: frame.yView(m.pointerAbs), labelTop, land: manipLanding(m) };
     }
-    const p = preview.value;
-    if (p) return { x: p.spineX, y: frame.yView(p.endAbs), labelTop: frame.yView(Math.min(p.startAbs, p.endAbs)), land: drawLanding(p) };
+    const g = ghostPoints(frame.cssW);
+    if (g) return { x: g.toX, y: frame.yView(g.endAbs), labelTop: frame.yView(Math.min(g.startAbs, g.endAbs)), land: ghostLanding(g) };
     return null;
   }
 
@@ -1477,7 +1566,8 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   /** Draw ghost, manip indicator and precision chrome, over every band. */
   function paintLiveChrome(frame: PaintFrame) {
     const step = snapStep();
-    if (preview.value) paintDrawGhost(frame, preview.value, opts.stamp, step);
+    const ghost = ghostPoints(frame.cssW);
+    if (ghost) paintCreateGhost(frame, ghost, step);
     const m = manip.value;
     if (m?.moved) {
       // Column follows the chronological start day.
@@ -1487,7 +1577,6 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
       paintManipIndicator(frame, m, heldX ?? laneSpineX(lane ?? 0), opts.stamp, step);
     }
     const p = precision.value;
-    if (p.phase !== "idle") paintPrecision(frame, p, ghostPointerContentX.value, opts.stamp);
     paintAxisBorder(frame);
     if (p.phase !== "idle") paintPrecisionCue(frame, p.phase);
   }
@@ -1799,7 +1888,6 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     abortIncompleteCreate,
     invalidate,
     packedLane,
-    settleAfterCreate,
     attach,
     startLoop,
     reveal,

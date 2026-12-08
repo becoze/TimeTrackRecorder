@@ -21,14 +21,14 @@ import { snapAbsMinutes } from "./clock";
 import type { CanvasColours } from "./colours";
 import { drawRoundedRect } from "./draw";
 import { canvasFont } from "./font";
-import { clampGhostSpineX, laneSpineX } from "./laneGeometry";
-import { AXIS_WIDTH, BLOCK_INSET, DOT_RADIUS, LANE0_GUTTER, LANE_COL_W, LANE_GAP, SPINE_X } from "./metrics";
-import { paintAoBlock, type PaintAoBlockOpts } from "./paintBlock";
+import { laneSpineX } from "./laneGeometry";
+import { AXIS_WIDTH, DOT_RADIUS, LANE_COL_W, LANE_GAP, SPINE_X } from "./metrics";
+import { GHOST_ALPHA, paintAoBlock, type PaintAoBlockOpts } from "./paintBlock";
 import { paintHandles } from "./paintHandles";
 import { paintJunctionNode } from "./paintJunction";
 import { paintPresence, type PresenceLook } from "./presencePaint";
 import { bendAbs } from "../stationMoves";
-import type { DrawPreview, ManipState, PrecisionPhase, PrecisionState } from "./types";
+import type { ManipState, PrecisionPhase } from "./types";
 
 /** Everything a pass needs about the frame being painted. */
 export interface PaintFrame {
@@ -694,37 +694,27 @@ function paintTimePill(frame: PaintFrame, label: string, anchorX: number, y: num
   ctx.fillText(label, x + (w + 10) / 2, y);
 }
 
-/** The ghost of a Line / Dot being drawn, with its time snapped to `step` minutes (the zoom's unit). */
+/**
+ * The ghost of a Line / Dot being created (V3.4 T73 Q4): the Line as it will land (`pts`, its path in
+ * viewport px), drawn as a whole row in the ghost colour, with its time snapped to `step` minutes.
+ */
 export function paintDrawGhost(
   frame: PaintFrame,
-  preview: DrawPreview,
+  ghost: { pts: Pt[]; startAbs: number; endAbs: number },
   stamp: (abs: number) => string,
   step: number,
 ) {
   const { c } = frame;
-  const spineX = clampGhostSpineX(preview.spineX, frame.cssW);
-  const a = Math.min(preview.startAbs, preview.endAbs);
-  const b = Math.max(preview.startAbs, preview.endAbs);
-  const y0 = frame.yView(a);
-  const y1 = frame.yView(b);
-  const isDot = b - a < 0.01;
-  paintAoBlock(frame.ctx, {
-    x: spineX - SPINE_X,
-    y0,
-    y1: isDot ? y0 : y1,
-    isDot,
-    fill: c.preview,
-    topic: "untitled",
-    startLabel: stamp(a),
-    endLabel: stamp(b),
-    selected: false,
-    ghost: true,
-    labelMaxW: 120,
-    c: { select: c.select, text: c.text, muted: c.muted },
-  });
-  const snapA = stamp(snapAbsMinutes(a, step));
-  const label = isDot ? snapA : `${snapA} – ${stamp(snapAbsMinutes(b, step))}`;
-  paintTimePill(frame, label, spineX + DOT_RADIUS + 10, isDot ? y0 : (y0 + y1) / 2, c.preview);
+  const isDot = ghost.endAbs - ghost.startAbs < 0.01;
+  frame.ctx.save();
+  frame.ctx.globalAlpha = GHOST_ALPHA;
+  paintPresence(frame.ctx, { id: -1, pts: ghost.pts, colour: c.preview, isDot, label: null, top: 0 }, 1);
+  frame.ctx.restore();
+  const snapA = stamp(snapAbsMinutes(ghost.startAbs, step));
+  const label = isDot ? snapA : `${snapA} – ${stamp(snapAbsMinutes(ghost.endAbs, step))}`;
+  const ys = ghost.pts.map((p) => p.y);
+  const right = Math.max(...ghost.pts.map((p) => p.x));
+  paintTimePill(frame, label, right + DOT_RADIUS + 10, (Math.min(...ys) + Math.max(...ys)) / 2, c.preview);
 }
 
 /** Snapped time beside an activity being moved or resized (`spineX`: its animated spine; `step`: the zoom's unit). */
@@ -747,87 +737,6 @@ export function paintManipIndicator(
     label = end;
   }
   paintTimePill(frame, label, spineX + DOT_RADIUS + 10, frame.yView(abs), frame.c.accent);
-}
-
-/** Precision placement: the committed start, the held ghost and the line between them. */
-export function paintPrecision(
-  frame: PaintFrame,
-  p: PrecisionState,
-  pointerX: number | null,
-  stamp: (abs: number) => string,
-) {
-  const ghostX = clampGhostSpineX(
-    pointerX ?? p.startSpineX ?? AXIS_WIDTH + BLOCK_INSET + LANE0_GUTTER + SPINE_X,
-    frame.cssW,
-  );
-  const startX = clampGhostSpineX(p.startSpineX ?? ghostX, frame.cssW);
-  if (p.startAbs != null && (p.phase === "start_committed" || p.phase === "holding_end")) {
-    paintPrecisionStart(frame, startX, p.startAbs, stamp);
-  }
-  if (p.ghostAbs != null && (p.phase === "holding_start" || p.phase === "holding_end")) {
-    const startAbs = p.phase === "holding_end" ? p.startAbs : null;
-    paintPrecisionGhost(frame, ghostX, p.ghostAbs, startX, startAbs, stamp);
-  }
-}
-
-function paintPrecisionStart(frame: PaintFrame, x: number, abs: number, stamp: (abs: number) => string) {
-  const { ctx, c } = frame;
-  const y = frame.yView(abs);
-  ctx.beginPath();
-  ctx.fillStyle = c.preview;
-  ctx.arc(x, y, DOT_RADIUS + 1, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = c.surface;
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  ctx.fillStyle = c.preview;
-  ctx.font = canvasFont(11, 700);
-  ctx.textAlign = "left";
-  ctx.textBaseline = "middle";
-  ctx.fillText(`Start ${stamp(abs)}`, x + DOT_RADIUS + 10, y);
-}
-
-function paintPrecisionGhost(
-  frame: PaintFrame,
-  x: number,
-  abs: number,
-  startX: number,
-  startAbs: number | null,
-  stamp: (abs: number) => string,
-) {
-  const { ctx, c } = frame;
-  const y = frame.yView(abs);
-  if (startAbs != null) {
-    ctx.beginPath();
-    ctx.strokeStyle = c.preview;
-    ctx.globalAlpha = 0.35;
-    ctx.lineWidth = 2;
-    ctx.setLineDash([4, 4]);
-    ctx.moveTo(startX, frame.yView(startAbs));
-    ctx.lineTo(x, y);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.globalAlpha = 1;
-  }
-  ctx.beginPath();
-  ctx.fillStyle = c.preview;
-  ctx.globalAlpha = 0.75;
-  ctx.arc(x, y, DOT_RADIUS, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.globalAlpha = 1;
-  ctx.strokeStyle = c.surface;
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  const label = stamp(abs);
-  ctx.font = canvasFont(11, 700);
-  const w = ctx.measureText(label).width;
-  drawRoundedRect(ctx, x + DOT_RADIUS + 8, y - 10, w + 10, 18, 3);
-  ctx.fillStyle = c.preview;
-  ctx.fill();
-  ctx.fillStyle = c.surface;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(label, x + DOT_RADIUS + 8 + (w + 10) / 2, y);
 }
 
 export function paintAxisBorder(frame: PaintFrame) {

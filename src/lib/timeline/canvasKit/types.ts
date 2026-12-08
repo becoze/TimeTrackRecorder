@@ -13,10 +13,13 @@ export type HitResult = {
   zone: KitHitZone;
 };
 
+/** A Line being drawn: the press (`startAbs`, `fromX`) and the pointer (`endAbs`, `spineX`), in drawing order. */
 export type DrawPreview = {
   startAbs: number;
   endAbs: number;
   spineX: number;
+  /** The press's X: the column of the station put there (V3.4 T73 Q1). */
+  fromX: number;
 };
 
 export type PointerOrigin = {

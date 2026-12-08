@@ -1,7 +1,7 @@
 // Station columns (V3.4 T62): unplaced rows are placed once. On the upgrade (every row unplaced)
 // the columns must equal what the old per-frame packing showed (ONE-2). Zone pinned to Sydney.
 import { describe, expect, test } from "vitest";
-import { activityOccupants, landing, memberOccupants, nearestFreeColumn, partsOf, placeActivities, placeMembers, slotsNear, straightenSpan, type Occupant } from "../../../src/lib/timeline/lineColumns";
+import { activityOccupants, landing, memberOccupants, nearestFreeColumn, newLineLanding, partsOf, placeActivities, placeMembers, slotsNear, straightenSpan, type Occupant } from "../../../src/lib/timeline/lineColumns";
 import { assignLanes } from "../../../src/lib/timeline/laneLayout";
 import { segmentsForSpan, storedSpanAbs } from "../../../src/lib/timeline/dayIndex";
 import { DOING_END } from "../../../src/lib/timeline/doing";
@@ -235,6 +235,48 @@ describe("slots (V3.4 T69)", () => {
     const make = (col: number, slot: number) => partsOf({ startAbs: 600, endAbs: 720, startCol: col, endCol: col, startSlot: slot, endSlot: slot, turnMin: null });
     expect(landing(1, nearest(0), make, [at(1, 0, 700, 800)])).toEqual({ col: 1, slot: -1 });
     expect(landing(1, nearest(0), make, [at(1, 0, 720, 800)])).toEqual({ col: 1, slot: 0 }); // touching only
+  });
+
+  describe("a new Line (V3.4 T73 Q2): two stations, two columns", () => {
+    const aim = (col: number, slot = 0) => ({ col, order: nearest(slot) });
+    const span = { start: 600, end: 720 }; // the bend in the middle, at 660
+    const straight = (col: number, slot: number) => ({ startCol: col, endCol: col, startSlot: slot, endSlot: slot });
+
+    test("one column: straight, landed as before (the whole span free)", () => {
+      expect(newLineLanding(span, aim(2), aim(2), [])).toEqual(straight(2, 0));
+      expect(newLineLanding(span, aim(2, 1), aim(2, -1), [at(2, 0, 700, 800)])).toEqual(straight(2, 1));
+    });
+
+    test("two columns, both free: each station in its own column's centre", () => {
+      expect(newLineLanding(span, aim(1, 1), aim(3, -1), [])).toEqual({ startCol: 1, endCol: 3, startSlot: 0, endSlot: 0 });
+    });
+
+    test("each station needs only its own part free: the start's before the bend, the end's after it", () => {
+      // Column 1 busy only after the bend, column 3 only before it: both still land where aimed, centred.
+      expect(newLineLanding(span, aim(1), aim(3), [at(1, 0, 670, 800), at(3, 0, 500, 650)])).toEqual({ startCol: 1, endCol: 3, startSlot: 0, endSlot: 0 });
+    });
+
+    test("a blocked start takes its free slot nearest, else the nearest column with room; the end stays", () => {
+      expect(newLineLanding(span, aim(1, 1), aim(3), [at(1, 0, 600, 640)])).toEqual({ startCol: 1, endCol: 3, startSlot: 1, endSlot: 0 });
+      const full = [at(1, -1, 600, 640), at(1, 0, 600, 640), at(1, 1, 600, 640)];
+      expect(newLineLanding(span, aim(1), aim(3), full)).toEqual({ startCol: 0, endCol: 3, startSlot: 0, endSlot: 0 });
+    });
+
+    test("a blocked end takes its free slot nearest, else the nearest column with room; the start stays", () => {
+      expect(newLineLanding(span, aim(1), aim(3, -1), [at(3, 0, 680, 700)])).toEqual({ startCol: 1, endCol: 3, startSlot: 0, endSlot: -1 });
+      const full = [at(3, -1, 680, 700), at(3, 0, 680, 700), at(3, 1, 680, 700)];
+      expect(newLineLanding(span, aim(1), aim(3), full)).toEqual({ startCol: 1, endCol: 2, startSlot: 0, endSlot: 0 });
+    });
+
+    test("an end pushed back into its start's column: straight, landed as one Line there", () => {
+      const full = [at(2, -1, 680, 700), at(2, 0, 680, 700), at(2, 1, 680, 700)];
+      // Column 2 full after the bend: its nearest columns are 1 (left first, the start's) and 3.
+      expect(newLineLanding(span, aim(1), aim(2), full)).toEqual(straight(1, 0));
+    });
+
+    test("a Dot: one station, as before, wherever the other point was", () => {
+      expect(newLineLanding({ start: 600, end: 600 }, aim(1), aim(3), [])).toEqual(straight(1, 0));
+    });
   });
 
   test("occupants: placed rows' parts with their slots; unplaced rows hold nothing", () => {

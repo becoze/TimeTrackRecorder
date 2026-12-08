@@ -12,7 +12,7 @@ import type { GroupTemplateMember, Template } from "../lib/models/types";
 import { withoutTags } from "../lib/categories/usage";
 import { latestMinutes } from "../lib/timeline/group";
 import { errorText } from "./listStore";
-import { landing, memberOccupants, nearestFreeColumn, slotsNear } from "../lib/timeline/lineColumns";
+import { aimAt, memberOccupants, nearestFreeColumn, newLineLanding, partsOf, straightIn } from "../lib/timeline/lineColumns";
 import { useGroupTemplates } from "./useGroupTemplates";
 import { useTemplates } from "./useTemplates";
 import { groupHistory, recordStep } from "./canvasHistory";
@@ -111,43 +111,46 @@ async function refresh(): Promise<void> {
   if (groupId.value != null) rows.value = await listLiveMembers(groupId.value);
 }
 
-type Placeable = { offset_min: number; duration_min: number; start_col?: number | null; start_slot?: number };
+type Placeable = { offset_min: number; duration_min: number; start_col?: number | null; start_slot?: number; end_col?: number | null; end_slot?: number };
 
 /**
- * New members, each straight. Drawn in a column, it lands there beside what runs there, in the slot
- * it asks for or the free one nearest it (V3.4 T69 Q4, Q40); with no column asked (a stamp, a
- * pomodoro), the leftmost free column (T62 Q15). Each is placed among the ones before it.
+ * New members. Drawn, each station lands in the column it was put in, beside what runs there, in the
+ * slot it asks for or the free one nearest it; two columns make it turned (V3.4 T69 Q4, Q40; T73 Q2).
+ * With no column asked (a stamp, a pomodoro), straight in the leftmost free column (T62 Q15). Each is
+ * placed among the ones before it.
  */
 function placed<T extends Placeable>(list: T[]): (T & { start_col: number; end_col: number; start_slot: number; end_slot: number })[] {
   const taken = memberOccupants(rows.value);
   return list.map((m) => {
     const span = { start: m.offset_min, end: m.offset_min + m.duration_min };
+    const from = m.start_col;
     const place =
-      m.start_col == null
-        ? { col: nearestFreeColumn(0, span, taken), slot: 0 }
-        : landing(m.start_col, () => slotsNear(m.start_slot ?? 0), (col, slot) => [{ col, slot, ...span }], taken);
-    taken.push({ ...span, ...place });
-    return { ...m, start_col: place.col, end_col: place.col, start_slot: place.slot, end_slot: place.slot };
+      from == null
+        ? straightIn(nearestFreeColumn(0, span, taken))
+        : newLineLanding(span, aimAt(from, m.start_slot), aimAt(m.end_col ?? from, m.end_slot ?? m.start_slot), taken);
+    taken.push(...partsOf({ startAbs: span.start, endAbs: span.end, ...place, turnMin: null }));
+    return { ...m, start_col: place.startCol, end_col: place.endCol, start_slot: place.startSlot, end_slot: place.endSlot };
   });
 }
 
-/** A blank member drawn on the canvas, in the column it was drawn in (`start_col`). */
-async function create(span: Placeable): Promise<GroupTemplateMember> {
+/** One new member, saved by `write` once a held move is saved: mirrored, recorded, and entering with its motion. */
+async function addOne(write: (groupId: number) => Promise<GroupTemplateMember>): Promise<GroupTemplateMember> {
   await endSession();
-  const row = await createMember(currentGroup(), placed([span])[0]);
-  upsert([row]);
-  recordRows([{ id: row.id, before: null, after: row }]);
-  return row;
-}
-
-/** One member with given fields (import stamp from a template). */
-async function insert(fields: NewMember): Promise<GroupTemplateMember> {
-  await endSession();
-  const row = await insertMember(currentGroup(), placed([fields])[0]);
+  const row = await write(currentGroup());
   upsert([row]);
   recordRows([{ id: row.id, before: null, after: row }]);
   announce({ entered: [row.id] });
   return row;
+}
+
+/** A blank member drawn on the canvas, each station in the column it was drawn in (V3.4 T73). */
+function create(span: Placeable): Promise<GroupTemplateMember> {
+  return addOne((group) => createMember(group, placed([span])[0]));
+}
+
+/** One member with given fields (import stamp from a template). */
+function insert(fields: NewMember): Promise<GroupTemplateMember> {
+  return addOne((group) => insertMember(group, placed([fields])[0]));
 }
 
 /** A whole pomodoro, all or nothing; returns the new rows in order. */

@@ -1,10 +1,11 @@
 // Rows entering and leaving a canvas (V3.4 T70 Q14): the stores tell the canvas under each history
 // key when a row starts or stops being live (a delete, an Insert plan, a new member, an undo or redo of
-// either), and never for a drawn row (it grows from where it was drawn, Q14b).
+// either), and a new row however it was made (V3.4 T73 Q2b, Q3: a drawn row too, which T70 Q14b left out).
 import { beforeEach, describe, expect, test } from "vitest";
 import { freshDb } from "../support/db";
 import { createPlan } from "../support/plans";
 import { createActivity } from "../../src/lib/db/activities";
+import { DOING_END } from "../../src/lib/timeline/doing";
 import { createGroup, insertMember, updateGroupName } from "../../src/lib/db/groups";
 import { HOME_HISTORY, clearAllHistories, groupHistory } from "../../src/composables/canvasHistory";
 import { onRowPresence, type PresenceChange } from "../../src/composables/rowPresence";
@@ -53,15 +54,24 @@ describe("Home", () => {
     expect(await told(HOME_HISTORY, () => H.redo(HOME_HISTORY))).toEqual([{ entered: [], left: [a.id] }]);
   });
 
-  test("a drawn row tells nothing; the undo of its draw leaves", async () => {
+  test("a drawn row enters (V3.4 T73 Q2b, Q15; was T70 Q14b); the undo of its draw leaves, its redo enters", async () => {
+    let id = 0;
     const heard = await told(HOME_HISTORY, async () => {
-      const row = await useActivities().create({ start_at: S, end_at: E, start_col: 0 });
-      await useActivities().update(row.id, { topic: "Kept" }); // past the silent discard
+      id = (await useActivities().create({ start_at: S, end_at: E, start_col: 0 })).id;
+      await useActivities().update(id, { topic: "Kept" }); // past the silent discard
     });
-    expect(heard).toEqual([]);
-    const id = useActivities().activities.value[0].id;
+    expect(heard).toEqual([{ entered: [id], left: [] }]);
     await H.undo(HOME_HISTORY); // the topic
     expect(await told(HOME_HISTORY, () => H.undo(HOME_HISTORY))).toEqual([{ entered: [], left: [id] }]);
+    expect(await told(HOME_HISTORY, () => H.redo(HOME_HISTORY))).toEqual([{ entered: [id], left: [] }]);
+  });
+
+  test("Mark now and Doing now enter: a create with no column asked (V3.4 T73 Q3)", async () => {
+    let dot = 0;
+    expect(await told(HOME_HISTORY, async () => (dot = (await useActivities().create({ start_at: S, end_at: S })).id))).toEqual([{ entered: [dot], left: [] }]);
+    await useActivities().update(dot, { topic: "Kept" }); // past the silent discard
+    let doing = 0;
+    expect(await told(HOME_HISTORY, async () => (doing = (await useActivities().create({ start_at: S, end_at: DOING_END })).id))).toEqual([{ entered: [doing], left: [] }]);
   });
 
   test("the silent discard of an empty drawn row leaves", async () => {
@@ -105,7 +115,7 @@ describe("a group's sandbox", () => {
   }
   const blank = (offset: number) => ({ topic: "Run", colour: "#123456", note: null, category_ids: [] as number[], offset_min: offset, duration_min: 30 });
 
-  test("a new member and a pomodoro enter; a drawn one tells nothing", async () => {
+  test("a new member, a pomodoro and a drawn one enter (V3.4 T73 Q2b, Q15)", async () => {
     const g = await openGroup();
     const key = groupHistory(g.id);
     const m = useGroupMembers();
@@ -113,7 +123,8 @@ describe("a group's sandbox", () => {
     expect(await told(key, async () => (one = (await m.insert(blank(0))).id))).toEqual([{ entered: [one], left: [] }]);
     let ids: number[] = [];
     expect(await told(key, async () => (ids = (await m.addPomodoro([blank(60), blank(90)])).map((r) => r.id)))).toEqual([{ entered: ids, left: [] }]);
-    expect(await told(key, () => m.create({ offset_min: 200, duration_min: 15 }))).toEqual([]);
+    let added = 0;
+    expect(await told(key, async () => (added = (await m.create({ offset_min: 300, duration_min: 15 })).id))).toEqual([{ entered: [added], left: [] }]);
   });
 
   test("a delete leaves; its undo enters", async () => {

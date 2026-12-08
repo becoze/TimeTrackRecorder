@@ -103,6 +103,16 @@ describe("member writes splice rows, no reloads (CQ-5.9, CQ-5.2e)", () => {
     expect(useGroupTemplates().groups.value[0].updated_at).toBe(T2);
   });
 
+  test("a member drawn across columns is saved turned, each station landed as a station drop (V3.4 T73 Q2)", async () => {
+    const g = await openGroup();
+    const m = useGroupMembers();
+    const drawn = await m.create({ offset_min: 60, duration_min: 60, start_col: 0, end_col: 2, end_slot: 1 });
+    expect(drawn).toMatchObject({ start_col: 0, end_col: 2, start_slot: 0, end_slot: 0, turn_min: null });
+    const next = await m.create({ offset_min: 60, duration_min: 60, start_col: 4, end_col: 2, end_slot: 1 });
+    expect(next).toMatchObject({ start_col: 4, end_col: 2, end_slot: 1 }); // column 2 taken after the bend: its slot nearest
+    await expectMatchesDb(g.id);
+  });
+
   test("a pomodoro is one batch at any size, all or nothing; end follows the rows", async () => {
     const g = await openGroup();
     const m = useGroupMembers();
