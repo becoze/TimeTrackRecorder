@@ -24,12 +24,13 @@ Built with Tauri 2 (Rust shell) + Vue 3 + TypeScript + SQLite. Full stack and to
 `npm run check` runs, in order:
 
 1. `vue-tsc --noEmit` and `tsc --noEmit -p tsconfig.node.json` — types, including the Vite and Vitest configs
-2. `npm run lint` — ESLint with Sonar rules (cognitive complexity ≤ 15); no suppressions
-3. `npm run dup` — jscpd duplication
-4. `npm run dead` — knip: unused files, exports and dependencies
-5. `npm run coverage` — tests with coverage
-6. `npm run ratchet` — coverage and duplication may not get worse (`ratchet.json`)
-7. `npm run audit:deps` — no high-severity advisory in shipped dependencies
+2. `vite build` — compiles every Vue template (catches compiler errors `vue-tsc` passes, such as two `v-if` / `v-else` branches with one key)
+3. `npm run lint` — ESLint with Sonar rules (cognitive complexity ≤ 15); no suppressions
+4. `npm run dup` — jscpd duplication
+5. `npm run dead` — knip: unused files, exports and dependencies
+6. `npm run coverage` — tests with coverage
+7. `npm run ratchet` — coverage and duplication may not get worse (`ratchet.json`)
+8. `npm run audit:deps` — no high-severity advisory in shipped dependencies
 
 ## Architecture
 
