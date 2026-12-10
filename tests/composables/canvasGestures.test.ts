@@ -165,17 +165,17 @@ describe("onPointerMove: T43 gap cases", () => {
     ])).toMatchSnapshot();
   });
 
-  test("a pending end click: small moves wait; a drag starts a resize unless the end is blocked", async () => {
+  test("a pending end click: small moves wait; a drag starts a resize; a running end's too, its time held (V3.4 T74 Q2)", async () => {
     const free = setup({ hit: () => ({ id: 1, zone: "endpoint-end" }) });
-    const blocked = setup({ hit: () => ({ id: 1, zone: "endpoint-end" }), running: true }); // a running Doing: its end is now
+    const running = setup({ hit: () => ({ id: 1, zone: "endpoint-end" }), running: true }); // a running Doing: its end is now
     const dot = setup({ hit: () => ({ id: 2, zone: "dot" }) });
     const gone = setup({ hit: () => ({ id: 404, zone: "dot" }) });
     expect(await seq([
       () => free.step("end down", () => free.g.onPointerDown(free.ev(200, 400))),
       () => free.step("small move", () => free.g.onPointerMove(free.ev(203, 403))),
       () => free.step("drag", () => free.g.onPointerMove(free.ev(200, 450))),
-      () => blocked.step("blocked end down", () => blocked.g.onPointerDown(blocked.ev(200, 400))),
-      () => blocked.step("blocked drag", () => blocked.g.onPointerMove(blocked.ev(200, 450))),
+      () => running.step("running end down", () => running.g.onPointerDown(running.ev(200, 400))),
+      () => running.step("running end drag", () => running.g.onPointerMove(running.ev(200, 450))),
       () => dot.step("dot down", () => dot.g.onPointerDown(dot.ev(200, 300))),
       () => dot.step("dot drag", () => dot.g.onPointerMove(dot.ev(260, 330))),
       () => gone.step("vanished activity down", () => gone.g.onPointerDown(gone.ev(200, 300))),

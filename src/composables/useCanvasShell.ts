@@ -44,7 +44,7 @@ import { prefersReducedMotion } from "../lib/timeline/spring";
 import { dayHeightPx, hourHeightPx, hourLabelStep, showHalfHourTicks, snapStepFor } from "../lib/timeline/timeMath";
 import { registerCreateAbort } from "../lib/desktop/homeBack";
 import { bendAbs, placeStation, stationOfZone, type DropCommit, type StationColumns, type StationKey, type StationSpan } from "../lib/timeline/stationMoves";
-import { stationTraits, type RowFacts } from "../lib/timeline/stationTraits";
+import type { RowFacts } from "../lib/timeline/stationTraits";
 import { MENU_LABEL_SHIFT_PX, type MenuAction } from "../lib/timeline/stationMenu";
 import { canPick, ghostPath, joinCandidates, type JoinCandidate, type JoinKind, type JoinRow } from "../lib/timeline/joinPicker";
 import { GHOST_DIM, ghostAt, paintGhostLines, paintGhostRings, type GhostPaint } from "../lib/timeline/canvasKit/joinGhosts";
@@ -719,7 +719,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   /** The soft join to lay out this frame: the held drag's (aiming), or a settling drop's. */
   function liveSoftJoin(): SoftJoinContext | null {
     const m = manip.value;
-    const held = m && !groupOf(m) ? softJoinContextFromManip(m, aimOf(m), aimSlotOf(m)) : null;
+    const held = m && !groupOf(m) && m.stationTime === "free" ? softJoinContextFromManip(m, aimOf(m), aimSlotOf(m)) : null;
     if (held) return held;
     if (settleJoin && (pendingSpans.has(settleJoin.aoId) || motion.coords.isMoving(settleJoin.aoId))) return settleJoin;
     settleJoin = null;
@@ -953,7 +953,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     turnMin?: number | null,
   ) {
     pendingSpans.set(m.id, { startAbs: Math.min(commit.startAbs, commit.endAbs), endAbs: Math.max(commit.startAbs, commit.endAbs) });
-    const held = softJoinContextFromManip(m);
+    const held = m.stationTime === "free" ? softJoinContextFromManip(m) : null;
     settleJoin = held ? { ...held, aiming: false } : null;
     const drop: DropCommit = {
       id: m.id,
@@ -1123,7 +1123,8 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   /** A drop: a station's, or a body's (its time through the snap and soft join, its columns if sideways). */
   function commitDrop(m: ManipState) {
     const step = snapStep();
-    const commit = opts.commitSnap?.(m, step) ?? softJoinCommit(m, step);
+    // A station whose time isn't free (the plan's, now) keeps its times and joins nothing; only its column moves (V3.4 T74 Q2, Q5).
+    const commit = m.stationTime === "free" ? (opts.commitSnap?.(m, step) ?? softJoinCommit(m, step)) : "skip";
     settling.add(m.id); // from the drag's follow to the drop's settle, without a seam (G2)
     if (m.mode === "resize-start" || m.mode === "resize-end") {
       commitStation(m, commit);
@@ -1262,13 +1263,12 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
 
   /**
    * Auto turn (T67 Q6, Q21): the row's Line placed by the Curve button's style, every row around it
-   * pinned, so its junction stations stay; a running Doing's end stays too, held by a pinned Dot there.
+   * pinned, so its junction stations stay; a running Doing's end moves column too, its time kept (V3.4 T74 Q16).
    * One held move, "Auto turn for [AO]"; nothing to change, no step.
    */
   function autoTurn(id: number, before: StationSpan & RowFacts) {
     const span = spanOnly(before);
     const rows: SortRow[] = sortRows({ from: span.startAbs, to: span.endAbs }).map((r) => (r.id === id ? { id, span, pinned: false } : { ...r, pinned: true }));
-    if (stationTraits(before, "end").time === "now") rows.push({ id: -1, span: { ...span, startAbs: span.endAbs, startCol: span.endCol, startSlot: span.endSlot, turnMin: null }, pinned: true });
     const move = styleById(lastCurve.value).run(rows).find((m) => m.id === id);
     if (move) persistMove(id, span, move.after, { menuVerb: "autoTurn" });
   }
@@ -1569,8 +1569,8 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     const ghost = ghostPoints(frame.cssW);
     if (ghost) paintCreateGhost(frame, ghost, step);
     const m = manip.value;
-    if (m?.moved) {
-      // Column follows the chronological start day.
+    if (m?.moved && m.stationTime === "free") {
+      // Column follows the chronological start day; a held station's time doesn't move, so no tag (V3.4 T74 Q2).
       const lane = lanesOf(opts.bands.bandAtAbs(Math.min(m.previewStartAbs, m.previewEndAbs)).entries).get(m.id);
       const shown = displayedX(m.id);
       const heldX = m.mode === "resize-end" ? shown?.endX : shown?.startX;

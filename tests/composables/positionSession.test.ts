@@ -296,3 +296,44 @@ describe("plans and the sandbox", () => {
     expect(names(groupHistory(g.id))).toHaveLength(1);
   });
 });
+
+describe("a running Doing keeps its bend (V3.4 T74 Q18)", () => {
+  /** A Doing started 2 hours ago in column 0; its end is now. */
+  async function running() {
+    const now = new Date().toISOString();
+    const a = await createActivity({ start_at: by(now, -120), end_at: by(now, -60), topic: "R", start_col: 0, end_col: 0 });
+    await Promise.all([useActivities().refresh(), usePlans().refresh()]);
+    await useActivities().startDoing(a.id, { inPlan: false });
+    return a;
+  }
+  const row = (id: number) => useActivities().activities.value.find((r) => r.id === id)!;
+
+  test("turned by a canvas move: the middle of its start → now stored, in the step, so undo clears it and redo writes it", async () => {
+    const a = await running();
+    useActivities().hold(a.id, { end_col: 2 }); // its end moved column
+    expect(row(a.id).turn_min).toBe(60);
+    await endSession();
+    expect(names()).toEqual(['Column for "R"']); // T74 Q7
+    expect((await listActivities())[0]).toMatchObject({ end_at: "open", end_col: 2, turn_min: 60 });
+    await H.undo(HOME_HISTORY);
+    expect((await listActivities())[0]).toMatchObject({ end_col: 0, turn_min: null });
+    await H.redo(HOME_HISTORY);
+    expect((await listActivities())[0]).toMatchObject({ end_col: 2, turn_min: 60 });
+    await homeMatchesDb();
+  });
+
+  test("a stored bend stays; back in one column, none; a Line not running, none", async () => {
+    const a = await running();
+    useActivities().hold(a.id, { end_col: 2, turn_min: 20 });
+    expect(row(a.id).turn_min).toBe(20);
+    useActivities().hold(a.id, { end_col: 0, turn_min: null }); // straight again, as a drop back writes it
+    expect(row(a.id).turn_min).toBeNull();
+    const b = await createActivity({ start_at: S, end_at: E, topic: "B", start_col: 3, end_col: 3 });
+    await endSession();
+    await useActivities().refresh();
+    useActivities().hold(b.id, { end_col: 5 });
+    expect(row(b.id).turn_min).toBeNull(); // its end doesn't move with the clock: the middle stays the middle
+    await endSession();
+    await homeMatchesDb();
+  });
+});

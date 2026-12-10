@@ -489,7 +489,7 @@ exports[`onPointerDown: T43 gap cases > precision: a second press while holding 
 ]
 `;
 
-exports[`onPointerMove: T43 gap cases > a pending end click: small moves wait; a drag starts a resize unless the end is blocked 1`] = `
+exports[`onPointerMove: T43 gap cases > a pending end click: small moves wait; a drag starts a resize; a running end's too, its time held (V3.4 T74 Q2) 1`] = `
 [
   {
     "busy": false,
@@ -580,7 +580,7 @@ exports[`onPointerMove: T43 gap cases > a pending end click: small moves wait; a
       "invalidate",
     ],
     "drawingClass": true,
-    "event": "blocked end down",
+    "event": "running end down",
     "hover": null,
     "manip": null,
     "origin": {
@@ -600,16 +600,25 @@ exports[`onPointerMove: T43 gap cases > a pending end click: small moves wait; a
   },
   {
     "busy": false,
-    "calls": [],
+    "calls": [
+      "beginManip 1",
+      "manipPreview",
+      "invalidate",
+    ],
     "drawingClass": true,
-    "event": "blocked drag",
+    "event": "running end drag",
     "hover": null,
-    "manip": null,
+    "manip": {
+      "end": 400,
+      "mode": "resize-end",
+      "moved": true,
+      "start": 300,
+    },
     "origin": {
       "drawing": false,
       "hitZone": "endpoint-end",
-      "manipulating": false,
-      "pendingEndClick": true,
+      "manipulating": true,
+      "pendingEndClick": false,
       "precisionHold": false,
     },
     "precision": {

@@ -483,23 +483,14 @@ export function useCanvasGestures(host: GestureHost) {
     downDraw(e, el, pt, absMinutes);
   }
 
-  /** A press on an end or Dot that moved past the threshold becomes a drag, unless that end is locked. */
-  function promotePendingEnd(o: PointerOrigin, e: PointerEvent) {
-    const { hitId, hitZone } = o;
+  /** A press on an end or Dot that moved past the threshold becomes a drag; any station may move (V3.4 T74 Q2). */
+  function promotePendingEnd(o: PointerOrigin, id: number, zone: KitHitZone, e: PointerEvent) {
     if (Math.hypot(e.clientX - o.clientX, e.clientY - o.clientY) <= DOT_DRAG_PX) return;
-    if (hitId != null && hitZone && !endLocked(hitId, hitZone)) {
-      beginManip(hitId, hitZone, o.absMinutes);
-      o.manipulating = true;
-      o.pendingEndClick = false;
-      updateManipFromClient(e.clientX, e.clientY);
-      host.onInvalidate();
-    }
-  }
-
-  /** A station whose time is now (a running Doing's end) can't be dragged (T65 Q5). */
-  function endLocked(id: number, zone: KitHitZone): boolean {
-    const span = zone === "endpoint-end" ? host.getSpan(id) : null;
-    return !!span && stationTraits(span, "end").time === "now";
+    beginManip(id, zone, o.absMinutes);
+    o.manipulating = true;
+    o.pendingEndClick = false;
+    updateManipFromClient(e.clientX, e.clientY);
+    host.onInvalidate();
   }
 
   /** Follow the gesture this pointer started. */
@@ -516,8 +507,8 @@ export function useCanvasGestures(host: GestureHost) {
       updateManipFromClient(e.clientX, e.clientY);
       host.setHoverCursor(o.hitZone);
       host.onInvalidate();
-    } else if (o.pendingEndClick) {
-      promotePendingEnd(o, e);
+    } else if (o.pendingEndClick && o.hitId != null && o.hitZone) {
+      promotePendingEnd(o, o.hitId, o.hitZone, e);
     }
   }
 

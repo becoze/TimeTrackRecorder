@@ -38,6 +38,19 @@ export function canStartDoing(
   return !opts.inPlan && hasStarted(ao.start_at, opts.now);
 }
 
+/**
+ * A turned Line whose end moves with the clock keeps its bend where it is (V3.4 T62 Q33b, T74 Q18):
+ * an empty `turn_min` means "the middle", which would creep down as the Doing grows, so the middle
+ * of its start → `endMs` is stored. Nothing for a straight or unplaced Line, or a stored bend.
+ */
+export function keptBend(
+  ao: { start_at: string; start_col: number | null; end_col: number | null; turn_min: number | null },
+  endMs: number,
+): { turn_min?: number } {
+  const turned = ao.start_col != null && ao.end_col != null && ao.start_col !== ao.end_col;
+  return turned && ao.turn_min == null ? { turn_min: Math.round((endMs - Date.parse(ao.start_at)) / 120_000) } : {};
+}
+
 /** Concrete end instant for paint / duration. `"open"` → now. */
 export function resolveEndAt(end_at: string, now: Date = new Date()): string {
   return isDoingEnd(end_at) ? now.toISOString() : end_at;

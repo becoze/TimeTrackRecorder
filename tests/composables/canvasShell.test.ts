@@ -1158,7 +1158,7 @@ describe("useCanvasShell", () => {
       ]);
     });
 
-    test("Auto turn (T67 Q6, Q21): the Line placed by the Curve button's style, one held move; a running Doing's end stays; nothing to change, no step", () => {
+    test("Auto turn (T67 Q6, Q21): the Line placed by the Curve button's style, one held move; a running Doing's end moves column too (V3.4 T74 Q16); nothing to change, no step", () => {
       const settled: DropCommit[] = [];
       const s = mount([{ ...line, col: [3, 3] }], { persistSettle: async (d) => void settled.push(d) });
       s.shell.menuAct("start", "autoTurn", false); // Compact metro: both stations leftmost free
@@ -1172,7 +1172,7 @@ describe("useCanvasShell", () => {
         persistSettle: async (d) => void done.push(d),
       });
       running.shell.menuAct("start", "autoTurn", false);
-      expect(done.map((d) => d.columns)).toEqual([{ startCol: 0, endCol: 3, startSlot: 0, endSlot: 0 }]); // the end, at now, kept
+      expect(done.map((d) => d.columns)).toEqual([{ startCol: 0, endCol: 0, startSlot: 0, endSlot: 0 }]); // the end at now moves column too (T74 Q16; was kept)
 
       scope.stop();
       const none: DropCommit[] = [];
@@ -1874,12 +1874,11 @@ describe("station rights by row kind (V3.4 T74 A1)", () => {
     const sidewaysStart = [[{ start: 300, end: 420 }], [{ startCol: 3, endCol: 0, startSlot: 0, endSlot: 0 }]];
     const movedEnd = [[{ start: 300, end: 440 }], [{ startCol: 0, endCol: 3, startSlot: 0, endSlot: 0 }]];
     const sidewaysEnd = [[{ start: 300, end: 420 }], [{ startCol: 0, endCol: 3, startSlot: 0, endSlot: 0 }]];
-    const none = [[], []];
     expect(got).toEqual({
       free: { start: movedStart, end: movedEnd },
       plan: { start: sidewaysStart, end: sidewaysEnd },
-      running: { start: movedStart, end: none },
-      runningPlan: { start: sidewaysStart, end: none },
+      running: { start: movedStart, end: sidewaysEnd }, // T74 A5 (Q2): a now end moves sideways, its time kept (was: no drag)
+      runningPlan: { start: sidewaysStart, end: sidewaysEnd },
     });
   });
 
@@ -1909,9 +1908,9 @@ describe("station rights by row kind (V3.4 T74 A1)", () => {
     }));
     expect(got).toEqual({
       free: { fromStart: true, fromEnd: true, toStart: true, toEnd: true },
-      plan: { fromStart: false, fromEnd: false, toStart: true, toEnd: true }, // offered as a partner today (canon says never)
+      plan: { fromStart: false, fromEnd: false, toStart: false, toEnd: false }, // T74 A5 (Q20): never a partner either (was offered)
       running: { fromStart: true, fromEnd: false, toStart: true, toEnd: false },
-      runningPlan: { fromStart: false, fromEnd: false, toStart: true, toEnd: false },
+      runningPlan: { fromStart: false, fromEnd: false, toStart: false, toEnd: false },
     });
   });
 
@@ -1951,7 +1950,7 @@ describe("station rights by row kind (V3.4 T74 A1)", () => {
     });
   });
 
-  test("Auto turn: the Line placed by Compact metro; a running end stays", async () => {
+  test("Auto turn: the Line placed by Compact metro; a running end too (T74 A5, Q16)", async () => {
     const got = await byKind((k) => {
       const settled: DropCommit[] = [];
       const s = mountKind([{ ...subject(), col: [3, 3] }], k, { persistSettle: async (d) => void settled.push(d) });
@@ -1959,7 +1958,31 @@ describe("station rights by row kind (V3.4 T74 A1)", () => {
       return settled.map((d) => d.columns);
     });
     const placed = [{ startCol: 0, endCol: 0, startSlot: 0, endSlot: 0 }];
-    const endKept = [{ startCol: 0, endCol: 3, startSlot: 0, endSlot: 0 }];
-    expect(got).toEqual({ free: placed, plan: placed, running: endKept, runningPlan: endKept });
+    expect(got).toEqual({ free: placed, plan: placed, running: placed, runningPlan: placed }); // was: a running end kept its column
+  });
+
+  test("a running end's drop (T74 A5, Q2, Q5): no time tag while held; its time kept, no partner, beside a start at now", async () => {
+    const rows = (): Row[] => [subject(), { id: 2, start: 420, end: 480, topic: "K", col: [3, 3] }];
+    const run = async (k: Kind) => {
+      const joins: (number | undefined)[] = [];
+      const s = mountKind(rows(), k, {
+        persistSettle: async (d) => {
+          s.persisted.push({ start: d.commitStartAbs, end: d.commitEndAbs });
+          s.settledColumns.push(d.columns);
+          joins.push(d.joinedTo);
+        },
+      });
+      s.scroll.down(laneSpineX(0), y(420));
+      s.scroll.move(laneSpineX(3), y(422));
+      s.log.length = 0;
+      runFrames(1);
+      const tag = s.log.some((l) => /^fillText\(t4\d\d,/.test(l)); // the drag's time tag: one time alone
+      await s.scroll.up(laneSpineX(3), y(422));
+      runFrames(2);
+      await flush();
+      return { tag, saved: s.persisted, joins };
+    };
+    expect(await run("free")).toEqual({ tag: true, saved: [{ start: 300, end: 420 }], joins: [2] }); // pulled onto K's start, joined
+    expect(await run("running")).toEqual({ tag: false, saved: [{ start: 300, end: 420 }], joins: [undefined] });
   });
 });

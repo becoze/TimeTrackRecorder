@@ -67,6 +67,12 @@ describe("the offers (Q94, Q103)", () => {
     const joined = (id: number) => id === 2;
     expect(offers(joinCandidates(dot, "dot", around, joined, free)).filter((o) => o.includes(":2:"))).toEqual([]);
   });
+
+  test("never a plan member's station, either station (V3.4 T74 Q20: join no means neither from nor to)", () => {
+    const dot = row(1, span(600, 600));
+    const around = [dot, row(2, span(500, 590, 1)), row(3, span(610, 650, 2), { inPlan: true })];
+    expect(offers(joinCandidates(dot, "dot", around, none, free))).toEqual(["chain:2:end:-10", "same:2:start:-100"]);
+  });
 });
 
 describe("where it lands (Q95)", () => {

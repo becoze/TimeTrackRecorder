@@ -90,8 +90,9 @@ function joinedAt(row: JoinRow, station: StationKey, abs: number, col: number, p
 
 /**
  * The offers for a clicked station (Q94, Q95, Q103): within 6 hours, any column; never the row's own
- * other station, a station in a junction, a running Doing's end (Q31a), nor a column with no free
- * slot; the 3 nearest chains and the 2 nearest of the same role, nearest first.
+ * other station, a station in a junction, one that may not join (a running Doing's end, Q31a; a plan
+ * member's, V3.4 T74 Q20), nor a column with no free slot; the 3 nearest chains and the 2 nearest
+ * of the same role, nearest first.
  */
 export function joinCandidates(
   row: JoinRow,
@@ -104,7 +105,7 @@ export function joinCandidates(
   const offersOf = (r: JoinRow): JoinCandidate[] =>
     stationsOf(r).flatMap((p) => {
       const kind = kindOf(station, t, p.station, p.abs);
-      const out = !kind || Math.abs(p.abs - t) > WINDOW_MIN || inJunction(r.id, p.station) || stationTraits(r, p.station).time === "now";
+      const out = !kind || Math.abs(p.abs - t) > WINDOW_MIN || inJunction(r.id, p.station) || !stationTraits(r, p.station).join;
       const joined = out ? null : joinedAt(row, station, p.abs, p.col, p.slot, othersAt(p.abs));
       return kind && joined ? [{ id: r.id, topic: r.topic, station: p.station, abs: p.abs, col: p.col, slot: joined.slot, kind, amount: p.abs - t, after: joined.after }] : [];
     });

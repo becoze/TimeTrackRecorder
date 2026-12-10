@@ -10,7 +10,7 @@ import {
 } from "../lib/db/activities";
 import type { ActivityObject } from "../lib/models/types";
 import { withoutTags } from "../lib/categories/usage";
-import { DOING_END, canStartDoing, hasStarted } from "../lib/timeline/doing";
+import { DOING_END, canStartDoing, hasStarted, isDoingEnd, keptBend } from "../lib/timeline/doing";
 import { errorText, listStore } from "./listStore";
 import { activityOccupants, aimAt, epochSpan, nearestFreeColumn, newLineLanding, straightIn } from "../lib/timeline/lineColumns";
 import { HOME_HISTORY, forgetDraw, recordStep } from "./canvasHistory";
@@ -174,7 +174,9 @@ function holdMany(patches: { id: number; patch: PositionPatch }[], ownerId: numb
   for (const { id, patch } of patches) {
     const before = next.find((a) => a.id === id);
     if (!before) continue;
-    const after: ActivityObject = { ...before, ...patch };
+    const moved: ActivityObject = { ...before, ...patch };
+    // A running Doing turned by any canvas move keeps its bend (V3.4 T74 Q18): in the step, so redo writes it.
+    const after: ActivityObject = isDoingEnd(moved.end_at) ? { ...moved, ...keptBend(moved, Date.now()) } : moved;
     next = next.map((a) => (a.id === id ? after : a));
     changes.push({ table: "activity", id, before, after });
     if (justCreatedId.value === id) justCreatedId.value = null;
@@ -193,13 +195,8 @@ async function startDoing(id: number, opts: { inPlan: boolean }): Promise<Activi
   if (ao && !canStartDoing(ao, opts)) {
     throw new Error(opts.inPlan ? "A plan member can't be Doing" : "A future activity can't be Doing");
   }
-  // A turned Line keeps its bend where it is: an empty turn_min means "the middle", which would
-  // creep down as the Doing grows (V3.4 T62 Q33b).
-  const keepBend =
-    ao && ao.start_col != null && ao.end_col != null && ao.start_col !== ao.end_col && ao.turn_min == null
-      ? { turn_min: Math.round((Date.parse(ao.end_at) - Date.parse(ao.start_at)) / 120_000) }
-      : {};
-  return update(id, { end_at: DOING_END, ...keepBend }, { record: false });
+  // A turned Line keeps its bend where it is, the middle up to its stored end (V3.4 T62 Q33b).
+  return update(id, { end_at: DOING_END, ...(ao && keptBend(ao, Date.parse(ao.end_at))) }, { record: false });
 }
 
 /** Stop Doing: the activity ends now; one that hasn't started yet becomes a Dot at its start. */
