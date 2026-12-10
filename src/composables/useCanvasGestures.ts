@@ -8,17 +8,22 @@ import {
 import { clampGhostSpineX } from "../lib/timeline/canvasKit/laneGeometry";
 import { finishDrawSpan, manipModeFromZone } from "../lib/timeline/canvasKit/finishSpan";
 import { applyManipPreview } from "../lib/timeline/canvasKit/manipPreview";
+import { stationTraits, type RowFacts } from "../lib/timeline/stationTraits";
 import type {
   Clock,
   DrawPreview,
   HitResult,
   KitHitZone,
+  ManipMode,
   ManipState,
   PersistReason,
   PointerOrigin,
   PrecisionState,
 } from "../lib/timeline/canvasKit/types";
 import type { CreateMethod } from "./useCreateMethod";
+
+/** The station a resize drags. */
+const RESIZED: Partial<Record<ManipMode, "start" | "end">> = { "resize-start": "start", "resize-end": "end" };
 
 export type GestureHost = {
   clock: Clock;
@@ -28,12 +33,11 @@ export type GestureHost = {
   hitTest: (contentX: number, contentY: number) => HitResult | { id: number; zone: "menu" } | null;
   getSpan: (
     id: number,
-  ) => {
+  ) => (RowFacts & {
     startAbs: number;
     endAbs: number;
     originLane: number;
-    keepDoing?: boolean;
-  } | null;
+  }) | null;
   /** Home: drop another AO's in-flight Y settle before grab. */
   onBeginManip?: (id: number) => void;
   /** Home: keep lane springs ticking while the preview moves. */
@@ -60,12 +64,6 @@ export type GestureHost = {
   onSpecialHit?: (id: number, zone: string) => boolean;
   /** Click-without-drag on end/dot. Return true if Home handled. */
   onPendingEndClick?: (id: number, zone: KitHitZone) => Promise<boolean>;
-  /** Doing open end, or a locked plan member: do not start resize-end. */
-  blockEndDrag?: (id: number) => boolean;
-  /** Locked plan member: do not start resize-start. */
-  blockStartDrag?: (id: number) => boolean;
-  /** A plan member's station (V3.4 T65 Q26): its drag moves the column only, never the time. */
-  lockStationTime?: (id: number) => boolean;
   setHoverCursor: (zone: string | null) => void;
   /** After the session mutates scrollTop (edge auto-scroll). */
   onEdgeScroll?: () => void;
@@ -210,11 +208,11 @@ export function useCanvasGestures(host: GestureHost) {
     if (!span) return;
     const isDot = Math.abs(span.endAbs - span.startAbs) < 0.01;
     const mode = manipModeFromZone(zone, isDot);
+    const resized = RESIZED[mode];
     manip.value = {
       id: aoId,
       mode,
-      keepDoing: !!span.keepDoing,
-      timeLocked: (mode === "resize-start" || mode === "resize-end") && !!host.lockStationTime?.(aoId),
+      stationTime: resized ? stationTraits(span, resized).time : "free",
       originStartAbs: span.startAbs,
       originEndAbs: span.endAbs,
       pointerOriginAbs: pointerAbs,
@@ -498,12 +496,10 @@ export function useCanvasGestures(host: GestureHost) {
     }
   }
 
-  /** A Doing's open end or a locked plan member's end can't be dragged. */
+  /** A station whose time is now (a running Doing's end) can't be dragged (T65 Q5). */
   function endLocked(id: number, zone: KitHitZone): boolean {
-    return (
-      (zone === "endpoint-end" && !!host.blockEndDrag?.(id)) ||
-      (zone === "endpoint-start" && !!host.blockStartDrag?.(id))
-    );
+    const span = zone === "endpoint-end" ? host.getSpan(id) : null;
+    return !!span && stationTraits(span, "end").time === "now";
   }
 
   /** Follow the gesture this pointer started. */

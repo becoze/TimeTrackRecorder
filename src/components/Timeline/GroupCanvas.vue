@@ -176,6 +176,7 @@ const shell = useCanvasShell<GroupTemplateMember>({
       endAbs: row.offset_min + row.duration_min,
       uuid: row.uuid,
       keepDoing: false,
+      inPlan: false,
       startCol: row.start_col,
       endCol: row.end_col,
       startSlot: row.start_slot,

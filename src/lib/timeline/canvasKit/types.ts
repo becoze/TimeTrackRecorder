@@ -1,3 +1,5 @@
+import type { StationTime } from "../stationTraits";
+
 export type PersistReason = "create" | "move" | "resize" | "dot";
 
 export type KitHitZone =
@@ -42,10 +44,11 @@ export type ManipMode = "move" | "resize-start" | "resize-end" | "dot";
 export type ManipState = {
   id: number;
   mode: ManipMode;
-  /** Home Doing open-end: persist keeps the sentinel. Sandbox always false. */
-  keepDoing: boolean;
-  /** A plan member's station (V3.4 T65 Q26): its time stays; only its column moves. */
-  timeLocked: boolean;
+  /**
+   * The dragged station's time (V3.4 T74, `stationTraits`): not free, it stays and only its column
+   * moves (a plan member's, T65 Q26). Free for a body or a Dot, which move their whole row.
+   */
+  stationTime: StationTime;
   originStartAbs: number;
   originEndAbs: number;
   pointerOriginAbs: number;

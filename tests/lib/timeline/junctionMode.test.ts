@@ -25,7 +25,7 @@ const span = (startAbs: number, endAbs: number, startCol = 0, endCol = startCol,
   endSlot: 0,
   turnMin,
 });
-const row = (id: number, s: StationSpan, over: Partial<JunctionRow> = {}): JunctionRow => ({ id, span: s, running: false, timesLocked: false, ...over });
+const row = (id: number, s: StationSpan, over: Partial<JunctionRow> = {}): JunctionRow => ({ id, span: s, running: false, inPlan: false, ...over });
 const P = { abs: 600, col: 0 };
 
 describe("members (Q51, Q58; T69 Q36)", () => {
@@ -46,7 +46,7 @@ describe("members (Q51, Q58; T69 Q36)", () => {
     const end = row(1, span(540, 600));
     const start = row(2, span(600, 660));
     expect(junctionFacts(membersAt([end, start], P), true)).toEqual({ on: true, locked: false, nowBlocked: false });
-    expect(junctionFacts(membersAt([end, { ...start, timesLocked: true }], P), false).locked).toBe(true);
+    expect(junctionFacts(membersAt([end, { ...start, inPlan: true }], P), false).locked).toBe(true);
     expect(junctionFacts(membersAt([{ ...end, running: true }, start], P), false).locked).toBe(true);
     expect(junctionFacts(membersAt([end, { ...start, running: true }], P), false)).toEqual({ on: false, locked: false, nowBlocked: true });
   });

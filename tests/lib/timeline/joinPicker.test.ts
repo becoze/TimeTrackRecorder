@@ -19,7 +19,7 @@ const span = (startAbs: number, endAbs: number, col = 0, slot = 0): StationSpan 
   endSlot: slot,
   turnMin: null,
 });
-const row = (id: number, s: StationSpan, over: Partial<JoinRow> = {}): JoinRow => ({ id, span: s, topic: `T${id}`, running: false, timesLocked: false, ...over });
+const row = (id: number, s: StationSpan, over: Partial<JoinRow> = {}): JoinRow => ({ id, span: s, topic: `T${id}`, running: false, inPlan: false, ...over });
 const none = () => false;
 const free = (): Occupant[] => [];
 const offers = (cands: ReturnType<typeof joinCandidates>) => cands.map((c) => `${c.kind}:${c.id}:${c.station}:${c.amount}`);
@@ -27,7 +27,7 @@ const offers = (cands: ReturnType<typeof joinCandidates>) => cands.map((c) => `$
 describe("who may open it (Q31)", () => {
   test("not a station in a junction, not a plan member's, not a running Doing's end", () => {
     const r = row(1, span(600, 660));
-    expect([canPick(r, "start", false), canPick(r, "start", true), canPick({ ...r, timesLocked: true }, "end", false)]).toEqual([true, false, false]);
+    expect([canPick(r, "start", false), canPick(r, "start", true), canPick({ ...r, inPlan: true }, "end", false)]).toEqual([true, false, false]);
     expect([canPick({ ...r, running: true }, "end", false), canPick({ ...r, running: true }, "start", false)]).toEqual([false, true]);
   });
 });

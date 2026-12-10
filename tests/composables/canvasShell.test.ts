@@ -19,8 +19,8 @@ const VH = 1000;
 const PX_PER_MIN = (VH * 3) / 1440;
 const y = (minutes: number) => minutes * PX_PER_MIN;
 
-/** `col`: stored [start, end] columns (V3.4 T62); omitted = not placed (the shell packs it). */
-type Row = { id: number; start: number; end: number; topic: string; col?: [number, number]; slot?: [number, number] };
+/** `col`: stored [start, end] columns (V3.4 T62); omitted = not placed (the shell packs it). `plan`: a plan member. */
+type Row = { id: number; start: number; end: number; topic: string; col?: [number, number]; slot?: [number, number]; plan?: boolean };
 
 /** Bands painted before the test's own (Home paints one per day); none unless a test sets them. */
 const noBands = (_top: number): LaneBand<Row>[] => [];
@@ -188,7 +188,7 @@ function mountShell(rows: Row[], patch: Partial<CanvasShellOptions<Row>> = {}) {
     storedSpan: (id) => {
       const row = rows.find((r) => r.id === id);
       return row
-        ? { startAbs: row.start, endAbs: row.end, uuid: `u${id}`, keepDoing: false, startCol: row.col?.[0] ?? null, endCol: row.col?.[1] ?? null, startSlot: row.slot?.[0] ?? 0, endSlot: row.slot?.[1] ?? 0, turnMin: null }
+        ? { startAbs: row.start, endAbs: row.end, uuid: `u${id}`, keepDoing: false, inPlan: !!row.plan, startCol: row.col?.[0] ?? null, endCol: row.col?.[1] ?? null, startSlot: row.slot?.[0] ?? 0, endSlot: row.slot?.[1] ?? 0, turnMin: null }
         : null;
     },
     persistCreate: async (start, end, aim) => {
@@ -227,6 +227,15 @@ async function dragBody(s: ReturnType<typeof mountShell>, atMinute: number, minu
   s.scroll.move(x, y(atMinute + minutes));
   await s.scroll.up(x, y(atMinute + minutes));
   runFrames(2); // the settle lands, then saves
+  await flush();
+}
+
+/** Press a station at (column, minute), drag to another, release; frames and saves run. */
+async function dragStation(s: ReturnType<typeof mountShell>, from: [number, number], to: [number, number]) {
+  s.scroll.down(laneSpineX(from[0]), y(from[1]));
+  s.scroll.move(laneSpineX(to[0]), y(to[1]));
+  await s.scroll.up(laneSpineX(to[0]), y(to[1]));
+  runFrames(2);
   await flush();
 }
 
@@ -786,14 +795,6 @@ describe("useCanvasShell", () => {
   });
 
   describe("stations (V3.4 T65)", () => {
-    /** Press a station at (column, minute), drag to another, release; frames and saves run. */
-    async function dragStation(s: ReturnType<typeof mountShell>, from: [number, number], to: [number, number]) {
-      s.scroll.down(laneSpineX(from[0]), y(from[1]));
-      s.scroll.move(laneSpineX(to[0]), y(to[1]));
-      await s.scroll.up(laneSpineX(to[0]), y(to[1]));
-      runFrames(2);
-      await flush();
-    }
     const turns: (number | null | undefined)[] = [];
 
     test("a press picks the station; a body press the end; the selection clears it (Q2)", async () => {
@@ -1021,8 +1022,7 @@ describe("useCanvasShell", () => {
     });
 
     test("a plan member's station moves only sideways; its time stays (Q26)", async () => {
-      const s = mountShell([{ id: 1, start: 300, end: 420, topic: "A", col: [0, 0] }], {
-        lockStationTime: () => true,
+      const s = mountShell([{ id: 1, start: 300, end: 420, topic: "A", col: [0, 0], plan: true }], {
         commitSnap: (m, step) => planDragCommit(m, step),
       });
       await dragStation(s, [0, 420], [3, 450]);
@@ -1103,7 +1103,7 @@ describe("useCanvasShell", () => {
     });
 
     test("a plan member: no left column, and the keys move nothing (Q26, Q53)", () => {
-      const s = mount([line], { lockStationTime: () => true });
+      const s = mount([{ ...line, plan: true }]);
       s.shell.onStationKey(key("ArrowUp"));
       expect(s.persisted).toEqual([]);
       expect(s.shell.menus.value?.menus.map((m) => m.left)).toEqual([[], []]);
@@ -1117,7 +1117,7 @@ describe("useCanvasShell", () => {
       scope.stop();
       const running = mount([line], {
         nowAbs: () => 400.4,
-        storedSpan: () => ({ startAbs: 300, endAbs: 400, uuid: "u1", keepDoing: true, startCol: 0, endCol: 0, startSlot: 0, endSlot: 0, turnMin: null }),
+        storedSpan: () => ({ startAbs: 300, endAbs: 400, uuid: "u1", keepDoing: true, inPlan: false, startCol: 0, endCol: 0, startSlot: 0, endSlot: 0, turnMin: null }),
       });
       expect(running.shell.menus.value?.menus.map((m) => m.left)).toEqual([["up", "down", "now"], ["pause"]]);
       running.shell.menuAct("start", "now", false);
@@ -1168,7 +1168,7 @@ describe("useCanvasShell", () => {
       const done: DropCommit[] = [];
       const running = mount([{ ...line, col: [3, 3] }], {
         nowAbs: () => 420.4,
-        storedSpan: () => ({ startAbs: 300, endAbs: 420, uuid: "u1", keepDoing: true, startCol: 3, endCol: 3, startSlot: 0, endSlot: 0, turnMin: null }),
+        storedSpan: () => ({ startAbs: 300, endAbs: 420, uuid: "u1", keepDoing: true, inPlan: false, startCol: 3, endCol: 3, startSlot: 0, endSlot: 0, turnMin: null }),
         persistSettle: async (d) => void done.push(d),
       });
       running.shell.menuAct("start", "autoTurn", false);
@@ -1504,7 +1504,7 @@ describe("useCanvasShell", () => {
         expect(endMenu(s)?.pressed).toEqual([]);
 
         scope.stop();
-        const locked = mountPair(pair(), { lockStationTime: (id) => id === 2 });
+        const locked = mountPair(pair().map((r) => (r.id === 2 ? { ...r, plan: true } : r)));
         expect(endMenu(locked)?.greyed).toEqual(["junction"]);
         locked.shell.menuAct("end", "junction", false);
         locked.scroll.dbl(laneSpineX(0), y(420));
@@ -1787,5 +1787,179 @@ describe("rows entering and leaving (V3.4 T70)", () => {
     rows.splice(0, 1);
     s.shell.rowsPresence({ entered: [], left: [1] });
     expect(s.frame()).not.toContain("A");
+  });
+});
+
+// V3.4 T74 A1 (Q14, TEST-1): what a station may do today, by the kind of row it belongs to, pinned
+// before the readers move onto station traits. Only `kindOptions` says how a canvas tells the shell
+// what a row is; the expectations stay as they are through the swap.
+describe("station rights by row kind (V3.4 T74 A1)", () => {
+  type Kind = "free" | "plan" | "running" | "runningPlan";
+  const KINDS: Kind[] = ["free", "plan", "running", "runningPlan"];
+  const inPlan = (k: Kind) => k === "plan" || k === "runningPlan";
+  const isRunning = (k: Kind) => k === "running" || k === "runningPlan";
+  /** Now, 420.4: a running row's end (420) is now. */
+  const NOW = 420.4;
+
+  /** How a canvas says what row 1 is, as Home does (`TimelineCanvas.vue`: its stored span's facts); every other row is free. */
+  function kindOptions(rows: Row[], kind: Kind): Partial<CanvasShellOptions<Row>> {
+    const of = (id: number): Kind => (id === 1 ? kind : "free");
+    return {
+      storedSpan: (id) => {
+        const row = rows.find((r) => r.id === id);
+        return row
+          ? { startAbs: row.start, endAbs: row.end, uuid: `u${id}`, keepDoing: isRunning(of(id)), inPlan: inPlan(of(id)), startCol: row.col?.[0] ?? null, endCol: row.col?.[1] ?? null, startSlot: 0, endSlot: 0, turnMin: null }
+          : null;
+      },
+      commitSnap: (m, step) => (inPlan(of(m.id)) ? planDragCommit(m, step) : null),
+    };
+  }
+
+  function mountKind(rows: Row[], kind: Kind, patch: Partial<CanvasShellOptions<Row>> = {}) {
+    vi.stubGlobal("document", { querySelector: () => null });
+    scope?.stop();
+    const s = mountShell(rows, { selectedId: () => 1, nowAbs: () => NOW, canPlay: () => true, ...kindOptions(rows, kind), ...patch });
+    s.shell.startLoop();
+    runFrames(1);
+    return s;
+  }
+
+  /** Each kind's result, in KINDS order. */
+  async function byKind<T>(run: (kind: Kind) => T | Promise<T>): Promise<Record<Kind, T>> {
+    const out = {} as Record<Kind, T>;
+    for (const k of KINDS) out[k] = await run(k);
+    return out;
+  }
+
+  const subject = (): Row => ({ id: 1, start: 300, end: 420, topic: "S", col: [0, 0] });
+
+  test("menus: each station's two columns", async () => {
+    const got = await byKind((k) => mountKind([subject()], k).shell.menus.value?.menus.map((m) => [m.station, m.left, m.right]));
+    const right = ["autoTurn", "delete"];
+    expect(got).toEqual({
+      free: [["start", ["up", "down", "now"], right], ["end", ["up", "down", "play", "now"], right]],
+      plan: [["start", [], right], ["end", [], right]],
+      running: [["start", ["up", "down", "now"], right], ["end", ["pause"], right]],
+      runningPlan: [["start", [], right], ["end", ["pause"], right]],
+    });
+  });
+
+  test("menu moves: Now on a start, ↓ on the selected end", async () => {
+    const key = { key: "ArrowDown", shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, preventDefault() {} } as unknown as KeyboardEvent;
+    const got = await byKind((k) => {
+      const s = mountKind([subject()], k);
+      const startLeft = s.shell.menus.value?.menus.find((m) => m.station === "start")?.left ?? [];
+      if (startLeft.includes("now")) s.shell.menuAct("start", "now", false);
+      s.shell.menuPick("end");
+      s.shell.onStationKey(key);
+      return s.persisted;
+    });
+    expect(got).toEqual({
+      free: [{ start: 420, end: 420 }, { start: 300, end: 421 }], // Now past the end merges into a Dot; ↓ is the stored row's
+      plan: [],
+      running: [{ start: 419, end: 420 }], // a minute before now; its end has no ↓
+      runningPlan: [],
+    });
+  });
+
+  test("drags: each station 20 minutes down and 3 columns right", async () => {
+    const got = await byKind(async (k) => {
+      const start = mountKind([subject()], k);
+      await dragStation(start, [0, 300], [3, 320]);
+      const end = mountKind([subject()], k);
+      await dragStation(end, [0, 420], [3, 440]);
+      return { start: [start.persisted, start.settledColumns], end: [end.persisted, end.settledColumns] };
+    });
+    const movedStart = [[{ start: 320, end: 420 }], [{ startCol: 3, endCol: 0, startSlot: 0, endSlot: 0 }]];
+    const sidewaysStart = [[{ start: 300, end: 420 }], [{ startCol: 3, endCol: 0, startSlot: 0, endSlot: 0 }]];
+    const movedEnd = [[{ start: 300, end: 440 }], [{ startCol: 0, endCol: 3, startSlot: 0, endSlot: 0 }]];
+    const sidewaysEnd = [[{ start: 300, end: 420 }], [{ startCol: 0, endCol: 3, startSlot: 0, endSlot: 0 }]];
+    const none = [[], []];
+    expect(got).toEqual({
+      free: { start: movedStart, end: movedEnd },
+      plan: { start: sidewaysStart, end: sidewaysEnd },
+      running: { start: movedStart, end: none },
+      runningPlan: { start: sidewaysStart, end: none },
+    });
+  });
+
+  // The join picker: row 2's end (40) is the only station row 1's start (60) may join, and the other
+  // way round; row 3's start (450) the same for row 1's end (420). Everything else is over 6 hours away.
+  const joinRows = (): Row[] => [
+    { id: 1, start: 60, end: 420, topic: "S", col: [0, 0] },
+    { id: 2, start: 10, end: 40, topic: "P", col: [2, 2] },
+    { id: 3, start: 450, end: 500, topic: "Q", col: [3, 3] },
+  ];
+  async function opens(s: ReturnType<typeof mountShell>, col: number, minute: number): Promise<boolean> {
+    s.scroll.down(laneSpineX(col), y(minute));
+    await s.scroll.up(laneSpineX(col), y(minute));
+    await flush();
+    s.log.length = 0;
+    s.shell.invalidate();
+    runFrames(1);
+    return s.log.includes("strokeStyle=#6b675e"); // the ghosts
+  }
+
+  test("the join picker: from each station, and to it", async () => {
+    const got = await byKind(async (k) => ({
+      fromStart: await opens(mountKind(joinRows(), k), 0, 60),
+      fromEnd: await opens(mountKind(joinRows(), k), 0, 420),
+      toStart: await opens(mountKind(joinRows(), k), 2, 40),
+      toEnd: await opens(mountKind(joinRows(), k), 3, 450),
+    }));
+    expect(got).toEqual({
+      free: { fromStart: true, fromEnd: true, toStart: true, toEnd: true },
+      plan: { fromStart: false, fromEnd: false, toStart: true, toEnd: true }, // offered as a partner today (canon says never)
+      running: { fromStart: true, fromEnd: false, toStart: true, toEnd: false },
+      runningPlan: { fromStart: false, fromEnd: false, toStart: true, toEnd: false },
+    });
+  });
+
+  // Junctions at both of row 1's stations: row 2 ends at its start, row 3 starts at its end.
+  const junctionRows = (): Row[] => [
+    subject(),
+    { id: 2, start: 200, end: 300, topic: "J", col: [0, 0] },
+    { id: 3, start: 420, end: 480, topic: "K", col: [0, 0] },
+  ];
+
+  test("junction mode: the toggle, greyed when locked; with the start's mode on, what greys", async () => {
+    const got = await byKind((k) => {
+      const s = mountKind(junctionRows(), k);
+      const before = s.shell.menus.value?.menus.map((m) => [m.station, m.left, m.greyed]);
+      s.shell.menuAct("start", "junction", false);
+      runFrames(1);
+      const on = s.shell.menus.value?.menus.find((m) => m.station === "start");
+      return { before, startOn: [on?.pressed, on?.greyed] };
+    });
+    expect(got).toEqual({
+      free: {
+        before: [["start", ["up", "down", "now", "junction"], []], ["end", ["up", "down", "play", "now", "junction"], []]],
+        startOn: [["junction"], ["autoTurn", "delete"]],
+      },
+      plan: {
+        before: [["start", ["junction"], ["junction"]], ["end", ["junction"], ["junction"]]],
+        startOn: [[], ["junction"]],
+      },
+      running: {
+        before: [["start", ["up", "down", "now", "junction"], []], ["end", ["pause", "junction"], ["junction"]]],
+        startOn: [["junction"], ["autoTurn", "delete", "now"]],
+      },
+      runningPlan: {
+        before: [["start", ["junction"], ["junction"]], ["end", ["pause", "junction"], ["junction"]]],
+        startOn: [[], ["junction"]],
+      },
+    });
+  });
+
+  test("Auto turn: the Line placed by Compact metro; a running end stays", async () => {
+    const got = await byKind((k) => {
+      const settled: DropCommit[] = [];
+      const s = mountKind([{ ...subject(), col: [3, 3] }], k, { persistSettle: async (d) => void settled.push(d) });
+      s.shell.menuAct("start", "autoTurn", false);
+      return settled.map((d) => d.columns);
+    });
+    const placed = [{ startCol: 0, endCol: 0, startSlot: 0, endSlot: 0 }];
+    const endKept = [{ startCol: 0, endCol: 3, startSlot: 0, endSlot: 0 }];
+    expect(got).toEqual({ free: placed, plan: placed, running: endKept, runningPlan: endKept });
   });
 });

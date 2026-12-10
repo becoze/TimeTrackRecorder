@@ -6,18 +6,15 @@
 import { partsOf, slotsNear, type Occupant } from "./lineColumns";
 import { linePath, type Pt } from "./linePath";
 import { placeStation, type StationKey, type StationSpan } from "./stationMoves";
+import { stationTraits, type RowFacts } from "./stationTraits";
 
 export type JoinKind = "chain" | "same";
 
 /** A row on the canvas as the picker reads it. */
-export interface JoinRow {
+export interface JoinRow extends RowFacts {
   id: number;
   span: StationSpan;
   topic: string;
-  /** A running Doing: its end is now (Q13). */
-  running: boolean;
-  /** A plan member: its times are the plan's (Q26). */
-  timesLocked: boolean;
 }
 
 /** One offer: the partner's station, where the clicked station would land, and how far it moves. */
@@ -53,9 +50,9 @@ function stationsOf(r: JoinRow): { station: StationKey; abs: number; col: number
   ];
 }
 
-/** May this station open the picker (Q31): not in a junction, not a plan member's, not a running Doing's end. */
+/** May this station open the picker (Q31): not in a junction, and its traits let it join (V3.4 T74 Q13). */
 export function canPick(row: JoinRow, station: StationKey, inJunction: boolean): boolean {
-  return !inJunction && !row.timesLocked && !(row.running && station === "end");
+  return !inJunction && stationTraits(row, station).join;
 }
 
 /**
@@ -107,7 +104,7 @@ export function joinCandidates(
   const offersOf = (r: JoinRow): JoinCandidate[] =>
     stationsOf(r).flatMap((p) => {
       const kind = kindOf(station, t, p.station, p.abs);
-      const out = !kind || Math.abs(p.abs - t) > WINDOW_MIN || inJunction(r.id, p.station) || (r.running && p.station === "end");
+      const out = !kind || Math.abs(p.abs - t) > WINDOW_MIN || inJunction(r.id, p.station) || stationTraits(r, p.station).time === "now";
       const joined = out ? null : joinedAt(row, station, p.abs, p.col, p.slot, othersAt(p.abs));
       return kind && joined ? [{ id: r.id, topic: r.topic, station: p.station, abs: p.abs, col: p.col, slot: joined.slot, kind, amount: p.abs - t, after: joined.after }] : [];
     });

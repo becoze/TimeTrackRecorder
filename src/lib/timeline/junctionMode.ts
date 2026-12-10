@@ -8,6 +8,7 @@
 // Plain maths on the members' spans; the shell holds the results as one step (CP-31).
 import { partsOf, type Occupant } from "./lineColumns";
 import { placeStation, type StationKey, type StationSpan } from "./stationMoves";
+import { holdLimit, stationTraits, type RowFacts } from "./stationTraits";
 
 /** Where a junction is: its minute (absolute) and its column. */
 export interface JunctionPoint {
@@ -16,13 +17,9 @@ export interface JunctionPoint {
 }
 
 /** A row on the canvas as junction mode reads it. */
-export interface JunctionRow {
+export interface JunctionRow extends RowFacts {
   id: number;
   span: StationSpan;
-  /** A running Doing: its end is now (Q13). */
-  running: boolean;
-  /** A plan member: its times are the plan's (Q26). */
-  timesLocked: boolean;
 }
 
 /** One member: its row and the station it has at the point. */
@@ -62,17 +59,20 @@ export function membersAt(rows: JunctionRow[], p: JunctionPoint): JunctionMember
 export interface JunctionFacts {
   /** The mode is on for this junction. */
   on: boolean;
-  /** The toggle is greyed: a plan member, or a running Doing's end, is in it. */
+  /** The toggle is greyed: a station whose time isn't free (a plan member's, a running Doing's end) is in it. */
   locked: boolean;
-  /** Now is greyed: a running Doing's start is in it, so its end is now. */
+  /** Now is greyed: a start whose end is now (a running Doing's) is in it. */
   nowBlocked: boolean;
 }
+
+/** The row's end moves with the clock (a running Doing's). */
+const endIsNow = (r: RowFacts) => stationTraits(r, "end").time === "now";
 
 export function junctionFacts(members: JunctionMember[], on: boolean): JunctionFacts {
   return {
     on,
-    locked: members.some((m) => m.timesLocked || (m.running && m.station === "end")),
-    nowBlocked: members.some((m) => m.running && m.station === "start"),
+    locked: members.some((m) => stationTraits(m, m.station).time !== "free"),
+    nowBlocked: members.some((m) => m.station === "start" && endIsNow(m)),
   };
 }
 
@@ -90,9 +90,10 @@ export function clampShift(members: JunctionMember[], delta: number, limits: { m
       lo = Math.max(lo, limits.min - startAbs);
       hi = Math.min(hi, limits.max - startAbs);
     } else if (m.station === "start") {
-      const end = m.running && limits.now != null ? limits.now : endAbs;
+      // Never cross a held end (V3.4 T74 Q13): a now end at now; else the Line's own end.
+      const latest = holdLimit(m, "start", endAbs, limits.now, JUNCTION_MIN_LEN) ?? endAbs - JUNCTION_MIN_LEN;
       lo = Math.max(lo, limits.min - startAbs);
-      hi = Math.min(hi, end - JUNCTION_MIN_LEN - startAbs);
+      hi = Math.min(hi, latest - startAbs);
     } else {
       lo = Math.max(lo, startAbs + JUNCTION_MIN_LEN - endAbs);
       hi = Math.min(hi, limits.max - endAbs);
@@ -141,7 +142,7 @@ export function clampCarry(members: JunctionMember[], delta: number, limits: { m
   let hi = Infinity;
   for (const m of members) {
     lo = Math.max(lo, limits.min - m.span.startAbs);
-    if (m.running && limits.now != null) hi = Math.min(hi, limits.now - JUNCTION_MIN_LEN - m.span.startAbs);
+    if (endIsNow(m) && limits.now != null) hi = Math.min(hi, limits.now - JUNCTION_MIN_LEN - m.span.startAbs);
     else hi = Math.min(hi, limits.max - m.span.endAbs);
   }
   const allowed = Math.min(hi, Math.max(lo, delta));
@@ -155,7 +156,7 @@ export function clampCarry(members: JunctionMember[], delta: number, limits: { m
 export function carryBy(members: JunctionMember[], delta: number, cols: number): GroupMove[] {
   return members.map((m) => {
     const s = m.span;
-    const endAbs = m.running ? s.endAbs : s.endAbs + delta;
+    const endAbs = endIsNow(m) ? s.endAbs : s.endAbs + delta;
     const after = { ...s, startAbs: s.startAbs + delta, endAbs, startCol: s.startCol + cols, endCol: s.endCol + cols };
     return { id: m.id, before: s, after };
   });

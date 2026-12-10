@@ -12,7 +12,7 @@ import type { Clock, ManipState } from "./types";
 
 /** The previewed range for the pointer at `curAbs`, per mode (written onto `manip`). */
 function previewRange(manip: ManipState, clock: Clock, curAbs: number): void {
-  if (manip.timeLocked) {
+  if (manip.stationTime !== "free") {
     manip.previewStartAbs = manip.originStartAbs;
     manip.previewEndAbs = manip.originEndAbs;
     return;

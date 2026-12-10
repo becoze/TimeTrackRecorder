@@ -22,8 +22,7 @@ const clock: Clock = {
 const manip = (patch: Partial<ManipState>): ManipState => ({
   id: 1,
   mode: "move",
-  keepDoing: false,
-  timeLocked: false,
+  stationTime: "free",
   originStartAbs: 600,
   originEndAbs: 660,
   pointerOriginAbs: 620,

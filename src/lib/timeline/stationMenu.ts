@@ -3,17 +3,14 @@
 // results into a held move (T68), the component draws the buttons (T64's pick: A · Bare, Auto, centred).
 import type { JunctionFacts } from "./junctionMode";
 import { placeStation, type StationKey, type StationSpan } from "./stationMoves";
+import { stationTraits, type RowFacts } from "./stationTraits";
 
 /** A menu button, in the order it shows (T64 Q15); `junction` toggles junction mode (Q27a); `straighten` (T66 Q18); `autoTurn` (T67 Q6); `delete` (V3.4 T70 Q2). */
 export type MenuAction = "up" | "down" | "play" | "pause" | "now" | "straighten" | "autoTurn" | "spread-up" | "spread-down" | "junction" | "delete";
 
 /** What a station's menus depend on. */
-export interface MenuFacts {
+export interface MenuFacts extends RowFacts {
   station: StationKey;
-  /** A plan member: its times are the plan's (Q26). */
-  timesLocked: boolean;
-  /** The row is a running Doing: its end is now (Q13). */
-  running: boolean;
   /** Home: a clock for Now and Doing for play / pause; the sandbox has neither (Q10). */
   clock: boolean;
   /** Doing may start here (`canStartDoing`): no play on a future activity or a plan member (Q15). */
@@ -38,15 +35,18 @@ export interface MenuColumns {
  * The grip left it (T70 Q1).
  */
 function rightColumn(f: MenuFacts): MenuAction[] {
-  if (f.station === "dot") return f.timesLocked ? ["delete"] : ["spread-up", "spread-down", "delete"];
+  // Spread changes a Dot's time: only when its time is free.
+  if (f.station === "dot") return stationTraits(f, "dot").time === "free" ? ["spread-up", "spread-down", "delete"] : ["delete"];
   return f.turned ? ["straighten", "autoTurn", "delete"] : ["autoTurn", "delete"];
 }
 
 function baseColumns(f: MenuFacts): { left: MenuAction[]; right: MenuAction[] } {
   const right = rightColumn(f);
-  // A Doing can always be stopped, a plan member's too (its times stay the plan's).
-  if (f.running && f.station === "end") return { left: ["pause"], right };
-  if (f.timesLocked) return { left: [], right };
+  // A station's left column moves its time (V3.4 T74 Q13): at now it offers only pause (a Doing can
+  // always be stopped, a plan member's too); the plan's time, nothing.
+  const time = stationTraits(f, f.station).time;
+  if (time === "now") return { left: ["pause"], right };
+  if (time === "plan") return { left: [], right };
   const left: MenuAction[] = ["up", "down"];
   if (f.clock && f.station !== "start" && f.canPlay) left.push("play");
   if (f.clock) left.push("now");
@@ -74,7 +74,7 @@ export function nudgeMinutes(action: "up" | "down", shift: boolean): number {
   return (action === "up" ? -1 : 1) * (shift ? 5 : 1);
 }
 
-/** How far a move may go: the canvas's clock, and a running Doing's start a minute before now (Q13). */
+/** How far a move may go: the canvas's clock, and a start before a held end (`holdLimit`; a running Doing's a minute before now, Q13). */
 export interface MoveLimits {
   min: number;
   max: number;
@@ -83,8 +83,8 @@ export interface MoveLimits {
 
 /**
  * One station to `abs` (Q13, Q19, Q20). A Dot moves whole. A station reaching or crossing the other
- * merges the Line into a Dot there, in the column of the station that stayed; a running Doing's
- * start stops a minute before now and never merges. Otherwise the bend rules of a drop (Q6, Q7).
+ * merges the Line into a Dot there, in the column of the station that stayed; a start with a
+ * `latestStart` (its end held) stops there and never merges. Otherwise the bend rules of a drop (Q6, Q7).
  */
 export function moveStation(span: StationSpan, station: StationKey, abs: number, limits: MoveLimits): StationSpan {
   const t = Math.min(limits.max, Math.max(limits.min, abs));

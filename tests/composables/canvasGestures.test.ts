@@ -10,7 +10,7 @@ import type { HitResult } from "../../src/lib/timeline/canvasKit/types";
 type Hit = HitResult | { id: number; zone: "menu" } | null;
 
 /** Content y = minutes (1 px per minute), canvas starts at client (0, 0), 400 × 1000 view. */
-function setup(opts: { method?: CreateMethod; hit?: (x: number, y: number) => Hit; noEl?: boolean; reject?: boolean; blockEnd?: boolean } = {}) {
+function setup(opts: { method?: CreateMethod; hit?: (x: number, y: number) => Hit; noEl?: boolean; reject?: boolean; running?: boolean } = {}) {
   const log: string[] = [];
   const classes = new Set<string>();
   const el = {
@@ -37,7 +37,7 @@ function setup(opts: { method?: CreateMethod; hit?: (x: number, y: number) => Hi
     precisionBusy: ref(false),
     getScrollEl: () => (opts.noEl ? null : (el as unknown as HTMLElement)),
     hitTest: (x, y) => (opts.hit ? opts.hit(x, y) : null),
-    getSpan: (id) => (id === 404 ? null : { startAbs: 300, endAbs: id === 2 ? 300 : 400, originLane: 0 }),
+    getSpan: (id) => (id === 404 ? null : { startAbs: 300, endAbs: id === 2 ? 300 : 400, originLane: 0, running: !!opts.running, inPlan: false }),
     onBeginManip: (id) => log.push(`beginManip ${id}`),
     onManipPreview: () => log.push("manipPreview"),
     persist: async () => undefined,
@@ -51,7 +51,6 @@ function setup(opts: { method?: CreateMethod; hit?: (x: number, y: number) => Hi
       log.push(`special ${id} ${zone}`);
       return true;
     },
-    blockEndDrag: opts.blockEnd ? () => true : undefined,
     setHoverCursor: (zone) => log.push(`cursor ${zone}`),
   };
   const g = useCanvasGestures(host);
@@ -168,7 +167,7 @@ describe("onPointerMove: T43 gap cases", () => {
 
   test("a pending end click: small moves wait; a drag starts a resize unless the end is blocked", async () => {
     const free = setup({ hit: () => ({ id: 1, zone: "endpoint-end" }) });
-    const blocked = setup({ hit: () => ({ id: 1, zone: "endpoint-end" }), blockEnd: true });
+    const blocked = setup({ hit: () => ({ id: 1, zone: "endpoint-end" }), running: true }); // a running Doing: its end is now
     const dot = setup({ hit: () => ({ id: 2, zone: "dot" }) });
     const gone = setup({ hit: () => ({ id: 404, zone: "dot" }) });
     expect(await seq([

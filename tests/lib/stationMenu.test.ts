@@ -14,14 +14,14 @@ import {
 } from "../../src/lib/timeline/stationMenu";
 import type { StationSpan } from "../../src/lib/timeline/stationMoves";
 
-const home: Omit<MenuFacts, "station"> = { timesLocked: false, running: false, clock: true, canPlay: true };
+const home: Omit<MenuFacts, "station"> = { inPlan: false, running: false, clock: true, canPlay: true };
 const line: StationSpan = { startAbs: 600, endAbs: 660, startCol: 0, endCol: 0, startSlot: 0, endSlot: 0, turnMin: null };
 const turned: StationSpan = { startAbs: 600, endAbs: 720, startCol: 0, endCol: 2, startSlot: 0, endSlot: 0, turnMin: 30 };
 const limits = { min: 0, max: 10_000 };
 
 describe("menuColumns (Q9, Q10, Q12, Q13, Q15, Q16)", () => {
   test("no grip; Delete last on every station's right column, a plan member's Dot too (V3.4 T70 Q1, Q2)", () => {
-    const facts: Omit<MenuFacts, "station">[] = [home, { ...home, turned: true }, { ...home, timesLocked: true }, { ...home, running: true }];
+    const facts: Omit<MenuFacts, "station">[] = [home, { ...home, turned: true }, { ...home, inPlan: true }, { ...home, running: true }];
     for (const f of facts) {
       for (const station of ["start", "end", "dot"] as const) {
         const right = menuColumns({ ...f, station }).right;
@@ -29,7 +29,7 @@ describe("menuColumns (Q9, Q10, Q12, Q13, Q15, Q16)", () => {
         expect(right).not.toContain("grip");
       }
     }
-    expect(menuColumns({ ...home, station: "dot", timesLocked: true }).right).toEqual(["delete"]);
+    expect(menuColumns({ ...home, station: "dot", inPlan: true }).right).toEqual(["delete"]);
   });
 
   test("Home: the order of T64 Q15; play on an end and a Dot, never a start", () => {
@@ -45,7 +45,7 @@ describe("menuColumns (Q9, Q10, Q12, Q13, Q15, Q16)", () => {
 
   test("Straighten on a turned Line's start and end, a plan member's and a running end's too; never a Dot (T66 Q18, Q42)", () => {
     expect(menuColumns({ ...home, station: "start", turned: true }).right).toEqual(["straighten", "autoTurn", "delete"]);
-    expect(menuColumns({ ...home, station: "end", turned: true, timesLocked: true }).right).toEqual(["straighten", "autoTurn", "delete"]);
+    expect(menuColumns({ ...home, station: "end", turned: true, inPlan: true }).right).toEqual(["straighten", "autoTurn", "delete"]);
     expect(menuColumns({ ...home, station: "end", turned: true, running: true }).right).toEqual(["straighten", "autoTurn", "delete"]);
     expect(menuColumns({ ...home, station: "dot", turned: true }).right).toEqual(["spread-up", "spread-down", "delete"]);
   });
@@ -56,15 +56,15 @@ describe("menuColumns (Q9, Q10, Q12, Q13, Q15, Q16)", () => {
 
   test("a running Doing: its end shows pause alone, a plan member's too; its start keeps ▲ / ▼ and Now", () => {
     expect(menuColumns({ ...home, station: "end", running: true })).toEqual({ left: ["pause"], right: ["autoTurn", "delete"], greyed: [], pressed: [] });
-    expect(menuColumns({ ...home, station: "end", running: true, timesLocked: true })).toEqual({ left: ["pause"], right: ["autoTurn", "delete"], greyed: [], pressed: [] });
+    expect(menuColumns({ ...home, station: "end", running: true, inPlan: true })).toEqual({ left: ["pause"], right: ["autoTurn", "delete"], greyed: [], pressed: [] });
     expect(menuColumns({ ...home, station: "start", running: true }).left).toEqual(["up", "down", "now"]);
   });
 
   test("a plan member: no left column, no Spread; a Line's stations keep Auto turn (columns only, T67 Q6)", () => {
     for (const station of ["start", "end"] as const) {
-      expect(menuColumns({ ...home, station, timesLocked: true })).toEqual({ left: [], right: ["autoTurn", "delete"], greyed: [], pressed: [] });
+      expect(menuColumns({ ...home, station, inPlan: true })).toEqual({ left: [], right: ["autoTurn", "delete"], greyed: [], pressed: [] });
     }
-    expect(menuColumns({ ...home, station: "dot", timesLocked: true })).toEqual({ left: [], right: ["delete"], greyed: [], pressed: [] });
+    expect(menuColumns({ ...home, station: "dot", inPlan: true })).toEqual({ left: [], right: ["delete"], greyed: [], pressed: [] });
   });
 
   test("the sandbox: no clock, so no Now and no play / pause", () => {
@@ -87,7 +87,7 @@ describe("the junction-mode toggle (Q27b, Q36, Q41, Q52, Q61, Q64)", () => {
       greyed: [],
       pressed: [],
     });
-    expect(menuColumns({ ...home, station: "start", timesLocked: true, junction: { ...off, locked: true } })).toEqual({
+    expect(menuColumns({ ...home, station: "start", inPlan: true, junction: { ...off, locked: true } })).toEqual({
       left: ["junction"],
       right: ["autoTurn", "delete"],
       greyed: ["junction"],

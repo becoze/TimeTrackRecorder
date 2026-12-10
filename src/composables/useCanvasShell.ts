@@ -44,6 +44,7 @@ import { prefersReducedMotion } from "../lib/timeline/spring";
 import { dayHeightPx, hourHeightPx, hourLabelStep, showHalfHourTicks, snapStepFor } from "../lib/timeline/timeMath";
 import { registerCreateAbort } from "../lib/desktop/homeBack";
 import { bendAbs, placeStation, stationOfZone, type DropCommit, type StationColumns, type StationKey, type StationSpan } from "../lib/timeline/stationMoves";
+import { stationTraits, type RowFacts } from "../lib/timeline/stationTraits";
 import { MENU_LABEL_SHIFT_PX, type MenuAction } from "../lib/timeline/stationMenu";
 import { canPick, ghostPath, joinCandidates, type JoinCandidate, type JoinKind, type JoinRow } from "../lib/timeline/joinPicker";
 import { GHOST_DIM, ghostAt, paintGhostLines, paintGhostRings, type GhostPaint } from "../lib/timeline/canvasKit/joinGhosts";
@@ -89,8 +90,10 @@ export interface StoredSpan {
   startAbs: number;
   endAbs: number;
   uuid: string;
-  /** Home Doing: the open end survives a move. */
+  /** Home Doing: the open end survives a move; its end's time is now (V3.4 T74). */
   keepDoing: boolean;
+  /** A plan member: its stations' times are the plan's (V3.4 T65 Q26, T74 Q21). */
+  inPlan: boolean;
   /** Stored station columns (V3.4 T62); null = not placed yet. */
   startCol: number | null;
   endCol: number | null;
@@ -118,6 +121,9 @@ export type MenuHit = { id: number; zone: "menu" };
 
 /** The create ghost's key in the motion core: no row has it (V3.4 T73 Q9). */
 const GHOST_ID = -1;
+
+/** A row's position alone, without what the canvas knows of the row (its facts). */
+const spanOnly = ({ startAbs, endAbs, startCol, endCol, startSlot, endSlot, turnMin }: StationSpan): StationSpan => ({ startAbs, endAbs, startCol, endCol, startSlot, endSlot, turnMin });
 
 /** A new Line's two points as they were put: the first (`startAbs`, `fromX`), then the second (`endAbs`, `toX`). */
 export interface CreatePoints {
@@ -167,9 +173,6 @@ export interface CanvasShellOptions<R> {
   /** Hit tested before the activities (Home's mini menu button). */
   hitFirst?: (contentX: number, contentY: number) => MenuHit | null;
   onSpecialHit?: GestureHost["onSpecialHit"];
-  blockEndDrag?: GestureHost["blockEndDrag"];
-  blockStartDrag?: GestureHost["blockStartDrag"];
-  lockStationTime?: GestureHost["lockStationTime"];
   rejectCreateAt?: GestureHost["rejectCreateAt"];
   /** Keep painting every frame (Home: a Doing charge is live). */
   keepDrawing?: () => boolean;
@@ -271,7 +274,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     const ids = new Set([...opts.bands.bandAtAbs(abs).entries, ...opts.bands.bandAtAbs(abs - 1).entries].map((en) => en.id));
     return [...ids].flatMap((id) => {
       const span = stationSpanOf(id);
-      return span ? [{ id, span, running: span.running, timesLocked: !!opts.lockStationTime?.(id) }] : [];
+      return span ? [{ id, span, running: span.running, inPlan: span.inPlan }] : [];
     });
   }
 
@@ -364,7 +367,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     for (const at of [abs - 360, abs, abs + 360]) for (const en of opts.bands.bandAtAbs(at).entries) entries.set(en.id, en);
     return [...entries.values()].flatMap((en) => {
       const span = stationSpanOf(en.id);
-      return span ? [{ id: en.id, span, topic: en.topic || "untitled", running: span.running, timesLocked: !!opts.lockStationTime?.(en.id) }] : [];
+      return span ? [{ id: en.id, span, topic: en.topic || "untitled", running: span.running, inPlan: span.inPlan }] : [];
     });
   }
 
@@ -546,8 +549,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
       const s = stationSpanOf(id);
       if (!s) return [];
       const inScope = s.startAbs <= range.to && s.endAbs >= range.from && !overnight(s);
-      const span: StationSpan = { startAbs: s.startAbs, endAbs: s.endAbs, startCol: s.startCol, endCol: s.endCol, startSlot: s.startSlot, endSlot: s.endSlot, turnMin: s.turnMin };
-      return [{ id, span, pinned: !inScope }];
+      return [{ id, span: spanOnly(s), pinned: !inScope }];
     });
   }
 
@@ -938,7 +940,8 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
       startAbs: stored.startAbs,
       endAbs: stored.endAbs,
       originLane: lane ?? 0,
-      keepDoing: stored.keepDoing,
+      running: stored.keepDoing,
+      inPlan: stored.inPlan,
     };
   }
 
@@ -1201,9 +1204,6 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     },
     onManipPreview: () => motion.ensureMotionLoop(),
     onSpecialHit: opts.onSpecialHit,
-    blockEndDrag: opts.blockEndDrag,
-    blockStartDrag: opts.blockStartDrag,
-    lockStationTime: opts.lockStationTime,
     viewOnly: () => stylePreview.value != null,
     setHoverCursor,
     onEdgeScroll: () => {
@@ -1240,6 +1240,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
       endSlot: s.endSlot,
       turnMin: s.turnMin,
       running: s.keepDoing,
+      inPlan: s.inPlan,
     };
   }
 
@@ -1264,10 +1265,10 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
    * pinned, so its junction stations stay; a running Doing's end stays too, held by a pinned Dot there.
    * One held move, "Auto turn for [AO]"; nothing to change, no step.
    */
-  function autoTurn(id: number, before: StationSpan & { running: boolean }) {
-    const { running, ...span } = before;
+  function autoTurn(id: number, before: StationSpan & RowFacts) {
+    const span = spanOnly(before);
     const rows: SortRow[] = sortRows({ from: span.startAbs, to: span.endAbs }).map((r) => (r.id === id ? { id, span, pinned: false } : { ...r, pinned: true }));
-    if (running) rows.push({ id: -1, span: { ...span, startAbs: span.endAbs, startCol: span.endCol, startSlot: span.endSlot, turnMin: null }, pinned: true });
+    if (stationTraits(before, "end").time === "now") rows.push({ id: -1, span: { ...span, startAbs: span.endAbs, startCol: span.endCol, startSlot: span.endSlot, turnMin: null }, pinned: true });
     const move = styleById(lastCurve.value).run(rows).find((m) => m.id === id);
     if (move) persistMove(id, span, move.after, { menuVerb: "autoTurn" });
   }
@@ -1279,7 +1280,6 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     },
     pick: pickStation,
     span: stationSpanOf,
-    timesLocked: (id) => !!opts.lockStationTime?.(id),
     range: () => ({ min: 0, max: opts.clock.maxAbs() }),
     nowAbs: opts.nowAbs,
     canPlay: opts.canPlay,

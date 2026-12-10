@@ -16,6 +16,7 @@ import {
 } from "../lib/timeline/stationMenu";
 import type { JunctionFacts } from "../lib/timeline/junctionMode";
 import { isStraight, type StationKey, type StationSpan } from "../lib/timeline/stationMoves";
+import { holdLimit, type RowFacts } from "../lib/timeline/stationTraits";
 
 /** One station's menus as drawn: where its ring is (view px), its two columns, the greyed and pressed buttons. */
 export interface StationMenuView {
@@ -44,10 +45,8 @@ export interface StationMenusHost {
   selected(): { id: number; station: StationKey } | null;
   /** Makes a station the selected one (Q47, Tab). */
   pick(id: number, station: StationKey): void;
-  /** A row's position now, columns resolved; `running`: a Doing whose end is now. */
-  span(id: number): (StationSpan & { running: boolean }) | null;
-  /** A plan member: its times are the plan's (Q26). */
-  timesLocked(id: number): boolean;
+  /** A row's position now, columns resolved, with what the canvas knows of the row (V3.4 T74). */
+  span(id: number): (StationSpan & RowFacts) | null;
   /** The canvas's clock range, absolute minutes. */
   range(): { min: number; max: number };
   /** Home's now (absolute minutes); absent in the sandbox, which has no Now and no Doing (Q10). */
@@ -65,7 +64,7 @@ export interface StationMenusHost {
   /** Straighten (T66 Q18): the row's Line into one column, one held move. */
   straighten?: (id: number, before: StationSpan) => void;
   /** Auto turn (T67 Q6, Q21): the row's Line placed by the Curve button's style, one held move. */
-  autoTurn?: (id: number, before: StationSpan & { running: boolean }) => void;
+  autoTurn?: (id: number, before: StationSpan & RowFacts) => void;
 }
 
 const atStation = (span: StationSpan, station: StationKey) => (station === "end" ? span.endAbs : span.startAbs);
@@ -74,10 +73,10 @@ export function createStationMenus(host: StationMenusHost) {
   const view = shallowRef<MenusView | null>(null);
   let viewKey = "";
 
-  function facts(id: number, station: StationKey, span: StationSpan & { running: boolean }): MenuFacts {
+  function facts(id: number, station: StationKey, span: StationSpan & RowFacts): MenuFacts {
     return {
       station,
-      timesLocked: host.timesLocked(id),
+      inPlan: span.inPlan,
       running: span.running,
       turned: !isStraight(span),
       clock: host.nowAbs != null,
@@ -119,10 +118,12 @@ export function createStationMenus(host: StationMenusHost) {
   }
 
   /** A station's move: ▲ / ▼ by `minutes`, or to `abs` (Now). */
-  function moveTo(id: number, station: StationKey, span: StationSpan & { running: boolean }, abs: number) {
+  function moveTo(id: number, station: StationKey, span: StationSpan & RowFacts, abs: number) {
     const { min, max } = host.range();
     const now = host.nowAbs?.();
-    const latestStart = span.running && station === "start" && now != null ? Math.floor(now) - 1 : undefined;
+    const minute = now == null ? undefined : Math.floor(now);
+    // Never cross a held end: a minute short of it (Q13; V3.4 T74 Q19).
+    const latestStart = station === "start" ? (holdLimit(span, "start", span.endAbs, minute, 1) ?? undefined) : undefined;
     const after = moveStation(span, station, abs, { min, max, latestStart });
     host.persist(id, span, after);
   }
