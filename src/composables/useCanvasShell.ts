@@ -13,6 +13,7 @@ import type { CreateMethod } from "./useCreateMethod";
 import { buildLoadInRoster, createAxisLoadIn } from "../lib/timeline/canvasKit/axisLoadIn";
 import type { BandSource, CanvasEntry, LaneBand } from "../lib/timeline/canvasKit/bands";
 import { readCanvasColours, type CanvasColours } from "../lib/timeline/canvasKit/colours";
+import { canvasPaper } from "../lib/timeline/canvasKit/font";
 import { paintPreviewFrame, paintPreviewWatermark } from "../lib/timeline/canvasKit/previewMarks";
 import { hitTestSpans } from "../lib/timeline/canvasKit/hitTest";
 import { columnAtSpineX } from "../lib/timeline/canvasKit/laneSnap";
@@ -48,7 +49,7 @@ import type { RowFacts } from "../lib/timeline/stationTraits";
 import { MENU_LABEL_SHIFT_PX, type MenuAction } from "../lib/timeline/stationMenu";
 import { canPick, ghostPath, joinCandidates, type JoinCandidate, type JoinKind, type JoinRow } from "../lib/timeline/joinPicker";
 import { GHOST_DIM, ghostAt, paintGhostLines, paintGhostRings, type GhostPaint } from "../lib/timeline/canvasKit/joinGhosts";
-import { RING_R } from "../lib/timeline/canvasKit/stationLooks";
+import { capsuleReach, RING_R, STACK_STEP } from "../lib/timeline/canvasKit/stationLooks";
 import { bendCentreY, distanceToPath, linePath, type Pt } from "../lib/timeline/linePath";
 import { formatAmount } from "../lib/history/stepName";
 import type { StepHint } from "../lib/history/step";
@@ -378,8 +379,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     const rows = joinRowsNear(station === "end" ? span.endAbs : span.startAbs);
     const row = rows.find((r) => r.id === id);
     if (!row || !canPick(row, station, junctionOf(id, station) != null)) return;
-    const inJunction = (rid: number, st: StationKey) => junctionOf(rid, st) != null;
-    const candidates = joinCandidates(row, station, rows, inJunction, (at) => occupantsOf(opts.bands.bandAtAbs(at), id));
+    const candidates = joinCandidates(row, station, rows, (at) => occupantsOf(opts.bands.bandAtAbs(at), id));
     joinPicker.value = candidates.length > 0 ? { id, station, candidates } : null;
     joinHover.value = -1;
     joinChoice.value = null;
@@ -430,6 +430,23 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     return { paths, at, onStation: Math.hypot(at.x - from.x, at.y - from.y) <= RING_R + 4 };
   }
 
+  /**
+   * A junction offer across slots (V3.4 T76 Q11 a): the junction as it will be after the join, view px:
+   * each slot's dots in its members' colours (the joined station's Paper, its Grey dot drawn apart);
+   * none for a station or one slot (its ring).
+   */
+  function junctionPreview(c: JoinCandidate, end: Pt, frame: PaintFrame): GhostPaint["junction"] {
+    const stacks = c.junction?.stacks;
+    if (!stacks || stacks.length < 2) return undefined;
+    const entries = opts.bands.bandAtAbs(c.abs).entries;
+    const colourOf = (id: number | null) => (id == null ? canvasPaper() : entries.find((en) => en.id === id)?.colour || frame.c.accent);
+    const x = (slot: number) => stationX(c.col, slot);
+    const mine = stacks.find((st) => st.ids.includes(null))!;
+    const dot = { x: x(mine.slot), y: end.y + (mine.ids.indexOf(null) - (mine.ids.length - 1) / 2) * STACK_STEP };
+    const slots = stacks.map((st) => ({ x: x(st.slot), colours: st.ids.map(colourOf) }));
+    return { x0: slots[0].x, x1: slots[slots.length - 1].x, h: capsuleReach(c.junction!.most), slots, dot };
+  }
+
   /** This frame's ghosts (view px): drawn out one after another, nearest first; a hovered one's stroke growing, the others dimmed (Q97, Q104). */
   function frameGhosts(frame: PaintFrame): number {
     const p = joinPicker.value;
@@ -440,9 +457,11 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
         const key = `${p.id}:${p.station}:${i}`;
         const draw = motion.ghostDrawFor(key, i * 60);
         const settled = draw >= 1 ? 1 : 0;
+        const pts = g.pts.map((q) => ({ x: q.x, y: q.y - frame.top }));
         return {
           kind: g.kind,
-          pts: g.pts.map((q) => ({ x: q.x, y: q.y - frame.top })),
+          pts,
+          junction: junctionPreview(p.candidates[i], pts[pts.length - 1], frame),
           draw,
           settle: g.kind === "same" ? motion.ghostToward(`${key}:settle`, settled, 0) : 0,
           hover: motion.ghostToward(`${key}:hover`, i === lit ? 1 : 0, 0),
@@ -455,7 +474,6 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   }
 
   let ghostFade = 0;
-  let ghostLinesPainted = false;
 
   // ── Rows entering and leaving (V3.4 T70 Q14) ────────────────────────────────
   /** Every row's look in the last frame painted, and the one being painted. */
@@ -500,19 +518,12 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     }
   }
 
-  /** The ghosts' Lines, once a frame, in the first band: after its Lines, under every station (as in the T64 playground). */
-  function paintGhostsUnder(frame: PaintFrame) {
-    if (ghostLinesPainted) return;
-    ghostLinesPainted = true;
-    paintGhostLines(frame.ctx, lastGhosts, ghostFade, frame.c.muted);
-  }
-
-  /** The bubble of the pressed ghost (Q105): the partner and its station, the time, how far the clicked station moves. */
+  /** The bubble of the pressed ghost: where it was pressed and how far the clicked station moves (Q105; "Confirm join", V3.4 T76 Q7). */
   const joinBubble = computed(() => {
     const c = joinChoice.value;
     const cand = c ? joinPicker.value?.candidates[c.index] : undefined;
     if (!c || !cand) return null;
-    return { x: c.x, y: c.y, topic: cand.topic, station: cand.station, time: opts.stamp(cand.abs).slice(0, 5), amount: formatAmount(cand.amount) };
+    return { x: c.x, y: c.y, amount: formatAmount(cand.amount) };
   });
 
   /** The tick: the clicked station onto the partner, one held join (Q32, Q95, Q102). */
@@ -1559,7 +1570,6 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
         joinScale: (node) => motion.joinScaleForNode(node),
         labelOpen: (id, open) => motion.labelOpenFor(id, open),
         moving: (id) => manip.value?.id === id || pendingSpans.has(id) || pendingColumns.has(id) || motion.coords.isTravelling(id),
-        afterLines: paintGhostsUnder,
         presence: (id) => motion.presenceOf(id),
         onLook: keepLook,
         hoveredId: manip.value ? null : (hoverHit.value?.id ?? null),
@@ -1608,7 +1618,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     frame.ctx.fillStyle = frame.c.axisBg;
     frame.ctx.fillRect(0, 0, AXIS_WIDTH, frame.cssH);
     opts.grid.beforeDays?.(frame);
-    // Every day's grid first (each fills its day), then the guide's edges over them all, then the activities
+    // Every day's grid first (each fills its day), then the guide's edges over them all, then the join picker's ghosts (T76 Q1), then the activities
     // (V3.4 T69 Q15: the edges lie on the background, under every activity), then the guide's numbers (T75 F1).
     const bands = opts.bands.paintBands(frame.top, frame.cssH, frame.dayH);
     for (const band of bands) paintGrid(frame, band.days, opts.grid, loadIn.slot);
@@ -1616,13 +1626,12 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     const sp = stylePreview.value;
     if (sp) paintPreviewWatermark(frame, sp.from, sp.to, styleById(sp.id).name);
     ghostFade = frameGhosts(frame);
-    ghostLinesPainted = false;
+    paintGhostLines(frame.ctx, lastGhosts, ghostFade, frame.c.muted); // under every Line and station (V3.4 T76 Q1)
     frameLooks = new Map();
     for (const band of bands) paintBodies(frame, band);
     lastLooks = frameLooks;
     paintLeaving(frame);
-    if (!ghostLinesPainted) paintGhostLines(frame.ctx, lastGhosts, ghostFade, frame.c.muted); // no band drew
-    paintGhostRings(frame.ctx, lastGhosts, ghostFade, frame.c.muted); // over the station each would join
+    paintGhostRings(frame.ctx, lastGhosts, ghostFade, frame.c.muted, frame.c.text); // over the station each would join
     motion.pruneAfterPaint();
     hooks.afterBodies?.(frame);
     if (sp) paintPreviewFrame(frame, sp.from, sp.to);

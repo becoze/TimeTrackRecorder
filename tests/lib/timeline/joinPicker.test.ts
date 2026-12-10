@@ -20,7 +20,6 @@ const span = (startAbs: number, endAbs: number, col = 0, slot = 0): StationSpan 
   turnMin: null,
 });
 const row = (id: number, s: StationSpan, over: Partial<JoinRow> = {}): JoinRow => ({ id, span: s, topic: `T${id}`, running: false, inPlan: false, ...over });
-const none = () => false;
 const free = (): Occupant[] => [];
 const offers = (cands: ReturnType<typeof joinCandidates>) => cands.map((c) => `${c.kind}:${c.id}:${c.station}:${c.amount}`);
 
@@ -46,7 +45,7 @@ describe("the offers (Q94, Q103)", () => {
   ];
 
   test("a start: the 3 nearest earlier ends (a Dot counts), the 2 nearest earlier starts; nearest first", () => {
-    expect(offers(joinCandidates(me, "start", rows, none, free))).toEqual([
+    expect(offers(joinCandidates(me, "start", rows, free))).toEqual([
       "chain:2:end:-10",
       "chain:7:dot:-20",
       "chain:4:end:-30",
@@ -56,22 +55,20 @@ describe("the offers (Q94, Q103)", () => {
   });
 
   test("an end: later starts, then later ends", () => {
-    expect(offers(joinCandidates(me, "end", rows, none, free))).toEqual(["chain:6:start:40", "same:6:end:100"]);
+    expect(offers(joinCandidates(me, "end", rows, free))).toEqual(["chain:6:start:40", "same:6:end:100"]);
   });
 
-  test("a Dot: both ways; never its own row, a station in a junction or a running Doing's end (Q31a)", () => {
+  test("a Dot: both ways; never its own row or a running Doing's end (Q31a)", () => {
     const dot = row(1, span(600, 600));
     const around = [dot, row(2, span(500, 590, 1)), row(3, span(610, 650, 2)), row(4, span(520, 640, 3), { running: true })];
     // Row 4 is a running Doing: its start may join, its end (now) never.
-    expect(offers(joinCandidates(dot, "dot", around, none, free))).toEqual(["chain:2:end:-10", "chain:3:start:10", "same:3:end:50", "same:4:start:-80"]);
-    const joined = (id: number) => id === 2;
-    expect(offers(joinCandidates(dot, "dot", around, joined, free)).filter((o) => o.includes(":2:"))).toEqual([]);
+    expect(offers(joinCandidates(dot, "dot", around, free))).toEqual(["chain:2:end:-10", "chain:3:start:10", "same:3:end:50", "same:4:start:-80"]);
   });
 
   test("never a plan member's station, either station (V3.4 T74 Q20: join no means neither from nor to)", () => {
     const dot = row(1, span(600, 600));
     const around = [dot, row(2, span(500, 590, 1)), row(3, span(610, 650, 2), { inPlan: true })];
-    expect(offers(joinCandidates(dot, "dot", around, none, free))).toEqual(["chain:2:end:-10", "same:2:start:-100"]);
+    expect(offers(joinCandidates(dot, "dot", around, free))).toEqual(["chain:2:end:-10", "same:2:start:-100"]);
   });
 });
 
@@ -79,11 +76,57 @@ describe("where it lands (Q95)", () => {
   test("the partner's slot when its part is free there, else the nearest free one; no free slot, no offer", () => {
     const me = row(1, span(600, 660));
     const partner = row(2, span(500, 590, 1, 1));
-    const [c] = joinCandidates(me, "start", [me, partner], none, free);
+    const [c] = joinCandidates(me, "start", [me, partner], free);
     expect([c.col, c.slot, c.after.startCol, c.after.startSlot, c.after.endCol]).toEqual([1, 1, 1, 1, 0]);
     const busy = (slots: number[]) => (): Occupant[] => slots.map((slot) => ({ col: 1, slot, start: 480, end: 700 }));
-    expect(joinCandidates(me, "start", [me, partner], none, busy([1]))[0].slot).toBe(0);
-    expect(joinCandidates(me, "start", [me, partner], none, busy([-1, 0, 1]))).toEqual([]);
+    expect(joinCandidates(me, "start", [me, partner], busy([1]))[0].slot).toBe(0);
+    expect(joinCandidates(me, "start", [me, partner], busy([-1, 0, 1]))).toEqual([]);
+  });
+});
+
+describe("a junction as a target (V3.4 T76 Q2 – Q6)", () => {
+  // Clicked: row 1's start, 600 in column 0. A junction at 590 in column 1: row 2 ends there in the left slot, row 3 starts there in the right.
+  const me = row(1, span(600, 660));
+  const ending = row(2, span(500, 590, 1, -1));
+  const starting = row(3, span(590, 700, 1, 1));
+  const busy = (slots: number[]) => (): Occupant[] => slots.map((slot) => ({ col: 1, slot, start: 480, end: 700 }));
+
+  test("one offer for the junction, a chain when a member has the other role; its members' own stations there not offered alone (Q3)", () => {
+    const cands = joinCandidates(me, "start", [me, ending, starting], free);
+    expect(offers(cands)).toEqual(["chain:2:end:-10", "same:2:start:-100"]);
+    expect(cands[0].junction).toBeDefined();
+    expect(cands[1].junction).toBeUndefined();
+  });
+
+  test("same role when no member has the other role (Q3)", () => {
+    const two = [me, row(2, span(590, 700, 1, -1)), row(3, span(590, 650, 1, 1))];
+    expect(offers(joinCandidates(me, "start", two, free))).toEqual(["same:2:start:-10"]);
+  });
+
+  test("only when every member may join: none with a plan member in it (Q4)", () => {
+    const cands = joinCandidates(me, "start", [me, ending, { ...starting, inPlan: true }], free);
+    expect(cands.filter((c) => c.junction)).toEqual([]);
+    expect(offers(cands).filter((o) => o.endsWith(":-10"))).toEqual([]);
+  });
+
+  test("the landing slot: the centre when free, else the side it comes from, else the other; else no offer (Q5)", () => {
+    const at = (rows: JoinRow[], others: () => Occupant[]) => joinCandidates(rows[0], "start", rows, others).find((c) => c.junction)?.slot;
+    expect(at([me, ending, starting], free)).toBe(0);
+    expect(at([me, ending, starting], busy([0]))).toBe(-1); // from the left
+    const fromRight = row(1, span(600, 660, 2));
+    expect(at([fromRight, ending, starting], busy([0]))).toBe(1); // from the right
+    expect(at([me, ending, starting], busy([0, -1]))).toBe(1);
+    expect(at([row(1, span(600, 660, 1, 1)), ending, starting], busy([0]))).toBe(1); // in its column: by its own slot
+    expect(at([me, ending, starting], busy([-1, 0, 1]))).toBeUndefined();
+  });
+
+  test("the preview (Q6, Q11): the junction after the join, each slot's stack left to right, ending on top; null the joined station", () => {
+    const centre = joinCandidates(me, "start", [me, ending, starting], free)[0];
+    expect(centre.junction).toEqual({ stacks: [{ slot: -1, ids: [2] }, { slot: 0, ids: [null] }, { slot: 1, ids: [3] }], most: 1 });
+    expect([centre.col, centre.after.startCol, centre.after.startSlot, centre.after.startAbs]).toEqual([1, 1, 0, 590]);
+    // The centre taken: it shares the left slot with row 2's end, under it.
+    const shared = joinCandidates(me, "start", [me, ending, starting], busy([0]))[0];
+    expect(shared.junction).toEqual({ stacks: [{ slot: -1, ids: [2, null] }, { slot: 1, ids: [3] }], most: 2 });
   });
 });
 
@@ -135,6 +178,29 @@ describe("the ghosts' paint (Q97, Q104, Q106; as the T64 playground)", () => {
     const rings = recordingCtx();
     paintGhostRings(rings.ctx, [ghost("same", { hover: 1 })], 1, "#grey");
     expect(rings.log.filter((l) => l.startsWith("arc("))).toHaveLength(1); // a hovered same-role ghost shows where it joins
+  });
+
+  test("a junction offer (V3.4 T76 Q11 a): no ring; the junction as it will be, whole, over the old one; the joined station's dot Grey, stronger hovered", () => {
+    const junction = { x0: -9.5, x1: 9.5, h: 6.75, slots: [{ x: -9.5, colours: ["#a"] }, { x: 0, colours: ["#paper"] }, { x: 9.5, colours: ["#b"] }], dot: { x: 0, y: 200 } };
+    const run = (over = {}) => {
+      const { ctx, log } = recordingCtx();
+      paintGhostRings(ctx, [ghost("chain", { junction, ...over })], 1, "#grey", "#ink");
+      return log;
+    };
+    const log = run();
+    const arcs = log.filter((l) => l.startsWith("arc("));
+    expect(arcs).not.toContain("arc(0,200,6.25,0,6.28)");
+    expect(arcs.filter((l) => l.startsWith("arc(9.5,") || l.startsWith("arc(-9.5,"))).toHaveLength(10); // the edge's and the box's corners, the outer dots
+    expect(log).toContain("strokeStyle=#ink"); // the junction's own outline
+    // First a Paper edge as wide as today's ring, so nothing of the old junction shows round it (capture, 2026-12-11).
+    expect(log.indexOf("lineWidth=9")).toBeGreaterThan(-1);
+    expect(log.indexOf("lineWidth=9")).toBeLessThan(log.indexOf("strokeStyle=#ink"));
+    expect(log.indexOf("fillStyle=#a")).toBeGreaterThan(log.indexOf("strokeStyle=#ink")); // its members' dots, restacked
+    const grey = log.lastIndexOf("fillStyle=#grey");
+    expect(log[grey - 1]).toBe("globalAlpha=0.55");
+    expect(log[grey + 2]).toBe("arc(0,200,3.5,0,6.28)");
+    const hovered = run({ hover: 1 });
+    expect(hovered[hovered.lastIndexOf("fillStyle=#grey") - 1]).toBe("globalAlpha=1");
   });
 
   test("closed: nothing; a press finds the nearest ghost within its reach", () => {

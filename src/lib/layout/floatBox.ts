@@ -55,3 +55,21 @@ export function keepInside(
   const least = area.left + margin - anchorLeft;
   return Math.max(Math.min(start, most), least);
 }
+
+/**
+ * The join bubble's place in its canvas (V3.4 T76): `gap` px right of the press with its bottom at it,
+ * moved left as far as it must to stay `margin` px inside; below the press when there is no room
+ * above. `origin` is the press, px from the bubble's left, where it opens from.
+ */
+export function bubbleAt(
+  press: { x: number; y: number },
+  box: { width: number; height: number },
+  area: { width: number; height: number },
+  gap: number,
+  margin: number,
+): { left: number; top: number; origin: number } {
+  const left = keepInside(press.x + gap, box.width, 0, { left: 0, right: area.width }, margin);
+  const above = press.y - box.height;
+  const top = above >= margin ? above : Math.min(press.y + gap, area.height - margin - box.height);
+  return { left, top, origin: Math.max(0, Math.min(box.width, press.x - left)) };
+}

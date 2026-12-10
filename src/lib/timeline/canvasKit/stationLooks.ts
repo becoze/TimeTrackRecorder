@@ -72,7 +72,7 @@ export function slotsOf<T extends { slot: number }>(items: T[]): T[][] {
 }
 
 /** A capsule's reach above and below its centre line when a slot stacks `most` dots (Q67 f). */
-function capsuleReach(most: number): number {
+export function capsuleReach(most: number): number {
   const half = Math.max(CAPSULE_CORNER, ((most - 1) * STACK_STEP) / 2 + CAPSULE_DOT_R + 2.5);
   return RING_R + half - CAPSULE_CORNER;
 }

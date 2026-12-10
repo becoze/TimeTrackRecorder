@@ -1,6 +1,6 @@
 // The open box's place (V3.4 T53 E1; moved from datePicker.test.ts for T56, unchanged).
 import { describe, expect, test } from "vitest";
-import { boxShift, bubbleAbove, groupStart, keepInside } from "../../src/lib/layout/floatBox";
+import { boxShift, bubbleAbove, bubbleAt, groupStart, keepInside } from "../../src/lib/layout/floatBox";
 
 describe("where the open box goes", () => {
   const area = { top: 0, bottom: 800 };
@@ -64,5 +64,24 @@ describe("a group around a button (T57 Update Q15)", () => {
 
   test("an area narrower than the span keeps its left edge", () => {
     expect(keepInside(-28, 80, 20, { left: 0, right: 60 }, 8)).toBe(-12);
+  });
+});
+
+describe("the join bubble's place (V3.4 T76): inside the canvas, opening from the press", () => {
+  const area = { width: 600, height: 400 };
+  const box = { width: 120, height: 56 };
+
+  test("right of the press and above it, revealed from its left edge", () => {
+    expect(bubbleAt({ x: 100, y: 200 }, box, area, 16, 8)).toEqual({ left: 116, top: 144, origin: 0 });
+  });
+
+  test("at the right edge it moves left, inside the canvas, revealed from the press", () => {
+    const at = bubbleAt({ x: 560, y: 200 }, box, area, 16, 8);
+    expect(at.left + box.width).toBe(592);
+    expect(at.origin).toBe(560 - at.left);
+  });
+
+  test("near the top it goes below the press", () => {
+    expect(bubbleAt({ x: 100, y: 30 }, box, area, 16, 8).top).toBe(46);
   });
 });

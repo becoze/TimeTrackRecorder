@@ -521,6 +521,34 @@ async function homeScenes(page, manifest, dir) {
       await sleep(300);
     };
   });
+  // A junction as a join target (V3.4 T76 Q2 – Q6): Standup's start clicked; Morning run's end and
+  // Deep work's start meet at 08:00, one offer, landing in the right slot (the centre is Deep work's),
+  // shown by the junction's Grey outline after the join and a Grey dot there. Esc closes it after.
+  await scene(page, dir, "home-join-junction", async () => {
+    const c = await openPointer();
+    await page.mouse.click(c.x(1), c.y(hm("09:00")));
+    await sleep(700);
+    await page.mouse.move(c.x(4), c.y(hm("13:00")));
+    return async () => {
+      await page.keyboard.press("Escape");
+      await sleep(300);
+    };
+  });
+  // The confirm bubble (V3.4 T76 Q7, Q9, Q10): the junction's ghost pressed where it runs up the right
+  // slot: "Confirm join", how far, the Ink tick, the cross; at rest after its opening.
+  await scene(page, dir, "home-join-bubble", async () => {
+    const c = await openPointer();
+    await page.mouse.click(c.x(1), c.y(hm("09:00")));
+    await sleep(700);
+    await page.mouse.click(c.x(0) + 9.5, c.y(hm("08:20")));
+    await sleep(800);
+    return async () => {
+      await page.keyboard.press("Escape");
+      await sleep(300);
+      await page.keyboard.press("Escape");
+      await sleep(300);
+    };
+  });
   // Sort and Curve (V3.4 T67 Q18, Q33): each split button's ▾ opens its rows, centred under it, the
   // current style bold; Esc closes them. Nothing is run, so the day stays as it was.
   for (const kind of ["Sort", "Curve"]) {

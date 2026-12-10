@@ -1,15 +1,17 @@
 // The join picker's ghost Lines (V3.4 T65 Q17, Q24, Q97, Q101, Q104, Q106; contract CP-32): a preview
-// of each offered join, drawn on the canvas over the activities. A chain ghost is a Line's width in
+// of each offered join, drawn on the canvas. A chain ghost is a Line's width in
 // Grey at 30%; a same-role ghost is thinner and lighter: it draws out its whole length like a chain
 // ghost, then its far part fades, leaving about 40px from the clicked station (Q108). Each draws out
-// along its path by its open amount. As in the T64 playground: drawn
-// under the stations (a ring covers its start); hovered, a darker stroke grows along it from the
-// clicked station, the others dim 30%, both on springs; a Grey ring over the station it would join.
+// along its path by its open amount. Drawn before every activity, so every Line and station lies
+// over it (V3.4 T76 Q1); hovered, a darker stroke grows along it from the
+// clicked station, the others dim 30%, both on springs; a Grey ring over the station it would join,
+// or over a junction its outline after the join and the joined station's dot (T76 Q6).
 import type { JoinKind } from "../joinPicker";
 import { stretchOf, type Pt } from "../linePath";
 import { canvasPaper } from "./font";
 import { DOT_RADIUS, LINE_STROKE_W, RING_STROKE_W } from "./metrics";
-import { strokePath as stroke } from "./paintStops";
+import { capsulePath, paintCapsule, strokePath as stroke } from "./paintStops";
+import { CAPSULE_CORNER, CAPSULE_DOT_R, RING_R } from "./stationLooks";
 
 /** One ghost as painted, its path from the clicked station out (view px). */
 export interface GhostPaint {
@@ -23,6 +25,8 @@ export interface GhostPaint {
   dim: number;
   /** A same-role ghost drawn out, settling to its 40px: 0 whole … 1 settled (Q108). */
   settle: number;
+  /** A junction offer across slots (V3.4 T76 Q11 a): the junction as it will be (end centres, reach, each slot's dots; the joined one's Paper) and the joined station's dot. */
+  junction?: { x0: number; x1: number; h: number; slots: { x: number; colours: string[] }[]; dot: Pt };
 }
 
 /** The look of each kind at rest (Q17, Q106), and its hover stroke's strength. */
@@ -36,6 +40,8 @@ const FAINT_FADE_PX = 16;
 const FADE_STEPS = 4;
 /** Others while one is hovered (Q104). */
 export const GHOST_DIM = 0.7;
+/** A junction offer's joined dot at rest (V3.4 T76 Q11 a), as a placed block's ghost. */
+const GHOST_DOT_ALPHA = 0.55;
 
 export function pathLength(pts: Pt[]): number {
   let len = 0;
@@ -87,8 +93,32 @@ export function paintGhostLines(ctx: CanvasRenderingContext2D, ghosts: GhostPain
   ctx.restore();
 }
 
-/** A Grey ring over each station a chain ghost would join, once drawn out (a same-role one's while hovered). */
-export function paintGhostRings(ctx: CanvasRenderingContext2D, ghosts: GhostPaint[], fade: number, grey: string) {
+/**
+ * A junction offer (V3.4 T76 Q11 a): the junction as it will be after the join, whole over the old one
+ * (a Paper edge, Paper, its Ink outline, every member's dot restacked), and the joined station's dot in Grey, at 55%,
+ * whole while its ghost is hovered.
+ */
+function paintJunctionPreview(ctx: CanvasRenderingContext2D, g: GhostPaint, fade: number, grey: string, ink: string) {
+  const j = g.junction!;
+  const y = g.pts[g.pts.length - 1].y;
+  ctx.globalAlpha = fade;
+  // A Paper edge out to today's ring and a pixel more, so nothing of the old junction shows round it.
+  capsulePath(ctx, j.x0, j.x1, y, CAPSULE_CORNER, CAPSULE_CORNER + j.h - RING_R);
+  ctx.strokeStyle = canvasPaper();
+  ctx.lineWidth = RING_STROKE_W * 2 + 2;
+  ctx.stroke();
+  paintCapsule(ctx, { x0: j.x0, x1: j.x1, y, h: j.h }, j.slots, ink);
+  ctx.globalAlpha = (GHOST_DOT_ALPHA + (1 - GHOST_DOT_ALPHA) * Math.min(1, g.hover)) * g.dim * fade;
+  ctx.fillStyle = grey;
+  ctx.beginPath();
+  ctx.arc(j.dot.x, j.dot.y, CAPSULE_DOT_R, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = grey;
+  ctx.lineWidth = RING_STROKE_W;
+}
+
+/** A Grey ring over each station a chain ghost would join, once drawn out (a same-role one's while hovered); a junction's preview instead of the ring. */
+export function paintGhostRings(ctx: CanvasRenderingContext2D, ghosts: GhostPaint[], fade: number, grey: string, ink = grey) {
   if (fade <= 0) return;
   const r = DOT_RADIUS - RING_STROKE_W / 2;
   ctx.save();
@@ -98,6 +128,10 @@ export function paintGhostRings(ctx: CanvasRenderingContext2D, ghosts: GhostPain
     const shown = g.kind === "chain" ? Math.max(0, g.draw - 0.66) * 3 : g.hover;
     if (shown <= 0.01) continue;
     const end = g.pts[g.pts.length - 1];
+    if (g.junction) {
+      paintJunctionPreview(ctx, g, fade, grey, ink);
+      continue;
+    }
     ctx.globalAlpha = Math.min(1, shown) * fade * g.dim;
     ctx.beginPath();
     ctx.arc(end.x, end.y, r, 0, Math.PI * 2);

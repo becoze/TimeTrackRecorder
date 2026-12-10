@@ -215,8 +215,6 @@ export interface BodyContext<R> {
   labelOpen?: (id: number, open: boolean) => number;
   /** A row held, settling or easing: it wears no marks and makes none until it rests (V3.4 T65 Q92). */
   moving?: (id: number) => boolean;
-  /** After the Lines, before the marks and stations: the join picker's ghosts, under every station (V3.4 T65). */
-  afterLines?: (frame: PaintFrame) => void;
   /** A row entering (V3.4 T70): its progress 0 … 1, painted by the presence look, not the band's; null: at rest. */
   presence?: (id: number) => number | null;
   /** Every row's look as painted this frame, kept so it can leave once its store has dropped it (T70). */
@@ -255,7 +253,6 @@ export function paintBandBodies<R>(frame: PaintFrame, whole: LaneBand<R>, bc: Bo
     paintBandEntry(frame, place, bc, drawnBy.get(place.en.id));
     for (const m of crossing.marks) if (m.id === place.en.id) paintAlong(frame.ctx, stretchOf(place.pts, m.at - m.half, m.at + m.half), 2);
   }
-  bc.afterLines?.(frame);
   const covered = new Set<StationShape>();
   for (const m of stationMarks(lines, shapes.filter((sh) => [...sh.ids].every(still)))) {
     const line = lines.find((l) => l.id === m.id);

@@ -1247,10 +1247,29 @@ describe("useCanvasShell", () => {
         const at = near[near.length - 1];
         s.scroll.move(at.x, at.y); // hover
         s.scroll.down(at.x, at.y);
-        expect(s.shell.joinBubble.value).toMatchObject({ topic: "A", station: "end", time: "t360", amount: "−40 min" });
+        expect(s.shell.joinBubble.value).toEqual({ x: expect.any(Number), y: expect.any(Number), amount: "−40 min" }); // "Confirm join" and how far (V3.4 T76 Q7)
         s.shell.joinTick();
         expect(s.joins).toEqual([[2, 360, 500, 1, 0]]); // onto A's end, in its column: a Join step
         expect(s.shell.joinBubble.value).toBeNull();
+      });
+
+      test("a junction is one offer: its outline after the join and a Grey dot in the slot it lands in (V3.4 T76 Q5, Q6)", async () => {
+        // C starts at 360 in column 0 where A ends: a junction, its centre C's; B comes from the right, so it lands in the right slot.
+        const s = mount([...two(), { id: 3, start: 360, end: 420, topic: "C", col: [0, 0] }], { selectedId: () => 2 });
+        await click(s, laneSpineX(1), y(400));
+        expect(ghostsShow(s)).toBe(true);
+        const dot = `arc(${stationX(0, 1)},`;
+        expect(s.log.some((l) => l.startsWith(dot) && l.includes(",3.5,0,"))).toBe(true);
+      });
+
+      test("the ghosts lie under every Line and station: painted before the first Line (V3.4 T76 Q1)", async () => {
+        const s = mountTwo(2);
+        await click(s, laneSpineX(1), y(400));
+        expect(ghostsShow(s)).toBe(true);
+        const ghost = s.log.indexOf("strokeStyle=#6b675e");
+        const firstLine = s.log.indexOf("lineWidth=10");
+        expect(ghost).toBeGreaterThanOrEqual(0);
+        expect(ghost).toBeLessThan(firstLine);
       });
 
       test("an end opens it on a click; Esc closes it first; a drag closes it (Q48, Q98)", async () => {

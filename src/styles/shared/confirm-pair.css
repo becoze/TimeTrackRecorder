@@ -1,0 +1,56 @@
+/* The confirm pair: a cross and a tick, one control height, that fade and grow in one after the
+   other once their host opens (V3.4 T57; the delete button's numbers in lib/motion/deleteMotion.ts).
+   Shared by the delete button and the join picker's bubble (V3.4 T76 Q9, Q10). Included scoped; the
+   host sets the `--del-*` motion variables, adds `confirm-open` to its root while open, marks the
+   second button `confirm-btn--second`, and gives the tick's face its fill. */
+
+.confirm-btn {
+  flex: none;
+  width: var(--control-h);
+  height: var(--control-h);
+  border: 0;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+  border-radius: var(--radius-control);
+  corner-shape: var(--corner-shape);
+  opacity: 0;
+  transform: translateX(calc(var(--u-1) * -0.75)) scale(0.9);
+  transition:
+    opacity var(--del-out-ms) var(--del-ease),
+    transform var(--del-out-ms) var(--del-ease);
+}
+.confirm-open .confirm-btn {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity var(--del-in-ms) var(--del-ease) var(--del-in-delay),
+    transform var(--del-in-ms) var(--del-ease) var(--del-in-delay);
+}
+.confirm-open .confirm-btn--second {
+  transition-delay: calc(var(--del-in-delay) + var(--del-stagger));
+}
+.confirm-btn:focus-visible {
+  outline-offset: -2px;
+}
+.confirm-face {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-control);
+  corner-shape: var(--corner-shape);
+  transition: transform var(--del-press-ms) var(--del-press-ease);
+}
+.confirm-btn:active .confirm-face {
+  transform: scale(0.84);
+}
+.confirm-btn--cross .confirm-face {
+  color: var(--color-text);
+}
+.confirm-btn--cross:hover .confirm-face {
+  background: var(--color-border);
+}
+.confirm-btn--tick:hover .confirm-face {
+  opacity: 0.85;
+}

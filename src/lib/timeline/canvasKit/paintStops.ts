@@ -34,7 +34,7 @@ export function paintSmallRing(ctx: CanvasRenderingContext2D, x: number, y: numb
 }
 
 /** A box round x0 … x1 with corners of radius r, `half` above and below y (a stadium when half is r). */
-function capsulePath(ctx: CanvasRenderingContext2D, x0: number, x1: number, y: number, r: number, half: number) {
+export function capsulePath(ctx: CanvasRenderingContext2D, x0: number, x1: number, y: number, r: number, half: number) {
   const top = y - half + r;
   const bottom = y + half - r;
   ctx.beginPath();

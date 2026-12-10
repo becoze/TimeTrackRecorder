@@ -210,6 +210,7 @@ defineExpose({ open });
     class="del"
     :class="{
       'del--open': isOpen,
+      'confirm-open': isOpen,
       'del--placing': placing,
       'del--raised': raised,
       'del--kept': status === 'kept',
@@ -223,20 +224,20 @@ defineExpose({ open });
     @keydown="onKeydown"
   >
     <div ref="stripEl" class="del__strip" role="group" :aria-label="`${label}?`">
-      <button ref="crossEl" type="button" class="del__btn del__cross" aria-label="Cancel" title="Cancel" @click="cancel(true)">
-        <span class="del__face"><Icon name="close" /></span>
+      <button ref="crossEl" type="button" class="confirm-btn confirm-btn--cross" aria-label="Cancel" title="Cancel" @click="cancel(true)">
+        <span class="confirm-face"><Icon name="close" /></span>
       </button>
       <button
         v-if="tick"
         ref="tickEl"
         type="button"
-        class="del__btn del__tick"
+        class="confirm-btn confirm-btn--tick confirm-btn--second"
         :aria-label="label"
         :title="label"
         :aria-describedby="slots.bubble ? bubbleId : undefined"
         @click="confirm()"
       >
-        <span class="del__face"><Icon name="success" /></span>
+        <span class="confirm-face"><Icon name="success" /></span>
       </button>
     </div>
     <button
@@ -270,6 +271,7 @@ defineExpose({ open });
 </template>
 
 <style scoped src="../../styles/shared/icon-button.css"></style>
+<style scoped src="../../styles/shared/confirm-pair.css"></style>
 
 <style scoped>
 /* The trash keeps its own box (CP-17); everything else floats from it. One control height: the
@@ -277,7 +279,6 @@ defineExpose({ open });
    tick. --del-x and the clips come from script (measure()). */
 .del {
   --del-h: var(--control-h);
-  --del-from: calc(var(--u-1) * -0.75);
   position: relative;
   flex: none;
   width: var(--del-h);
@@ -383,60 +384,10 @@ defineExpose({ open });
     clip-path var(--del-open-ms) var(--del-ease),
     visibility 0s;
 }
-/* The cross and the tick fade and grow in after the strip starts, one after the other. */
-.del__btn {
-  flex: none;
-  width: var(--del-h);
-  height: var(--del-h);
-  border: 0;
-  padding: 0;
-  background: none;
-  cursor: pointer;
-  border-radius: var(--radius-control);
-  corner-shape: var(--corner-shape);
-  opacity: 0;
-  transform: translateX(var(--del-from)) scale(0.9);
-  transition:
-    opacity var(--del-out-ms) var(--del-ease),
-    transform var(--del-out-ms) var(--del-ease);
-}
-.del--open .del__btn {
-  opacity: 1;
-  transform: none;
-  transition:
-    opacity var(--del-in-ms) var(--del-ease) var(--del-in-delay),
-    transform var(--del-in-ms) var(--del-ease) var(--del-in-delay);
-}
-.del--open .del__tick {
-  transition-delay: calc(var(--del-in-delay) + var(--del-stagger));
-}
-.del__btn:focus-visible {
-  outline-offset: -2px;
-}
-.del__face {
-  display: grid;
-  place-items: center;
-  width: 100%;
-  height: 100%;
-  border-radius: var(--radius-control);
-  corner-shape: var(--corner-shape);
-  transition: transform var(--del-press-ms) var(--del-press-ease);
-}
-.del__btn:active .del__face {
-  transform: scale(0.84);
-}
-.del__cross .del__face {
-  color: var(--color-text);
-}
-.del__cross:hover .del__face {
-  background: var(--color-border);
-}
-.del__tick .del__face {
+/* The cross and the tick (styles/shared/confirm-pair.css) fade and grow in after the strip starts; the tick Red. */
+.confirm-btn--tick .confirm-face {
   background: var(--color-danger);
   color: var(--color-on-red);
-}
-.del__tick:hover .del__face {
-  opacity: 0.85;
 }
 /* The bubble (Q9): the floating surface, kept inside the container, its tail at the tick. */
 .del__bubble {
@@ -571,7 +522,7 @@ defineExpose({ open });
 .del--on-colour.del--placing .del__strip {
   transition: none;
 }
-.del--on-colour .del__btn:focus-visible {
+.del--on-colour .confirm-btn:focus-visible {
   outline-color: var(--color-mark);
 }
 </style>
