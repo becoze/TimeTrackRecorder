@@ -2,7 +2,6 @@
 import { describe, expect, test } from "vitest";
 import {
   assignLanes,
-  laneIndexFromContentX,
   spansOverlap,
 } from "../../../src/lib/timeline/laneLayout";
 
@@ -60,13 +59,5 @@ describe("assignLanes", () => {
 
   test("empty input has no lanes", () => {
     expect(assignLanes([])).toEqual([]);
-  });
-});
-
-describe("snap helpers", () => {
-  test("content X → column index", () => {
-    // origin = axis 56 + inset 8 + gutter 0 = 64; pitch = 24 + 8
-    expect(laneIndexFromContentX(60, 56, 8, 24, 8)).toBe(0);
-    expect(laneIndexFromContentX(64 + 12 + 32, 56, 8, 24, 8)).toBe(1);
   });
 });

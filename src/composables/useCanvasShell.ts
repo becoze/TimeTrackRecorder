@@ -16,7 +16,7 @@ import { readCanvasColours, type CanvasColours } from "../lib/timeline/canvasKit
 import { paintPreviewFrame, paintPreviewWatermark } from "../lib/timeline/canvasKit/previewMarks";
 import { hitTestSpans } from "../lib/timeline/canvasKit/hitTest";
 import { columnAtSpineX } from "../lib/timeline/canvasKit/laneSnap";
-import { GUIDE_FADE_S, paintColumnGuide } from "../lib/timeline/canvasKit/columnGuide";
+import { GUIDE_FADE_S, paintColumnEdges, paintColumnNumbers, type GuideSpec } from "../lib/timeline/canvasKit/columnGuide";
 import { labelSpineX, railOf, stationsOf } from "../lib/timeline/canvasKit/stations";
 import { AXIS_WIDTH } from "../lib/timeline/canvasKit/metrics";
 import {
@@ -1520,7 +1520,14 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     return null;
   }
 
-  /** On while a drag runs, off at release, fading over 150ms (at once with reduce motion; Q14, Q20). */
+  /** The guide this frame, or null while it is faded out. */
+  function guideSpec(frame: PaintFrame): GuideSpec | null {
+    if (guideAlpha <= 0 || !lastGuide) return null;
+    const colours = { line: frame.c.border, number: frame.c.muted, aim: frame.c.text };
+    return { ...lastGuide, alpha: guideAlpha, height: frame.cssH, colours };
+  }
+
+  /** On while a drag runs, off at release, fading over 150ms (at once with reduce motion; Q14, Q20); its edges, under the activities. */
   function paintGuide(frame: PaintFrame) {
     const now = performance.now();
     const dt = guideAt ? (now - guideAt) / 1000 : 0;
@@ -1532,9 +1539,14 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     else guideAlpha = target > guideAlpha ? Math.min(1, guideAlpha + dt / GUIDE_FADE_S) : Math.max(0, guideAlpha - dt / GUIDE_FADE_S);
     if (guideAlpha !== target) invalidate();
     else if (target === 0) guideAt = 0; // at rest: the next drag fades in from its first frame
-    if (guideAlpha <= 0 || !lastGuide) return;
-    const colours = { line: frame.c.border, number: frame.c.muted, aim: frame.c.text };
-    paintColumnGuide(frame.ctx, { ...lastGuide, alpha: guideAlpha, height: frame.cssH, colours });
+    const g = guideSpec(frame);
+    if (g) paintColumnEdges(frame.ctx, g);
+  }
+
+  /** The guide's numbers, over the activities so a Line on the main lane doesn't hide them (V3.4 T75 F1). */
+  function paintGuideNumbers(frame: PaintFrame) {
+    const g = guideSpec(frame);
+    if (g) paintColumnNumbers(frame.ctx, g);
   }
 
   /** One band's activities, after every band's grid (and the guide) is down. */
@@ -1596,8 +1608,8 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     frame.ctx.fillStyle = frame.c.axisBg;
     frame.ctx.fillRect(0, 0, AXIS_WIDTH, frame.cssH);
     opts.grid.beforeDays?.(frame);
-    // Every day's grid first (each fills its day), then the guide over them all, then the activities
-    // (V3.4 T69 Q15: the guide lies on the background, under every activity).
+    // Every day's grid first (each fills its day), then the guide's edges over them all, then the activities
+    // (V3.4 T69 Q15: the edges lie on the background, under every activity), then the guide's numbers (T75 F1).
     const bands = opts.bands.paintBands(frame.top, frame.cssH, frame.dayH);
     for (const band of bands) paintGrid(frame, band.days, opts.grid, loadIn.slot);
     paintGuide(frame);
@@ -1614,6 +1626,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     motion.pruneAfterPaint();
     hooks.afterBodies?.(frame);
     if (sp) paintPreviewFrame(frame, sp.from, sp.to);
+    paintGuideNumbers(frame);
     paintLiveChrome(frame);
     stationMenus.update(menuAnchors(frame), frame.cssH);
     return true;

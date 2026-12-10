@@ -1,9 +1,10 @@
 // The column guide (V3.4 T69 Q13–Q20): while a drag runs, a spotlight round the pointer shows where
 // each column starts and each column's number just above the pointer, clear of the dragged row's label
-// and time tag; the column the drop will take in Ink. Laid over the background, under the activities;
-// nothing else of the canvas changes. (The slot ticks of Q44 were taken out at the T69 check.)
+// and time tag; the column the drop will take in Ink. Its edges lie over the background, under the activities;
+// its numbers over the activities, so a Line on the main lane doesn't hide them (V3.4 T75 F1); nothing else
+// of the canvas changes. (The slot ticks of Q44 were taken out at the T69 check.)
 import { canvasFont } from "./font";
-import { laneOriginX } from "./laneGeometry";
+import { laneSpineX } from "./laneGeometry";
 import { labelHeight, ROW_PX } from "./labelPass";
 import { AXIS_WIDTH, LANE_COL_W, LANE_GAP } from "./metrics";
 
@@ -30,14 +31,9 @@ export function spotAlpha(d: number, r = GUIDE_SPOT_PX): number {
   return Math.max(0, 1 - (d - inner) / (r - inner));
 }
 
-/** Where a drop switches from column `c` to `c + 1` (as `laneIndexFromContentX` rounds; Q16). */
+/** Where a drop switches from column `c` to `c + 1` (as `columnAtSpineX` rounds; Q16): halfway between their main lanes (V3.4 T75 Q1). */
 export function columnEdgeX(c: number): number {
-  return laneOriginX(c) + LANE_COL_W / 2 + PITCH / 2;
-}
-
-/** A column's middle, where its number sits (Q17). */
-function columnMiddleX(c: number): number {
-  return laneOriginX(c) + LANE_COL_W / 2;
+  return laneSpineX(c) + PITCH / 2;
 }
 
 export interface GuideSpec {
@@ -79,12 +75,12 @@ function paintNumbers(ctx: CanvasRenderingContext2D, g: GuideSpec, y: number) {
   ctx.font = canvasFont(GUIDE_NUMBER_PX, 700);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  for (let c = 0; columnMiddleX(c) < g.x + r; c++) {
-    const d = Math.abs(columnMiddleX(c) - g.x);
+  for (let c = 0; laneSpineX(c) < g.x + r; c++) {
+    const d = Math.abs(laneSpineX(c) - g.x);
     if (d >= r) continue;
     ctx.globalAlpha = g.alpha * spotAlpha(d);
     ctx.fillStyle = c === g.land.col ? g.colours.aim : g.colours.number;
-    ctx.fillText(String(c + FIRST_COLUMN_NUMBER), columnMiddleX(c), y);
+    ctx.fillText(String(c + FIRST_COLUMN_NUMBER), laneSpineX(c), y);
   }
 }
 
@@ -103,10 +99,18 @@ export function numberY(g: GuideSpec): number {
   return Math.max(half + NUMBER_CLEAR_PX, Math.min(g.height - half - NUMBER_CLEAR_PX, y));
 }
 
-export function paintColumnGuide(ctx: CanvasRenderingContext2D, g: GuideSpec) {
+/** The guide's part under the activities: the column edges. */
+export function paintColumnEdges(ctx: CanvasRenderingContext2D, g: GuideSpec) {
   if (g.alpha <= 0) return;
   ctx.save();
   paintEdges(ctx, g);
+  ctx.restore();
+}
+
+/** The guide's part over the activities: the column numbers (V3.4 T75 F1). */
+export function paintColumnNumbers(ctx: CanvasRenderingContext2D, g: GuideSpec) {
+  if (g.alpha <= 0) return;
+  ctx.save();
   paintNumbers(ctx, g, numberY(g));
   ctx.restore();
 }

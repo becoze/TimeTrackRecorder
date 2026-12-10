@@ -162,10 +162,10 @@ export function epochSpan(start_at: string, end_at: string, now: Date = new Date
 
 type Placed = Pick<ActivityObject, "start_col" | "end_col" | "turn_min" | "start_slot" | "end_slot">;
 
-/** A placed row's parts over `span`; none when not placed. */
-function rowParts(row: Placed, span: { start: number; end: number }): Occupant[] {
-  if (row.start_col == null) return [];
-  return partsOf({
+/** A placed row's stations over `span`; null when not placed. */
+function placedSpan(row: Placed, span: { start: number; end: number }): StationSpan | null {
+  if (row.start_col == null) return null;
+  return {
     startAbs: span.start,
     endAbs: span.end,
     startCol: row.start_col,
@@ -173,7 +173,13 @@ function rowParts(row: Placed, span: { start: number; end: number }): Occupant[]
     startSlot: row.start_slot,
     endSlot: row.end_slot,
     turnMin: row.turn_min,
-  });
+  };
+}
+
+/** A placed row's parts over `span`; none when not placed. */
+function rowParts(row: Placed, span: { start: number; end: number }): Occupant[] {
+  const s = placedSpan(row, span);
+  return s ? partsOf(s) : [];
 }
 
 /** Placed activities as occupants (epoch minutes), for placing a new one among them. */
@@ -210,10 +216,10 @@ export function slotsNear(slot: number): number[] {
   return [...SLOTS].sort((a, b) => Math.abs(a - slot) - Math.abs(b - slot) || a - b);
 }
 
-/** Where a Line may land in one column: the centre when nothing else runs there (unless `centre` is off), else the first free slot of `order`. */
+/** Where a Line may land in one column: the centre when free over its parts (unless `centre` is off; V3.4 T75 Q2), else the first free slot of `order`. */
 function slotIn(col: number, order: number[], make: (col: number, slot: number) => Occupant[], others: Occupant[], centre = true): number | null {
   const parts = (slot: number) => make(col, slot);
-  if (centre && parts(0).every((p) => p.col >= 0 && !others.some((q) => q.col === p.col && overlaps(p, q)))) return 0;
+  if (centre && parts(0).every((p) => p.col >= 0 && !others.some((q) => q.col === p.col && q.slot === 0 && overlaps(p, q)))) return 0;
   const free = order.find((slot) =>
     parts(slot).every((p) => p.col >= 0 && p.slot >= -1 && p.slot <= 1 && !others.some((q) => q.col === p.col && q.slot === p.slot && overlaps(p, q))),
   );
@@ -222,7 +228,8 @@ function slotIn(col: number, order: number[], make: (col: number, slot: number) 
 
 /**
  * Where a Line aimed at column `aim` lands (V3.4 T69 Q4, Q5, Q40): that column's centre when no other
- * Line runs there over its parts, else the free slot first in `order(col)` (the caller's: nearest the
+ * Line runs in the centre over its parts (a side slot taken counts not, V3.4 T75 Q2), else the free
+ * slot first in `order(col)` (the caller's: nearest the
  * pointer); a column with no free slot sends it to the nearest column with room, left first on a tie.
  * `make(col, slot)` gives the parts that must be free there.
  */
@@ -282,11 +289,110 @@ export function newLineLanding(
 }
 
 /**
- * Straighten (V3.4 T66 Q5, Q18): both stations to the start's column and slot when the whole span is
- * free there, else that column's nearest free slot, else the nearest column with room; times kept.
+ * Straighten (V3.4 T66 Q5, Q18; T75 Q3): both stations to the start's column, its centre when the
+ * whole span is free there, else the start's slot or its nearest free one, else the nearest column
+ * with room; times kept.
  */
 export function straightenSpan(span: StationSpan, others: Occupant[]): StationSpan {
   const make = (col: number, slot: number): Occupant[] => [{ col, slot, start: span.startAbs, end: span.endAbs }];
-  const { col, slot } = landing(span.startCol, () => slotsNear(span.startSlot), make, others, false);
+  const { col, slot } = landing(span.startCol, () => slotsNear(span.startSlot), make, others);
   return { ...span, startCol: col, endCol: col, startSlot: slot, endSlot: slot, turnMin: null };
+}
+
+/** A row's slots and bend after its side-slot stations took the centre (V3.4 T75). */
+export interface Promotion {
+  id: number;
+  startSlot: number;
+  endSlot: number;
+  turnMin: number | null;
+}
+
+/** One part of a row with the station points it carries (`col@minute`): a straight row both, a turned row's part its own. */
+interface Piece extends Occupant {
+  id: number;
+  stations: ("start" | "end")[];
+  points: string[];
+}
+
+const pointKey = (col: number, minute: number) => `${col}@${Math.round(minute * 1000)}`;
+
+function piecesOf(id: number, span: StationSpan): Piece[] {
+  const parts = partsOf(span);
+  const start = pointKey(span.startCol, span.startAbs);
+  const end = pointKey(span.endCol, span.endAbs);
+  if (parts.length === 1) return [{ ...parts[0], id, stations: ["start", "end"], points: [start, end] }];
+  return [
+    { ...parts[0], id, stations: ["start"], points: [start] },
+    { ...parts[1], id, stations: ["end"], points: [end] },
+  ];
+}
+
+/** The side-slot pieces joined to `p` at a station point, it included: a junction moves as one (Q7). */
+function junctionOf(p: Piece, all: Piece[]): Piece[] {
+  const group = [p];
+  for (let i = 0; i < group.length; i++) {
+    for (const q of all) {
+      if (q.slot !== 0 && !group.includes(q) && q.points.some((k) => group[i].points.includes(k))) group.push(q);
+    }
+  }
+  return group;
+}
+
+/** A group can't take the centre when two of its pieces run side by side, or the centre is taken over one. */
+function blocked(group: Piece[], all: Piece[]): boolean {
+  const sideBySide = group.some((a, i) => group.slice(i + 1).some((b) => a.col === b.col && overlaps(a, b)));
+  return sideBySide || group.some((p) => all.some((q) => q.slot === 0 && q.col === p.col && overlaps(p, q)));
+}
+
+/**
+ * The main lane before a sub-lane (V3.4 T75 Q6 – Q8): each station in a side slot whose part runs
+ * where `area` is (the parts a change freed or took) moves to its column's centre when the centre is
+ * free over that part, as a drop lands; only its slot changes. A junction moves as one point, or not
+ * at all. Overlapping candidates go by the earlier start, then the left. A promotion fills a centre
+ * and frees none, so nothing chains. A Line left in one column and one slot is straight again.
+ */
+export function mainLanePromotions(rows: { id: number; span: StationSpan }[], area: Occupant[]): Promotion[] {
+  const all = rows.flatMap((r) => piecesOf(r.id, r.span));
+  const inArea = (p: Occupant) => area.some((a) => a.col === p.col && p.start <= a.end && a.start <= p.end);
+  const candidates = all.filter((p) => p.slot !== 0 && inArea(p)).sort((a, b) => a.start - b.start || a.slot - b.slot);
+  const moved = new Set<number>();
+  for (const p of candidates) {
+    if (p.slot === 0) continue; // moved with an earlier junction
+    const group = junctionOf(p, all);
+    if (blocked(group, all)) continue;
+    for (const q of group) {
+      q.slot = 0;
+      moved.add(q.id);
+    }
+  }
+  return rows.filter((r) => moved.has(r.id)).map(({ id, span }) => {
+    const mine = all.filter((p) => p.id === id);
+    const startSlot = mine.find((p) => p.stations.includes("start"))?.slot ?? span.startSlot;
+    const endSlot = mine.find((p) => p.stations.includes("end"))?.slot ?? span.endSlot;
+    const straight = span.startCol === span.endCol && startSlot === endSlot;
+    return { id, startSlot, endSlot, turnMin: straight ? null : span.turnMin };
+  });
+}
+
+/**
+ * The rows that take the centre after a change (V3.4 T75), each as before and after: `rows` as the
+ * canvas holds them after it, `changed` the changed rows as they were and are (null where none);
+ * `spanOf` a row's time on the canvas. With `changed` every row: the whole canvas (the boot tidy, Q12).
+ */
+export function promotedRows<R extends Placed & { id: number }>(
+  rows: R[],
+  changed: (R | null)[],
+  spanOf: (row: R) => { start: number; end: number },
+): { before: R; after: R }[] {
+  const area = changed.flatMap((r) => (r ? rowParts(r, spanOf(r)) : []));
+  if (area.length === 0) return [];
+  const placed = rows.flatMap((r) => {
+    const span = placedSpan(r, spanOf(r));
+    return span ? [{ id: r.id, span }] : [];
+  });
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return mainLanePromotions(placed, area).map((p) => {
+    const before = byId.get(p.id) as R;
+    return { before, after: { ...before, start_slot: p.startSlot, end_slot: p.endSlot, turn_min: p.turnMin } };
+  });
 }

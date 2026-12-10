@@ -12,14 +12,15 @@ import type { GroupTemplateMember, Template } from "../lib/models/types";
 import { withoutTags } from "../lib/categories/usage";
 import { latestMinutes } from "../lib/timeline/group";
 import { errorText } from "./listStore";
-import { aimAt, memberOccupants, nearestFreeColumn, newLineLanding, partsOf, straightIn } from "../lib/timeline/lineColumns";
+import { aimAt, memberOccupants, nearestFreeColumn, newLineLanding, partsOf, promotedRows, straightIn } from "../lib/timeline/lineColumns";
 import { useGroupTemplates } from "./useGroupTemplates";
 import { useTemplates } from "./useTemplates";
 import { groupHistory, recordStep } from "./canvasHistory";
 import type { RecordOptions } from "./useActivities";
 import { endSession, holdStep, registerRowMirror } from "./positionSession";
 import { announcePresence, type PresenceChange } from "./rowPresence";
-import type { StepHint } from "../lib/history/step";
+import type { RowChange, StepHint } from "../lib/history/step";
+import { movesStation, promotedAfters, promotionWrites } from "./mainLane";
 
 type NewMember = MemberFields & { category_ids: number[] };
 type MemberPatch = Parameters<typeof updateMember>[1];
@@ -75,12 +76,28 @@ function mirror(upserts: GroupTemplateMember[], dropIds: number[], stamp: string
   announce(change);
 }
 
+type MemberChange = Extract<RowChange, { table: "member" }>;
+
+/**
+ * Members a change left beside an empty centre, moved in (V3.4 T75), as step rows: `next` the open
+ * group as it is after the change, `changed` the changed rows as they were and are.
+ */
+function promotions(next: GroupTemplateMember[], changed: (GroupTemplateMember | null)[]): MemberChange[] {
+  return promotedRows(next, changed, (m) => ({ start: m.offset_min, end: m.offset_min + m.duration_min })).map(({ before, after }) => ({
+    table: "member",
+    id: before.id,
+    before,
+    after,
+  }));
+}
+
 registerRowMirror("member", {
   get: (id) => rows.value.find((r) => r.id === id),
   lay: (id, fields) => {
     rows.value = sortRows(rows.value.map((r) => (r.id === id ? ({ ...r, ...fields } as GroupTemplateMember) : r)));
     if (typeof fields.updated_at === "string") stampOwner(fields.updated_at); // the save stamped the group too
   },
+  promote: (changes) => promotions(rows.value, changes.flatMap((c) => [c.before, c.after] as (GroupTemplateMember | null)[])),
 });
 
 function currentGroup(): number {
@@ -166,9 +183,13 @@ async function addPomodoro(list: NewMember[]): Promise<GroupTemplateMember[]> {
 async function update(id: number, patch: MemberPatch, opts: RecordOptions = {}): Promise<GroupTemplateMember> {
   await endSession(); // a held move saves first, as its own step (V3.4 T68 rule 7)
   const before = rows.value.find((r) => r.id === id) ?? null;
-  const row = await updateMember(id, patch);
-  upsert([row]);
-  if (opts.record !== false && before) recordRows([{ id, before, after: row }], opts.mergeKey ?? null);
+  const recorded = opts.record !== false && before != null;
+  // A recorded station move frees or takes a centre (V3.4 T75 Q9).
+  const moved = recorded && movesStation(patch) ? ({ ...before, ...patch } as GroupTemplateMember) : null;
+  const promoted = moved ? promotions(rows.value.map((r) => (r.id === id ? moved : r)), [before, moved]) : [];
+  const row = await updateMember(id, patch, promotionWrites(promoted));
+  upsert([row, ...promotedAfters<GroupTemplateMember>(promoted, row.updated_at)]);
+  if (recorded) recordRows([{ id, before, after: row }, ...promoted], opts.mergeKey ?? null);
   return row;
 }
 
@@ -197,10 +218,12 @@ function holdMany(patches: { id: number; patch: MemberPosition }[], ownerId: num
 async function remove(id: number): Promise<void> {
   await endSession();
   const before = rows.value.find((r) => r.id === id) ?? null;
-  const stamp = await softDeleteMember(id);
+  const promoted = before ? promotions(rows.value.filter((r) => r.id !== id), [before]) : [];
+  const stamp = await softDeleteMember(id, promotionWrites(promoted));
   rows.value = rows.value.filter((r) => r.id !== id);
+  upsert(promotedAfters<GroupTemplateMember>(promoted, stamp));
   stampOwner(stamp);
-  if (before) recordRows([{ id, before, after: null }]);
+  if (before) recordRows([{ id, before, after: null }, ...promoted]);
   announce({ left: [id] });
 }
 

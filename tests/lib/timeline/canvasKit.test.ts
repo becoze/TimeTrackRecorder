@@ -161,11 +161,13 @@ describe("hitTestSpans grid", () => {
 describe("column at a drop (V3.4 T62)", () => {
   test("a spine X maps to the column under it, before any nudge to a free one", () => {
     expect(columnAtSpineX(110)).toBe(0);
+    expect(columnAtSpineX(50)).toBe(0);
     expect(columnAtSpineX(laneSpineX(3))).toBe(3);
-    // Rounded against the column's centre (28px in), as the old drop snap did: the spine is 14px in.
-    expect(columnAtSpineX(laneSpineX(3) - 17)).toBe(3);
-    expect(columnAtSpineX(laneSpineX(3) + 45)).toBe(3);
-    expect(columnAtSpineX(laneSpineX(3) + 47)).toBe(4);
+    // Rounded about the main lane (V3.4 T75 Q1): the switch halfway between two main lanes, 32px each side.
+    expect(columnAtSpineX(laneSpineX(3) - 31)).toBe(3);
+    expect(columnAtSpineX(laneSpineX(3) - 33)).toBe(2);
+    expect(columnAtSpineX(laneSpineX(3) + 31)).toBe(3);
+    expect(columnAtSpineX(laneSpineX(3) + 33)).toBe(4);
   });
 });
 

@@ -109,6 +109,8 @@ const PATCHABLE = ["topic", "colour", "start_at", "end_at", "note", "start_col",
 export async function updateActivity(
   id: number,
   patch: UpdateActivityInput,
+  /** More writes in the same batch, at the same stamp (V3.4 T75: Lines moved into a freed centre). */
+  more: (stamp: string) => Statement[] = () => [],
 ): Promise<ActivityObject> {
   const now = new Date().toISOString();
   const row = await updateReturning<ActivityRow>(
@@ -117,9 +119,10 @@ export async function updateActivity(
     ACTIVITY_COLS,
     id,
     patchStatement("activity_objects", PATCHABLE, id, { ...patch }, now),
-    patch.category_ids === undefined
-      ? []
-      : tagStatements(ACTIVITY_TAGS, id, patch.category_ids, now),
+    [
+      ...(patch.category_ids === undefined ? [] : tagStatements(ACTIVITY_TAGS, id, patch.category_ids, now)),
+      ...more(now),
+    ],
   );
   return withTags([row])[0];
 }
@@ -145,8 +148,10 @@ export function restoreActivityStatement(id: number, stamp: string): Statement {
 }
 
 /** Soft-delete (tombstone) for sync-ready discard / confirmed delete of saved AOs. */
-export async function softDeleteActivity(id: number): Promise<void> {
-  await runBatch([tombstoneActivity(id, new Date().toISOString())]);
+export async function softDeleteActivity(id: number, more: (stamp: string) => Statement[] = () => []): Promise<string> {
+  const now = new Date().toISOString();
+  await runBatch([tombstoneActivity(id, now), ...more(now)]);
+  return now;
 }
 
 /** Tombstones one AO (stamped `now`). */
@@ -157,10 +162,13 @@ export function tombstoneActivity(id: number, now: string): Statement {
   };
 }
 
-/** True when a live activity has no station columns yet (V3.4 T62: the upgrade, an old import). */
-export async function hasUnplacedActivities(): Promise<boolean> {
+/**
+ * True when a live activity has no station columns yet (V3.4 T62: the upgrade, an old import) or a
+ * station beside the centre (T75 Q12: maybe with no main lane there).
+ */
+export async function hasUnsettledActivities(): Promise<boolean> {
   const rows = await getDb().select<{ n: number }[]>(
-    `SELECT COUNT(*) AS n FROM activity_objects WHERE deleted_at IS NULL AND start_col IS NULL`,
+    `SELECT COUNT(*) AS n FROM activity_objects WHERE deleted_at IS NULL AND (start_col IS NULL OR start_slot <> 0 OR end_slot <> 0)`,
   );
   return (rows[0]?.n ?? 0) > 0;
 }
@@ -176,12 +184,23 @@ export function placeActivityStatement(id: number, column: number): Statement {
   };
 }
 
+/** Moves a Line's stations into the centre at boot or after an import (V3.4 T75 Q12); not stamped, as placing isn't. */
+export function slotActivityStatement(id: number, startSlot: number, endSlot: number, turnMin: number | null): Statement {
+  return {
+    sql: `UPDATE activity_objects SET start_slot = $1, end_slot = $2, turn_min = $3 WHERE id = $4`,
+    args: [startSlot, endSlot, turnMin, id],
+  };
+}
+
 /** Hard-delete: drop the row (mis-draw / never intentionally saved). */
-export async function hardDeleteActivity(id: number): Promise<void> {
+export async function hardDeleteActivity(id: number, more: (stamp: string) => Statement[] = () => []): Promise<string> {
+  const now = new Date().toISOString();
   await runBatch([
     { sql: `DELETE FROM activity_object_categories WHERE activity_id = $1`, args: [id] },
     { sql: `DELETE FROM activity_objects WHERE id = $1`, args: [id] },
+    ...more(now),
   ]);
+  return now;
 }
 
 /** All AO rows including tombstones (for export / merge). */

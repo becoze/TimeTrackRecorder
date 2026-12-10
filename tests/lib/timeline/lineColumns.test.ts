@@ -1,7 +1,7 @@
 // Station columns (V3.4 T62): unplaced rows are placed once. On the upgrade (every row unplaced)
 // the columns must equal what the old per-frame packing showed (ONE-2). Zone pinned to Sydney.
 import { describe, expect, test } from "vitest";
-import { activityOccupants, landing, memberOccupants, nearestFreeColumn, newLineLanding, partsOf, placeActivities, placeMembers, slotsNear, straightenSpan, type Occupant } from "../../../src/lib/timeline/lineColumns";
+import { activityOccupants, landing, mainLanePromotions, memberOccupants, nearestFreeColumn, newLineLanding, partsOf, placeActivities, placeMembers, slotsNear, straightenSpan, type Occupant } from "../../../src/lib/timeline/lineColumns";
 import { assignLanes } from "../../../src/lib/timeline/laneLayout";
 import { segmentsForSpan, storedSpanAbs } from "../../../src/lib/timeline/dayIndex";
 import { DOING_END } from "../../../src/lib/timeline/doing";
@@ -220,12 +220,23 @@ describe("slots (V3.4 T69)", () => {
     expect(landing(0, nearest(0), line, [at(0, -1, 600, 700), at(0, 0, 600, 700), at(0, 1, 600, 700)])).toEqual({ col: 1, slot: 0 });
   });
 
-  test("Straighten (V3.4 T66 Q18): the start's column and slot, else its nearest free slot, else the nearest column; times kept", () => {
+  test("a side slot taken and the centre free: the centre, wherever the pointer (V3.4 T75 Q2)", () => {
+    expect(landing(2, nearest(1), line, [at(2, -1, 600, 700)])).toEqual({ col: 2, slot: 0 });
+    expect(landing(2, nearest(-1), line, [at(2, 1, 590, 640)])).toEqual({ col: 2, slot: 0 });
+  });
+
+  test("a join (V3.4 T65 Q110): its partner's slot first, even with the centre free", () => {
+    expect(landing(2, nearest(-1), line, [at(2, 1, 600, 700)], false)).toEqual({ col: 2, slot: -1 });
+  });
+
+  test("Straighten (V3.4 T66 Q18; T75 Q3): the start's column, its centre when free, else the start's slot or its nearest free one, else the nearest column; times kept", () => {
     const turned = { startAbs: 600, endAbs: 720, startCol: 1, endCol: 3, startSlot: 1, endSlot: 0, turnMin: 30 };
     const straight = (col: number, slot: number) => ({ ...turned, startCol: col, endCol: col, startSlot: slot, endSlot: slot, turnMin: null });
-    // The start's slot, even with the column otherwise empty (not the centre).
-    expect(straightenSpan(turned, [at(3, 0, 600, 720)])).toEqual(straight(1, 1));
-    // Something runs in the start's slot after the bend: its nearest free slot.
+    // The column otherwise empty: the centre, not the start's side slot (T75 Q3).
+    expect(straightenSpan(turned, [at(3, 0, 600, 720)])).toEqual(straight(1, 0));
+    // The centre taken after the bend: the start's own slot.
+    expect(straightenSpan(turned, [at(1, 0, 680, 700)])).toEqual(straight(1, 1));
+    // Something runs in the start's slot after the bend: the centre.
     expect(straightenSpan(turned, [at(1, 1, 680, 700)])).toEqual(straight(1, 0));
     // The start's column full: the nearest column with room, its centre.
     expect(straightenSpan(turned, [at(1, -1, 650, 700), at(1, 0, 650, 700), at(1, 1, 650, 700)])).toEqual(straight(0, 0));
@@ -284,5 +295,66 @@ describe("slots (V3.4 T69)", () => {
     expect(memberOccupants([{ ...row, offset_min: 60, duration_min: 30 }, { ...row, start_col: null, offset_min: 0, duration_min: 10 }])).toEqual([at(2, 1, 60, 90)]);
     const ao = { ...row, id: 1, start_at: "2026-01-01T00:00:00.000Z", end_at: "2026-01-01T01:00:00.000Z" } as never;
     expect(activityOccupants([ao]).map((o) => [o.col, o.slot, o.end - o.start])).toEqual([[2, 1, 60]]);
+  });
+});
+
+describe("the main lane before a sub-lane (V3.4 T75 Q6 – Q8, Q12)", () => {
+  /** A straight Line in one column and slot. */
+  const line = (id: number, col: number, slot: number, startAbs: number, endAbs: number) => ({
+    id,
+    span: { startAbs, endAbs, startCol: col, endCol: col, startSlot: slot, endSlot: slot, turnMin: null },
+  });
+  const area = (col: number, start: number, end: number): Occupant => ({ col, slot: 0, start, end });
+  const everywhere = [area(0, 0, 10_000), area(1, 0, 10_000), area(2, 0, 10_000), area(3, 0, 10_000), area(5, 0, 10_000)];
+
+  test("a Line alone in a sub-lane moves to the centre: its slots only", () => {
+    expect(mainLanePromotions([line(1, 2, -1, 600, 660)], everywhere)).toEqual([{ id: 1, startSlot: 0, endSlot: 0, turnMin: null }]);
+  });
+
+  test("beside a main lane it stays: a centre Line over its part, whole or in part", () => {
+    expect(mainLanePromotions([line(1, 2, -1, 600, 660), line(2, 2, 0, 600, 660)], everywhere)).toEqual([]);
+    expect(mainLanePromotions([line(1, 2, -1, 600, 660), line(2, 2, 0, 640, 700)], everywhere)).toEqual([]);
+    // Touching only: the centre is free over its part.
+    expect(mainLanePromotions([line(1, 2, -1, 600, 660), line(2, 2, 0, 660, 700)], everywhere)).toEqual([{ id: 1, startSlot: 0, endSlot: 0, turnMin: null }]);
+  });
+
+  test("two sub-lanes overlapping: the earlier start takes the centre, then the left; the other stays beside it (Q6)", () => {
+    expect(mainLanePromotions([line(1, 2, 1, 600, 660), line(2, 2, -1, 630, 700)], everywhere).map((p) => p.id)).toEqual([1]);
+    // A tie: a turned Line's end part from 600 (its bend) and a Line from 600; the left takes it.
+    const turned = { id: 2, span: { startAbs: 540, endAbs: 660, startCol: 1, endCol: 2, startSlot: 0, endSlot: -1, turnMin: 60 } };
+    expect(mainLanePromotions([line(1, 2, 1, 600, 650), turned], everywhere)).toEqual([{ id: 2, startSlot: 0, endSlot: 0, turnMin: 60 }]);
+  });
+
+  test("a fork (two Lines leaving one point, each beside the centre): neither, as a junction can't split (Q7)", () => {
+    expect(mainLanePromotions([line(1, 2, 1, 600, 660), line(2, 2, -1, 600, 660)], everywhere)).toEqual([]);
+  });
+
+  test("a turned Line: each station by its own part (Q6)", () => {
+    const turned = { id: 1, span: { startAbs: 600, endAbs: 720, startCol: 2, endCol: 3, startSlot: -1, endSlot: 1, turnMin: null } };
+    // Column 3's centre is taken after the bend: only the start moves.
+    expect(mainLanePromotions([turned, line(2, 3, 0, 650, 800)], everywhere)).toEqual([{ id: 1, startSlot: 0, endSlot: 1, turnMin: null }]);
+    // One column, two side slots, both free: straight in the centre, its bend gone.
+    const inOne = { id: 1, span: { ...turned.span, endCol: 2, turnMin: 20 } };
+    expect(mainLanePromotions([inOne], everywhere)).toEqual([{ id: 1, startSlot: 0, endSlot: 0, turnMin: null }]);
+  });
+
+  test("a junction moves as one point: every member to the centre together, or none (Q7)", () => {
+    const a = line(1, 2, -1, 600, 660);
+    const b = line(2, 2, -1, 660, 720); // joined to a at 660
+    expect(mainLanePromotions([a, b], everywhere).map((p) => p.id)).toEqual([1, 2]);
+    // The centre taken over b's part: neither moves.
+    expect(mainLanePromotions([a, b, line(3, 2, 0, 690, 700)], everywhere)).toEqual([]);
+  });
+
+  test("a Dot: as a drop lands it, beside a centre Line running through its minute, else the centre", () => {
+    const dot = (id: number, slot: number) => line(id, 2, slot, 630, 630);
+    expect(mainLanePromotions([dot(1, -1), line(2, 2, 0, 600, 660)], everywhere)).toEqual([]);
+    expect(mainLanePromotions([dot(1, -1)], everywhere)).toEqual([{ id: 1, startSlot: 0, endSlot: 0, turnMin: null }]);
+  });
+
+  test("only what the change touched is looked at (Q8)", () => {
+    const rows = [line(1, 2, -1, 600, 660), line(2, 5, 1, 600, 660)];
+    expect(mainLanePromotions(rows, [area(2, 600, 660)]).map((p) => p.id)).toEqual([1]);
+    expect(mainLanePromotions(rows, [area(2, 700, 800)])).toEqual([]);
   });
 });

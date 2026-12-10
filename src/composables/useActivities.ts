@@ -12,11 +12,12 @@ import type { ActivityObject } from "../lib/models/types";
 import { withoutTags } from "../lib/categories/usage";
 import { DOING_END, canStartDoing, hasStarted, isDoingEnd, keptBend } from "../lib/timeline/doing";
 import { errorText, listStore } from "./listStore";
-import { activityOccupants, aimAt, epochSpan, nearestFreeColumn, newLineLanding, straightIn } from "../lib/timeline/lineColumns";
+import { activityOccupants, aimAt, epochSpan, nearestFreeColumn, newLineLanding, promotedRows, straightIn } from "../lib/timeline/lineColumns";
 import { HOME_HISTORY, forgetDraw, recordStep } from "./canvasHistory";
 import { endSession, holdStep, registerRowMirror } from "./positionSession";
 import { announcePresence } from "./rowPresence";
-import type { StepHint } from "../lib/history/step";
+import type { RowChange, StepHint } from "../lib/history/step";
+import { movesStation, promotedAfters, promotionWrites } from "./mainLane";
 
 /** The fields a canvas move changes: a station's time or column, the bend (V3.4 T68). */
 export type PositionPatch = Partial<Pick<ActivityObject, "start_at" | "end_at" | "start_col" | "end_col" | "turn_min" | "start_slot" | "end_slot">>;
@@ -51,16 +52,33 @@ const selected = computed(
   () => activities.value.find((a) => a.id === selectedId.value) ?? null,
 );
 
+/**
+ * Activities a change left beside an empty centre, moved in (V3.4 T75), as step rows: `next` Home as
+ * it is after the change, `changed` the changed rows as they were and are.
+ */
+function promotions(next: ActivityObject[], changed: (ActivityObject | null)[]): RowChange[] {
+  const now = new Date();
+  return promotedRows(next, changed, (r) => epochSpan(r.start_at, r.end_at, now)).map(({ before, after }) => ({ table: "activity", id: before.id, before, after }));
+}
+
 registerRowMirror("activity", {
   get: (id) => activities.value.find((a) => a.id === id),
   lay: (id, fields) => {
     activities.value = sortActivities(activities.value.map((a) => (a.id === id ? ({ ...a, ...fields } as ActivityObject) : a)));
   },
+  promote: (changes) => promotions(activities.value, changes.flatMap((c) => [c.before, c.after] as (ActivityObject | null)[])),
 });
 
-/** One activity's write as a Home history step (V3.4 T63); `mergeKey` makes it part of a burst. */
-function recordRow(id: number, before: ActivityObject | null, after: ActivityObject | null, mergeKey: string | null = null) {
-  recordStep(HOME_HISTORY, { rows: [{ table: "activity", id, before, after }], plans: [], hint: null }, mergeKey);
+/** One activity's write as a Home history step (V3.4 T63), with the rows it moved into a centre (T75); `mergeKey` makes it part of a burst. */
+function recordRow(id: number, before: ActivityObject | null, after: ActivityObject | null, mergeKey: string | null = null, promoted: RowChange[] = []) {
+  recordStep(HOME_HISTORY, { rows: [{ table: "activity", id, before, after }, ...promoted], plans: [], hint: null }, mergeKey);
+}
+
+/** Lays rows a write also changed (the promoted, at its stamp) onto the store. */
+function layRows(rows: ActivityObject[]) {
+  if (rows.length === 0) return;
+  const next = new Map(rows.map((r) => [r.id, r]));
+  activities.value = sortActivities(activities.value.map((a) => next.get(a.id) ?? a));
 }
 
 /** For the component that caught a failed activity write: show it once, log it once. */
@@ -86,8 +104,11 @@ async function leaveSelection() {
 
   if (shouldDiscard) {
     try {
-      await hardDeleteActivity(id);
+      // Its centre freed (V3.4 T75 Q9): written with it, unrecorded like the discard itself.
+      const promoted = promotions(activities.value.filter((a) => a.id !== id), [ao]);
+      const stamp = await hardDeleteActivity(id, promotionWrites(promoted));
       activities.value = activities.value.filter((a) => a.id !== id);
+      layRows(promotedAfters(promoted, stamp));
       announcePresence(HOME_HISTORY, { left: [id] });
       forgetDraw(HOME_HISTORY, "activity", id); // never intentionally made, so nothing to undo (T63 Q3)
     } catch (e) {
@@ -146,11 +167,16 @@ async function update(
 ): Promise<ActivityObject> {
   await endSession(); // a held move saves first, as its own step (V3.4 T68 rule 7)
   const before = activities.value.find((a) => a.id === id) ?? null;
-  const row = await updateActivity(id, patch);
-  if (opts.record !== false && before) recordRow(id, before, row, opts.mergeKey ?? null);
+  const recorded = opts.record !== false && before != null;
+  // A recorded station move frees or takes a centre (V3.4 T75 Q9); Doing's own writes record nothing.
+  const moved = recorded && movesStation(patch) ? ({ ...before, ...patch } as ActivityObject) : null;
+  const promoted = moved ? promotions(activities.value.map((a) => (a.id === id ? moved : a)), [before, moved]) : [];
+  const row = await updateActivity(id, patch, promotionWrites(promoted));
+  if (recorded) recordRow(id, before, row, opts.mergeKey ?? null, promoted);
   activities.value = sortActivities(
     activities.value.map((a) => (a.id === id ? row : a)),
   );
+  layRows(promotedAfters(promoted, row.updated_at));
   // First intentional edit → keep on dismiss; editor Delete uses soft-delete.
   if (justCreatedId.value === id) justCreatedId.value = null;
   return row;
@@ -235,9 +261,11 @@ function dropRows(ids: number[]) {
 async function remove(id: number): Promise<void> {
   await endSession();
   const before = activities.value.find((a) => a.id === id) ?? null;
-  await softDeleteActivity(id);
+  const promoted = before ? promotions(activities.value.filter((a) => a.id !== id), [before]) : [];
+  const stamp = await softDeleteActivity(id, promotionWrites(promoted));
   dropRows([id]);
-  if (before) recordRow(id, before, null);
+  layRows(promotedAfters(promoted, stamp));
+  if (before) recordRow(id, before, null, null, promoted);
 }
 
 export function useActivities() {

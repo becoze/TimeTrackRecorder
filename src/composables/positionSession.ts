@@ -6,7 +6,7 @@
 // This module imports no store, so the stores can import it; each store hands in its mirror.
 import { runBatch } from "../lib/db/batch";
 import type { LivePlan } from "../lib/db/planInstances";
-import { heldOps, mergeSteps, revertFields, trimStep, type RowTable, type Step } from "../lib/history/step";
+import { heldOps, mergeSteps, revertFields, trimStep, type RowChange, type RowTable, type Step } from "../lib/history/step";
 import { historyStatements } from "../lib/history/writes";
 import type { ActivityObject, GroupTemplateMember } from "../lib/models/types";
 import { closeHistoryBurst, forgetBurst, recordStep } from "./canvasHistory";
@@ -19,6 +19,8 @@ type AnyRow = ActivityObject | GroupTemplateMember;
 interface Mirror<R> {
   get(id: number): R | undefined;
   lay(id: number, fields: Record<string, unknown>): void;
+  /** Its rows the changes left beside an empty centre, moved in (V3.4 T75); the store holds the changes. */
+  promote?(changes: RowChange[]): RowChange[];
 }
 
 interface OpenSession {
@@ -74,12 +76,30 @@ export function endSession(): Promise<boolean> {
   if (open) {
     const s = open;
     open = null;
+    addPromotions(s);
     closeHistoryBurst(s.key);
     const save = saveSession(s);
     saving.add(save);
     void save.finally(() => saving.delete(save));
   }
   return Promise.all([...saving]).then((done) => done.every(Boolean));
+}
+
+/**
+ * The main lane before a sub-lane (V3.4 T75 Q9, Q10): rows the session's moves left beside an empty
+ * centre move in, shown at once and saved and undone with the session.
+ */
+function addPromotions(s: OpenSession) {
+  const net = trimStep(s.step);
+  if (!net) return;
+  const rows = [...rowMirrors].flatMap(([table, m]) => m.promote?.(net.rows.filter((c) => c.table === table)) ?? []);
+  if (rows.length === 0) return;
+  for (const c of rows) {
+    if (c.after) rowMirrors.get(c.table)?.lay(c.id, { start_slot: c.after.start_slot, end_slot: c.after.end_slot, turn_min: c.after.turn_min });
+  }
+  const step: Step = { rows, plans: [], hint: null };
+  s.step = mergeSteps(s.step, step);
+  recordStep(s.key, step, s.mergeKey);
 }
 
 async function saveSession(s: OpenSession): Promise<boolean> {

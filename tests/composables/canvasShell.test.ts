@@ -6,6 +6,7 @@ import { useCanvasShell, type CanvasShellOptions } from "../../src/composables/u
 import type { DropCommit, StationColumns } from "../../src/lib/timeline/stationMoves";
 import type { CreateMethod } from "../../src/composables/useCreateMethod";
 import type { CanvasEntry, LaneBand } from "../../src/lib/timeline/canvasKit/bands";
+import { columnEdgeX } from "../../src/lib/timeline/canvasKit/columnGuide";
 import { laneSpineX, stationX } from "../../src/lib/timeline/canvasKit/laneGeometry";
 import { newLineLanding, slotsNear } from "../../src/lib/timeline/lineColumns";
 import { ghostPath } from "../../src/lib/timeline/joinPicker";
@@ -269,7 +270,8 @@ describe("useCanvasShell", () => {
     s.log.length = 0;
     runFrames(1);
     const numbers = () => s.log.filter((l) => /^fillText\(\d,/.test(l));
-    expect(numbers().map((l) => l.slice(9, 10))).toEqual(["0", "1", "2", "3"]); // column 4 is past the 120px spotlight
+    // Each number on its main lane (V3.4 T75 Q1): columns 0 and 4, 128px off, are past the 120px spotlight.
+    expect(numbers().map((l) => l.slice(9, 10))).toEqual(["1", "2", "3"]);
     await s.scroll.up(laneSpineX(2), y(330));
     runFrames(2);
     await flush();
@@ -278,7 +280,7 @@ describe("useCanvasShell", () => {
     expect(numbers()).toEqual([]);
   });
 
-  test("the guide lies over every day's background, under the activities: every grid first (T69 Q15)", () => {
+  test("the guide's edges lie over every day's background, under the activities; its numbers over them (T69 Q15; V3.4 T75 F1)", () => {
     setSettingsReduceMotion(true);
     // Home paints a band per day: one for the day above comes first, then the pointer's day fills its own.
     bandsBefore = (top) => [{ days: [{ index: -1, top: -top - 1200 }], dayStartAbs: -1440, entries: [], ownsJunction: () => true, yAt: (m) => m }];
@@ -290,10 +292,12 @@ describe("useCanvasShell", () => {
     runFrames(1);
     const dayFills = s.log.map((l, i) => (l.startsWith("fillRect(68,") ? i : -1)).filter((i) => i >= 0);
     const firstNumber = s.log.findIndex((l) => /^fillText\(\d,/.test(l));
+    const firstEdge = s.log.findIndex((l) => l.startsWith(`moveTo(${Math.round(columnEdgeX(1)) + 0.5},`));
     const firstRail = s.log.indexOf("lineWidth=10");
     expect(dayFills.length).toBeGreaterThanOrEqual(2);
-    expect(Math.max(...dayFills)).toBeLessThan(firstNumber);
-    expect(firstNumber).toBeLessThan(firstRail);
+    expect(Math.max(...dayFills)).toBeLessThan(firstEdge);
+    expect(firstEdge).toBeLessThan(firstRail);
+    expect(firstRail).toBeLessThan(firstNumber);
   });
 
   test("the guide also shows while a station is dragged, and while a new Line is drawn (T69 Q14)", async () => {
@@ -859,7 +863,7 @@ describe("useCanvasShell", () => {
       const saves: number[][] = [];
       const s = mountShell(
         [
-          { id: 1, start: 300, end: 360, topic: "A", col: [0, 0], slot: [1, 1] }, // right slot: held at the centre line, the drop took the centre
+          { id: 1, start: 300, end: 360, topic: "A", col: [0, 0] }, // the centre taken: the drop takes the slot nearest the pointer (V3.4 T75 Q2)
           { id: 2, start: 300, end: 360, topic: "T", col: [2, 2] },
         ],
         { persistColumns: async (_id, c) => void saves.push([c.startCol, c.startSlot]) },

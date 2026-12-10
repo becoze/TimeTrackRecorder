@@ -1,13 +1,6 @@
-import { laneIndexFromContentX } from "../laneLayout";
 import { clampGhostSpineX } from "./laneGeometry";
-import {
-  AXIS_WIDTH,
-  BLOCK_INSET,
-  DOT_DRAG_PX,
-  LANE0_GUTTER,
-  LANE_COL_W,
-  LANE_GAP,
-} from "./metrics";
+import { columnAtSpineX } from "./laneSnap";
+import { DOT_DRAG_PX } from "./metrics";
 import type { Clock, ManipState } from "./types";
 
 /** The previewed range for the pointer at `curAbs`, per mode (written onto `manip`). */
@@ -57,14 +50,7 @@ function previewLane(manip: ManipState, contentX: number, clientDx: number, cssW
   if (Math.abs(clientDx) > DOT_DRAG_PX) {
     manip.laneMoved = true;
   }
-  manip.previewLane = laneIndexFromContentX(
-    contentX,
-    AXIS_WIDTH,
-    BLOCK_INSET,
-    LANE_COL_W,
-    LANE_GAP,
-    LANE0_GUTTER,
-  );
+  manip.previewLane = columnAtSpineX(contentX);
 }
 
 export function applyManipPreview(

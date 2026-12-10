@@ -363,6 +363,8 @@ export async function updateMember(
     end_slot?: number;
     category_ids?: number[];
   },
+  /** More writes in the same batch, at the same stamp (V3.4 T75: members moved into a freed centre). */
+  more: (stamp: string) => Statement[] = () => [],
 ): Promise<GroupTemplateMember> {
   const now = new Date().toISOString();
   const atLeast0 = (n: number | undefined) => (n === undefined ? undefined : Math.max(0, n));
@@ -383,6 +385,7 @@ export async function updateMember(
         ? []
         : tagStatements(MEMBER_TAGS, id, patch.category_ids, now)),
       touchGroupOf(id, now),
+      ...more(now),
     ],
   );
   return withTags([row])[0];
@@ -429,7 +432,7 @@ export function touchGroupStatement(groupId: number, stamp: string): Statement {
 }
 
 /** Tombstone a live member and stamp its group, in one transaction; returns the stamp. */
-export async function softDeleteMember(id: number): Promise<string> {
+export async function softDeleteMember(id: number, more: (stamp: string) => Statement[] = () => []): Promise<string> {
   const now = new Date().toISOString();
   await runBatch([
     touchGroupOf(id, now), // first, while the member is still live
@@ -438,14 +441,15 @@ export async function softDeleteMember(id: number): Promise<string> {
      WHERE id = $2 AND deleted_at IS NULL`,
       args: [now, id],
     },
+    ...more(now),
   ]);
   return now;
 }
 
-/** True when a live member has no station columns yet (V3.4 T62). */
-export async function hasUnplacedMembers(): Promise<boolean> {
+/** True when a live member has no station columns yet (V3.4 T62) or a station beside the centre (T75 Q12). */
+export async function hasUnsettledMembers(): Promise<boolean> {
   const rows = await getDb().select<{ n: number }[]>(
-    `SELECT COUNT(*) AS n FROM group_template_members WHERE deleted_at IS NULL AND start_col IS NULL`,
+    `SELECT COUNT(*) AS n FROM group_template_members WHERE deleted_at IS NULL AND (start_col IS NULL OR start_slot <> 0 OR end_slot <> 0)`,
   );
   return (rows[0]?.n ?? 0) > 0;
 }
@@ -455,6 +459,14 @@ export function placeMemberStatement(id: number, column: number): Statement {
   return {
     sql: `UPDATE group_template_members SET start_col = $1, end_col = $1 WHERE id = $2 AND start_col IS NULL`,
     args: [column, id],
+  };
+}
+
+/** Moves a member's stations into the centre at boot or after an import (V3.4 T75 Q12); not stamped, as placing isn't. */
+export function slotMemberStatement(id: number, startSlot: number, endSlot: number, turnMin: number | null): Statement {
+  return {
+    sql: `UPDATE group_template_members SET start_slot = $1, end_slot = $2, turn_min = $3 WHERE id = $4`,
+    args: [startSlot, endSlot, turnMin, id],
   };
 }
 

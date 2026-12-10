@@ -132,18 +132,3 @@ export function assignLanes(items: TimedSpan[]): LaneAssignment[] {
     laneCount,
   }));
 }
-
-/** Nearest packed column index for a content X (spine-ish). */
-export function laneIndexFromContentX(
-  contentX: number,
-  axisWidth: number,
-  blockInset: number,
-  laneColW: number,
-  laneGap: number,
-  leftGutter = 0,
-): number {
-  const origin = axisWidth + blockInset + leftGutter;
-  if (contentX <= origin) return 0;
-  const pitch = laneColW + laneGap;
-  return Math.max(0, Math.round((contentX - origin - laneColW / 2) / pitch));
-}
