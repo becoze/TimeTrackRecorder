@@ -155,7 +155,7 @@ exports[`paintAoBlock: T43 gap cases > Line selected: no ring on an open (past-m
 }
 `;
 
-exports[`paintAoBlock: T43 gap cases > Line: Doing chrome replaces the rail, except for a ghost 1`] = `
+exports[`paintAoBlock: T43 gap cases > Line: Doing chrome replaces the rail 1`] = `
 {
   "calls": [
     {
@@ -178,35 +178,6 @@ exports[`paintAoBlock: T43 gap cases > Line: Doing chrome replaces the rail, exc
     "textAlign=left",
     "textBaseline=middle",
     "fillText(08:00 – 10:30,90,128)",
-  ],
-  "ghost": [
-    "globalAlpha=0.55",
-    "strokeStyle=#2b6cb0",
-    "lineWidth=10",
-    "lineCap=butt",
-    "beginPath()",
-    "moveTo(74,100)",
-    "lineTo(74,200)",
-    "stroke()",
-    "globalAlpha=1",
-    "globalAlpha=0.55",
-    "beginPath()",
-    "fillStyle=#fbfaf6",
-    "arc(74,100,8,0,6.28)",
-    "fill()",
-    "strokeStyle=#2b6cb0",
-    "lineWidth=3.5",
-    "stroke()",
-    "globalAlpha=1",
-    "globalAlpha=0.55",
-    "beginPath()",
-    "fillStyle=#fbfaf6",
-    "arc(74,200,8,0,6.28)",
-    "fill()",
-    "strokeStyle=#2b6cb0",
-    "lineWidth=3.5",
-    "stroke()",
-    "globalAlpha=1",
   ],
 }
 `;

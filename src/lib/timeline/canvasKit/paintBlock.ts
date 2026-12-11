@@ -22,7 +22,6 @@ export type PaintAoBlockOpts = {
   selected: boolean;
   /** Which station of the selected row wears the Red ring (V3.4 T65 Q2); null or absent = both. */
   selectedStation?: "start" | "end" | "dot" | null;
-  ghost?: boolean;
   omitStartDisc?: boolean;
   omitEndDisc?: boolean;
   /** Stations drawn by a shape pass instead (an inset stop, a capsule; V3.4 T69): no Red ring here. */
@@ -41,7 +40,7 @@ export type PaintAoBlockOpts = {
   /** A turned Line's label anchor, clear of its path (B5); absent = beside `x`'s spine. */
   labelSpineX?: number;
   /**
-   * Home Doing chrome. When set (and not ghost / not Dot), replaces the Line
+   * Home Doing chrome. When set (and not a Dot), replaces the Line
    * rail. Sandbox omits this so `doingPaint` is never imported there.
    */
   paintDoing?: (args: {
@@ -70,7 +69,7 @@ function paintDotBlock(ctx: CanvasRenderingContext2D, opts: PaintAoBlockOpts, cx
     ctx.stroke();
   }
 
-  if (!opts.ghost && opts.labelMaxW > 8) {
+  if (opts.labelMaxW > 8) {
     ctx.fillStyle = c.text;
     ctx.font = canvasFont(13, 700);
     ctx.textAlign = "left";
@@ -128,9 +127,8 @@ function paintLineRail(
   }
 }
 
-/** A Line's topic (from 18 px tall) and its time range (from 34 px tall); never on a ghost. */
+/** A Line's topic (from 18 px tall) and its time range (from 34 px tall). */
 function paintLineLabels(ctx: CanvasRenderingContext2D, opts: PaintAoBlockOpts, cx: number, top: number, h: number) {
-  if (opts.ghost) return;
   const { labelMaxW, c } = opts;
   const labelX = (opts.labelSpineX ?? cx) + DOT_RADIUS + 8;
   if (h >= 18 && labelMaxW > 8) {
@@ -154,15 +152,15 @@ function paintLineLabels(ctx: CanvasRenderingContext2D, opts: PaintAoBlockOpts, 
   }
 }
 
-/** How strong a ghost paints: a block being placed, a Line being drawn. */
+/** How strong a ghost paints: a Line being drawn (its outlines; its rings' fills stay solid, V3.4 T78). */
 export const GHOST_ALPHA = 0.55;
 
 export function paintAoBlock(
   ctx: CanvasRenderingContext2D,
   opts: PaintAoBlockOpts,
 ) {
-  const { x, y0, y1, ghost, paintDoing } = opts;
-  const alphaMul = ghost ? GHOST_ALPHA : 1;
+  const { x, y0, y1, paintDoing } = opts;
+  const alphaMul = 1; // the Doing and plan paint's strength input; a ghost no longer paints here (V3.4 T78 Q5)
   const cx = x + SPINE_X;
 
   if (opts.isDot) {
@@ -175,7 +173,7 @@ export function paintAoBlock(
   const paintStart = !opts.omitStartDisc && !opts.openStart;
   const paintEnd = !opts.omitEndDisc && !opts.openEnd;
 
-  if (paintDoing && !ghost) {
+  if (paintDoing) {
     paintDoing({ cx, y0, y1, paintStart, paintEnd, alphaMul, ...(opts.rail ? { rail: opts.rail } : {}) });
   } else {
     paintLineRail(ctx, opts, cx, alphaMul, paintStart, paintEnd);

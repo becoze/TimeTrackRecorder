@@ -48,12 +48,19 @@ describe("paintAoBlock: T43 gap cases", () => {
     }).toMatchSnapshot();
   });
 
-  test("Line: Doing chrome replaces the rail, except for a ghost", () => {
+  test("Line: Doing chrome replaces the rail", () => {
     const calls: unknown[] = [];
     const paintDoing: PaintAoBlockOpts["paintDoing"] = (args) => calls.push(args);
     const doing = paint({ paintDoing, omitEndDisc: true });
-    const ghost = paint({ paintDoing, ghost: true });
-    expect({ calls, doing, ghost }).toMatchSnapshot();
+    expect({ calls, doing }).toMatchSnapshot(); // a ghost no longer paints here (V3.4 T78 Q5)
+  });
+
+  test("Line: a turned Doing hands its whole path to the Doing chrome (V3.4 T62)", () => {
+    const calls: { rail?: unknown }[] = [];
+    const rail = [{ x: 110, y: 40 }, { x: 110, y: 70 }, { x: 174, y: 90 }, { x: 174, y: 120 }];
+    paint({ paintDoing: (args) => calls.push(args), rail });
+    paint({ paintDoing: (args) => calls.push(args) });
+    expect(calls.map((c) => c.rail)).toEqual([rail, undefined]);
   });
 
   test("Line selected: no ring on an open (past-midnight) end", () => {

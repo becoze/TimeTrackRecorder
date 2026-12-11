@@ -703,10 +703,8 @@ export function paintDrawGhost(
 ) {
   const { c } = frame;
   const isDot = ghost.endAbs - ghost.startAbs < 0.01;
-  frame.ctx.save();
-  frame.ctx.globalAlpha = GHOST_ALPHA;
-  paintPresence(frame.ctx, { id: -1, pts: ghost.pts, colour: c.preview, isDot, label: null, top: 0 }, 1);
-  frame.ctx.restore();
+  // Its Line and outlines at a ghost's strength, its rings' fills solid over the Line (V3.4 T78 Q2).
+  paintPresence(frame.ctx, { id: -1, pts: ghost.pts, colour: c.preview, isDot, label: null, top: 0 }, 1, 0, GHOST_ALPHA);
   const snapA = stamp(snapAbsMinutes(ghost.startAbs, step));
   const label = isDot ? snapA : `${snapA} – ${stamp(snapAbsMinutes(ghost.endAbs, step))}`;
   const ys = ghost.pts.map((p) => p.y);

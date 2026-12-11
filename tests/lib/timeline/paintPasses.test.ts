@@ -321,6 +321,32 @@ describe("live chrome", () => {
     expect(count("restore()")).toBe(count("save()")); // the time pill at full strength
   });
 
+  test("draw ghost (V3.4 T78 Q2): its Line at 55%, each ring's Paper fill solid over it, the ring's outline at 55%", () => {
+    /** Each fill() and stroke() of the ghost (up to its outermost restore), with the strength in effect. */
+    const strengths = (log: string[]) => {
+      const out: string[] = [];
+      const stack: number[] = [];
+      let alpha = 1;
+      for (const op of log) {
+        if (op === "save()") stack.push(alpha);
+        else if (op === "restore()") {
+          alpha = stack.pop() ?? 1;
+          if (stack.length === 0) break; // the ghost is painted; the time pill follows
+        }
+        else if (op.startsWith("globalAlpha=")) alpha = Number(op.slice("globalAlpha=".length));
+        else if (op === "fill()" || op === "stroke()") out.push(`${op}@${alpha}`);
+      }
+      return out;
+    };
+    const { ctx, log } = recordingCtx();
+    paintDrawGhost(frameOf(ctx), { pts: [{ x: 110, y: 100 }, { x: 110, y: 140 }, { x: 174, y: 160 }, { x: 174, y: 200 }], startAbs: 600, endAbs: 660 }, stamp, 5);
+    // The Line, then the start ring, then the end ring: each ring filled solid, then outlined.
+    expect(strengths(log)).toEqual(["stroke()@0.55", "fill()@1", "stroke()@0.55", "fill()@1", "stroke()@0.55"]);
+    const dot = recordingCtx();
+    paintDrawGhost(frameOf(dot.ctx), { pts: [{ x: 110, y: 100 }], startAbs: 600, endAbs: 600 }, stamp, 5);
+    expect(strengths(dot.log)).toEqual(["fill()@1", "stroke()@0.55"]);
+  });
+
   test("precision cue text per phase; the axis border", () => {
     const { ctx, log } = recordingCtx();
     paintPrecisionCue(frameOf(ctx), "start_committed");
