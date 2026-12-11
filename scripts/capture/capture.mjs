@@ -263,7 +263,7 @@ async function zoom(page, steps) {
 }
 
 async function expectZoom(page, percent) {
-  const label = await page.locator("button[title='Reset zoom to 100%']").innerText();
+  const label = await page.locator("button[title='Zoom presets']").innerText();
   if (label.trim() !== `${percent}%`) throw new Error(`zoom is ${label.trim()}, expected ${percent}%`);
 }
 
@@ -337,7 +337,7 @@ async function placeCanvas(page, kind, topMinutes, date) {
   const g = await page.evaluate(
     ({ kind, topMinutes, date, dvp, before }) => {
       const el = document.querySelector(".canvas-scroll");
-      const zoom = Number(document.querySelector("button[title='Reset zoom to 100%']").innerText.replace("%", ""));
+      const zoom = Number(document.querySelector("button[title='Zoom presets']").innerText.replace("%", ""));
       const vh = el.clientHeight;
       const dayH = vh * dvp * (zoom / 100);
       let base = vh / 2; // Group: the spacer above Day 1
@@ -562,6 +562,25 @@ async function homeScenes(page, manifest, dir) {
       };
     });
   }
+  // The zoom presets (V3.4 T77 Q10): the toolbar's % opens them, right-aligned under it; 100% picked
+  // (at once: captures run with reduced motion), then the menu opened again, 100% bold as the current
+  // one and the default. Esc closes it; the zoom the scene found is put back.
+  await scene(page, dir, "home-zoom-presets", async () => {
+    await openPointer();
+    const presets = page.locator("button[title='Zoom presets']");
+    const before = Number((await presets.innerText()).replace("%", ""));
+    await presets.click();
+    await page.getByRole("menuitem", { name: "100%" }).click();
+    await expectZoom(page, 100);
+    await presets.click();
+    await page.getByRole("menu", { name: "Zoom presets" }).waitFor();
+    return async () => {
+      await page.keyboard.press("Escape");
+      await sleep(200);
+      await zoom(page, (before - 100) / 5);
+      await expectZoom(page, before);
+    };
+  });
   // Sub-lanes (V3.4 T69): Standup dropped just right of Deep work, in its column: it takes the right
   // slot, its stations inset stops; undone afterwards, so the scenes after see the fixture as it was.
   await scene(page, dir, "home-sub-lanes", async () => {

@@ -10,6 +10,7 @@ import {
   MAX_ZOOM,
   minutesOfDay,
   todayLocal,
+  type ZoomPreset,
 } from "../lib/timeline/timeMath";
 
 /** Days before / after the strip anchor in the scrollable strip. */
@@ -21,6 +22,10 @@ export interface TimelineViewport {
   originDate: Ref<string>;
   focusedDate: Ref<string>;
   zoomPercent: Ref<number>;
+  /** The zoom a step is going to, else the zoom (the toolbar's %, V3.4 T77 Q5). */
+  zoomTarget: Readonly<Ref<number>>;
+  /** The toolbar's one-click zooms (V3.4 T77 Q10). */
+  zoomPresets: ZoomPreset[];
   viewportHeight: Ref<number>;
   contentHeight: Ref<number>;
   scrollTop: Ref<number>;
@@ -55,6 +60,10 @@ export interface TimelineViewport {
   setScrollTop: (top: number) => void;
   setViewportHeight: (h: number) => void;
   requestScrollTo: (top: number) => void;
+  /** A wheel notch's scroll, on the camera spring (V3.4 T77 Q7). */
+  scrollBy: (delta: number) => void;
+  /** Stop the camera: a scroll's spring, a zoom step at its target (V3.4 T77 Q6). */
+  stopScrollAnim: () => void;
   takePendingScroll: () => number | null;
   enterDayPick: (targetZoomPercent: number) => void;
   exitDayPick: (afterIso?: string) => void;
@@ -115,6 +124,7 @@ function createViewport(): TimelineViewport {
 
   /** SPRING_CAMERA scroll — speed tracks remaining distance each frame. */
   function animateJumpToDate(isoDate: string, minutes = 0) {
+    core.finishZoom(); // its target is measured at the zoom's end (V3.4 T77)
     ensureDateInStrip(isoDate);
     focusedDate.value = isoDate;
     core.animateScrollTo(scrollTargetFor(isoDate, minutes));
@@ -181,6 +191,8 @@ function createViewport(): TimelineViewport {
     originDate,
     focusedDate,
     zoomPercent: core.zoomPercent,
+    zoomTarget: core.zoomTarget,
+    zoomPresets: core.zoomPresets,
     scrollTop: core.scrollTop,
     viewportHeight: core.viewportHeight,
     contentHeight,
@@ -217,6 +229,8 @@ function createViewport(): TimelineViewport {
     setScrollTop: core.setScrollTop,
     setViewportHeight: core.setViewportHeight,
     requestScrollTo: core.requestScrollTo,
+    scrollBy: core.scrollBy,
+    stopScrollAnim: core.stopScrollAnim,
     takePendingScroll: core.takePendingScroll,
     enterDayPick: core.enterDayPick,
     exitDayPick: (afterIso) => core.exitDayPick(afterIso),

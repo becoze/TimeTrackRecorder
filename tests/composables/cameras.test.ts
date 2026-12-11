@@ -177,3 +177,149 @@ describe("Home viewport (date axis, 801-day strip)", () => {
     expect(vp.takePendingScroll()).toBeCloseTo(2402125, 0); // 10:30 centred
   });
 });
+
+/** What the canvas shell does with a requested scroll: the page takes it, the camera reads it back. */
+function land(cam: { takePendingScroll: () => number | null; setScrollTop: (t: number) => void }) {
+  const top = cam.takePendingScroll();
+  if (top != null) cam.setScrollTop(top);
+}
+/** Frames run one by one, the shell landing each frame's scroll, until nothing moves. */
+function settle(cam: Parameters<typeof land>[0]) {
+  for (let i = 0; i < 5000 && frames.size > 0; i++) {
+    runFrames(1);
+    land(cam);
+  }
+}
+
+describe("zoom steps move (V3.4 T77)", () => {
+  // Home at 100%, 1000 px: a day is 6,000 px; the strip's top at 2,402,500 puts 2,402,800 under y = 300.
+  const ANCHOR = 2402800;
+
+  test("Q3, Q5: a step springs to its target, shown at once; the point under the anchor stays each frame", async () => {
+    const { home: vp } = await fresh(false);
+    vp.setViewportHeight(1000);
+    vp.takePendingScroll();
+    vp.setScrollTop(2402500);
+    vp.setZoom(50, 300);
+    expect([vp.zoomTarget.value, vp.zoomPercent.value]).toEqual([50, 100]);
+    const seen: number[] = [];
+    for (let i = 0; i < 5000 && frames.size > 0; i++) {
+      runFrames(1);
+      land(vp);
+      seen.push(vp.zoomPercent.value);
+      expect(vp.scrollTop.value + 300).toBeCloseTo((ANCHOR * vp.zoomPercent.value) / 100, 3);
+    }
+    expect(seen.length).toBeGreaterThan(5);
+    expect(seen.some((z) => z > 50 && z < 100)).toBe(true);
+    expect([vp.zoomPercent.value, vp.zoomTarget.value, vp.scrollTop.value]).toEqual([50, 50, ANCHOR / 2 - 300]);
+  });
+
+  test("Q4: notches during the motion add to the target; the latest one's pointer is the anchor", async () => {
+    const { home: vp } = await fresh(false);
+    vp.setViewportHeight(1000);
+    vp.takePendingScroll();
+    vp.setScrollTop(2402500);
+    vp.nudgeZoom(-1, 300);
+    vp.nudgeZoom(-1, 300);
+    expect(vp.zoomTarget.value).toBe(90);
+    runFrames(1);
+    land(vp);
+    const z = vp.zoomPercent.value;
+    const held = ((vp.scrollTop.value + 500) * 100) / z; // the point under the next notch, at 100%
+    vp.nudgeZoom(-1, 500);
+    expect(vp.zoomTarget.value).toBe(85);
+    settle(vp);
+    expect(vp.zoomPercent.value).toBe(85);
+    expect(vp.scrollTop.value + 500).toBeCloseTo((held * 85) / 100, 3);
+  });
+
+  test("Q6: a press (the camera stopped) ends the zoom at its target at once", async () => {
+    const { home: vp } = await fresh(false);
+    vp.setViewportHeight(1000);
+    vp.takePendingScroll();
+    vp.setScrollTop(2402500);
+    vp.setZoom(50, 300);
+    runFrames(2);
+    land(vp);
+    expect(vp.zoomPercent.value).toBeGreaterThan(50);
+    vp.stopScrollAnim();
+    land(vp);
+    expect([vp.zoomPercent.value, vp.zoomTarget.value, vp.scrollTop.value, frames.size]).toEqual([50, 50, ANCHOR / 2 - 300, 0]);
+  });
+
+  test("a jump during the motion is measured at the zoom's end, and stays", async () => {
+    const { home: vp } = await fresh(false);
+    vp.setViewportHeight(1000);
+    vp.takePendingScroll();
+    vp.setScrollTop(2402500);
+    vp.setZoom(50, 300);
+    runFrames(2);
+    land(vp);
+    vp.jumpToDate("2026-09-15", 720);
+    expect([vp.zoomPercent.value, vp.takePendingScroll()]).toEqual([50, 1201000]); // noon centred at 50%
+    settle(vp);
+    expect(vp.takePendingScroll()).toBeNull();
+    vp.setZoom(100);
+    runFrames(1);
+    vp.jumpToNow(); // Now springs from the zoom's end too
+    expect(vp.zoomPercent.value).toBe(100);
+  });
+
+  test("day-pick entered during the motion goes back to the step's target", async () => {
+    const { home: vp } = await fresh(false);
+    vp.setViewportHeight(1000);
+    vp.takePendingScroll();
+    vp.setScrollTop(2402500);
+    vp.setZoom(50);
+    runFrames(2);
+    land(vp);
+    vp.enterDayPick(20);
+    expect([vp.priorZoomPercent.value, vp.zoomTarget.value]).toEqual([50, vp.zoomPercent.value]);
+    settle(vp);
+    expect(vp.zoomPercent.value).toBe(20);
+    vp.exitDayPick();
+    settle(vp);
+    expect([vp.dayPickActive.value, vp.zoomPercent.value]).toEqual([false, 50]);
+  });
+
+  test("Q9: reduced motion zooms at once, the target the zoom", async () => {
+    const { home: vp } = await fresh(true);
+    vp.setViewportHeight(1000);
+    vp.takePendingScroll();
+    vp.setScrollTop(2402500);
+    vp.setZoom(50, 300);
+    expect([vp.zoomPercent.value, vp.zoomTarget.value, vp.takePendingScroll(), frames.size]).toEqual([50, 50, ANCHOR / 2 - 300, 0]);
+  });
+
+  test("Q7: wheel notches add up on the camera spring, never past an end; a notch ends a zoom first", async () => {
+    const { home: vp } = await fresh(false);
+    vp.setViewportHeight(1000);
+    vp.takePendingScroll();
+    vp.setScrollTop(2402500);
+    vp.scrollBy(200);
+    expect(vp.takePendingScroll()).toBeNull(); // no jump: the spring moves it
+    vp.scrollBy(200);
+    settle(vp);
+    expect(vp.scrollTop.value).toBeCloseTo(2402900, 0);
+    vp.setScrollTop(100);
+    vp.scrollBy(-1000);
+    vp.scrollBy(200); // from the top it is going to (0), not from -900
+    settle(vp);
+    expect(vp.scrollTop.value).toBeCloseTo(200, 0);
+    vp.setZoom(50);
+    runFrames(1);
+    vp.scrollBy(100);
+    expect(vp.zoomPercent.value).toBe(50);
+  });
+
+  test("Q10, Q11: the presets; the sandbox adds its 150% default", async () => {
+    const { home, group } = await fresh(true);
+    const rows = (p: { zoom: number; hours: number; isDefault: boolean }[]) => p.map((r) => `${r.zoom}:${r.hours}${r.isDefault ? "*" : ""}`);
+    expect(rows(home.zoomPresets)).toEqual(["35:12", "65:6", "100:4*", "200:2"]);
+    expect(rows(group.zoomPresets)).toEqual(["35:12", "65:6", "100:4", "150:2.7*", "200:2"]);
+    group.resetSession();
+    group.setViewportHeight(1000);
+    group.setZoom(65);
+    expect([group.zoomPercent.value, group.zoomTarget.value]).toEqual([65, 65]);
+  });
+});

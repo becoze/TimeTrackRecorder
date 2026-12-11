@@ -331,3 +331,13 @@ export function createRailRecenter(
     },
   };
 }
+
+/** A wheel delta this big or more (pixels) is a notch: Windows sends 100 a notch, a touchpad much less (V3.4 T77 Q7). */
+const WHEEL_NOTCH_MIN_PX = 50;
+/** A notch travels about twice its delta, as the old jump and its glide did (V3.4 T77 Q8). */
+export const WHEEL_NOTCH_TRAVEL = 2;
+
+/** A mouse wheel's notch (lines, pages, or a big pixel step), not a touchpad's stream. */
+export function isWheelNotch(e: Pick<WheelEvent, "deltaMode" | "deltaY">): boolean {
+  return e.deltaMode !== 0 || Math.abs(e.deltaY) >= WHEEL_NOTCH_MIN_PX;
+}

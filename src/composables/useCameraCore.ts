@@ -2,8 +2,8 @@
 // used to clone: scroll requests, anchored zoom, the day-pick zoom and its exit, and the day
 // browse. A camera differs only by its axis: how a content Y maps to a point (Home: date +
 // minutes; Group: absolute minutes below a spacer), its range, its focus and where it lands.
-import { ref } from "vue";
-import { clampZoom, MINUTES_PER_DAY, snapProgressToHour, ZOOM_STEP } from "../lib/timeline/timeMath";
+import { computed, ref } from "vue";
+import { clampZoom, MINUTES_PER_DAY, snapProgressToHour, ZOOM_STEP, zoomPresets } from "../lib/timeline/timeMath";
 import {
   createCameraScroll,
   prefersReducedMotion,
@@ -68,6 +68,9 @@ export function createCameraCore<P, T>(axis: CameraAxis<P, T>) {
   let exitAfter: T | null = null;
   let exitMinutes = NOON;
   let exitingDayPick = false;
+  /** A zoom step's motion (V3.4 T77): where it goes, and the point held still under its anchor. */
+  const zoomGoal = ref<number | null>(null);
+  let zoomAnchor: { point: P; y: number } | null = null;
 
   // ── Scroll ─────────────────────────────────────────────────────────────────
 
@@ -93,6 +96,7 @@ export function createCameraCore<P, T>(axis: CameraAxis<P, T>) {
   const cameraScroll = createCameraScroll(
     (top) => requestScrollTo(top),
     () => scrollTop.value,
+    (top) => Math.min(maxScroll(), Math.max(0, top)),
   );
 
   function setViewportHeight(h: number) {
@@ -127,15 +131,75 @@ export function createCameraCore<P, T>(axis: CameraAxis<P, T>) {
     zoomAround(next, anchorYInViewport);
   }
 
+  /** The zoom a step is going to (the toolbar's %), else the zoom itself. */
+  const zoomTarget = computed(() => zoomGoal.value ?? zoomPercent.value);
+
+  /** Zoom `z`, the held point back under its anchor. */
+  function applyAnchoredZoom(z: number) {
+    if (!zoomAnchor) return;
+    zoomPercent.value = z;
+    requestScrollTo(axis.yOf(zoomAnchor.point, z, viewportHeight.value) - zoomAnchor.y);
+  }
+
+  /** End a zoom step's motion at its target (a press, a scroll, a jump; V3.4 T77 Q6). */
+  function finishZoom() {
+    const goal = zoomGoal.value;
+    if (goal == null) return;
+    stopZoomAnim();
+    applyAnchoredZoom(goal);
+    zoomGoal.value = null;
+    zoomAnchor = null;
+  }
+
+  /**
+   * Zoom to a step on the camera spring (V3.4 T77 Q3, Q4): the point under the anchor stays put
+   * each frame; a step during the motion moves the target and the anchor, not the motion's speed.
+   */
   function setZoom(percent: number, anchorYInViewport?: number) {
     if (dayPickActive.value) abortDayPick();
     const next = clampZoom(percent, axis.maxZoom);
-    if (next === zoomPercent.value) return;
-    zoomAround(next, anchorYInViewport);
+    if (next === zoomTarget.value) return;
+    cameraScroll.stop();
+    const vh = viewportHeight.value;
+    const y = anchorYInViewport ?? vh / 2;
+    zoomAnchor = { point: axis.pointAt(scrollTop.value + y, zoomPercent.value, vh), y };
+    if (prefersReducedMotion()) {
+      zoomGoal.value = next;
+      finishZoom();
+      return;
+    }
+    const moving = zoomGoal.value != null && zoomSpring != null;
+    zoomGoal.value = next;
+    if (!moving || !zoomSpring) {
+      zoomSpring = new SpringValue(zoomPercent.value, SPRING_CAMERA);
+    }
+    zoomSpring.setTarget(next);
+    if (moving) return;
+    const spring = zoomSpring;
+    stopZoomLoop = runSpringFrameLoop([spring], () => {
+      applyAnchoredZoom(spring.value);
+      if (spring.atRest) {
+        stopZoomLoop = null;
+        zoomGoal.value = null;
+        zoomAnchor = null;
+      }
+    });
   }
 
   function nudgeZoom(deltaSteps: number, anchorYInViewport?: number) {
-    setZoom(zoomPercent.value + deltaSteps * ZOOM_STEP, anchorYInViewport);
+    setZoom(zoomTarget.value + deltaSteps * ZOOM_STEP, anchorYInViewport);
+  }
+
+  /** A wheel notch's scroll (V3.4 T77 Q7): onto the camera spring's target, ending a zoom first. */
+  function scrollBy(delta: number) {
+    finishZoom();
+    cameraScroll.by(delta);
+  }
+
+  /** A press, or a touchpad's own scroll: the camera stops moving (a zoom at its target). */
+  function finishCameraMotion() {
+    finishZoom();
+    cameraScroll.stop();
   }
 
   function stopZoomAnim() {
@@ -235,6 +299,8 @@ export function createCameraCore<P, T>(axis: CameraAxis<P, T>) {
     stopZoomAnim();
     stopBrowseAnim();
     zoomSpring = null;
+    zoomGoal.value = null;
+    zoomAnchor = null;
     dayPickActive.value = false;
     clearExit();
     zoomPercent.value = clampZoom(priorZoomPercent.value, axis.maxZoom);
@@ -278,7 +344,9 @@ export function createCameraCore<P, T>(axis: CameraAxis<P, T>) {
   function enterDayPick(targetZoomPercent: number) {
     const target = Math.max(0.5, targetZoomPercent);
     if (!dayPickActive.value) {
-      priorZoomPercent.value = clampZoom(zoomPercent.value, axis.maxZoom);
+      priorZoomPercent.value = clampZoom(zoomTarget.value, axis.maxZoom);
+      zoomGoal.value = null;
+      zoomAnchor = null;
       dayPickActive.value = true;
       exitingDayPick = false;
       exitAfter = null;
@@ -351,7 +419,10 @@ export function createCameraCore<P, T>(axis: CameraAxis<P, T>) {
   function resetCamera() {
     stopZoomAnim();
     stopBrowseAnim();
+    cameraScroll.stop();
     zoomSpring = null;
+    zoomGoal.value = null;
+    zoomAnchor = null;
     dayPickActive.value = false;
     clearExit();
     zoomPercent.value = axis.defaultZoom;
@@ -364,6 +435,8 @@ export function createCameraCore<P, T>(axis: CameraAxis<P, T>) {
 
   return {
     zoomPercent,
+    zoomTarget,
+    zoomPresets: zoomPresets(axis.defaultZoom),
     scrollTop,
     viewportHeight,
     scrollRequestId,
@@ -374,7 +447,10 @@ export function createCameraCore<P, T>(axis: CameraAxis<P, T>) {
     requestScrollTo,
     setScrollTop,
     takePendingScroll,
-    stopScrollAnim: () => cameraScroll.stop(),
+    /** Stops the camera: a scroll's spring, and a zoom step at its target (V3.4 T77). */
+    stopScrollAnim: finishCameraMotion,
+    finishZoom,
+    scrollBy,
     animateScrollTo: (top: number) => cameraScroll.animateTo(top),
     setViewportHeight,
     syncFocusedFromScroll,

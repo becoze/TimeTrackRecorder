@@ -173,6 +173,8 @@ export function runSpringFrameLoop(
 export function createCameraScroll(
   apply: (top: number) => void,
   current: () => number,
+  /** Keeps a target in the page, so `by` never piles up past an end (V3.4 T77). */
+  clamp: (top: number) => number = (top) => top,
 ) {
   let spring: SpringValue | null = null;
   let stopLoop: (() => void) | null = null;
@@ -209,5 +211,11 @@ export function createCameraScroll(
     });
   }
 
-  return { animateTo, stop };
+  /** Move by `delta` from where the scroll is going (a wheel notch, V3.4 T77 Q7): notches add up. */
+  function by(delta: number) {
+    const from = spring && stopLoop ? spring.target : current();
+    animateTo(clamp(from + delta));
+  }
+
+  return { animateTo, by, stop };
 }

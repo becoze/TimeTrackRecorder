@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import HistoryControls from "../components/Timeline/HistoryControls.vue";
 import StyleButton from "../components/Timeline/StyleButton.vue";
+import ZoomPresetMenu from "../components/Timeline/ZoomPresetMenu.vue";
 import { HOME_HISTORY } from "../composables/canvasHistory";
 import Icon from "../components/ui/Icon.vue";
 import ToastHost from "../components/ui/ToastHost.vue";
@@ -46,7 +47,8 @@ onUnmounted(() => {
 
 const {
   focusedDate,
-  zoomPercent: homeZoom,
+  zoomTarget: homeZoom,
+  zoomPresets: homePresets,
   dayPickActive: homeDayPick,
   nudgeZoom: homeNudgeZoom,
   setZoom: homeSetZoom,
@@ -54,7 +56,8 @@ const {
 } = useTimelineViewport();
 
 const {
-  zoomPercent: sandboxZoom,
+  zoomTarget: sandboxZoom,
+  zoomPresets: sandboxPresets,
   dayPickActive: sandboxDayPick,
   nudgeZoom: sandboxNudgeZoom,
   setZoom: sandboxSetZoom,
@@ -70,9 +73,13 @@ const showZoomPercent = computed(
     (isHome.value && !homeDayPick.value) ||
     (isSandbox.value && !sandboxDayPick.value),
 );
+/** The zoom a step is going to, shown at once (V3.4 T77 Q5). */
 const displayedZoom = computed(() =>
   isSandbox.value ? sandboxZoom.value : homeZoom.value,
 );
+const zoomPresets = computed(() => (isSandbox.value ? sandboxPresets : homePresets));
+const presetsOpen = ref(false);
+watch(() => route.name, () => (presetsOpen.value = false));
 const dateLabel = computed(() => (isSandbox.value ? "—" : focusedDate.value));
 
 function onZoomOut() {
@@ -87,10 +94,12 @@ function onZoomIn() {
   else homeNudgeZoom(1);
 }
 
-function onZoomReset() {
+/** A preset zooms around the centre, on the camera spring (V3.4 T77 Q10, Q11). */
+function onZoomPreset(percent: number) {
+  presetsOpen.value = false;
   if (!zoomControlsEnabled.value) return;
-  if (isSandbox.value) sandboxSetZoom(100);
-  else homeSetZoom(100);
+  if (isSandbox.value) sandboxSetZoom(percent);
+  else homeSetZoom(percent);
 }
 </script>
 
@@ -146,16 +155,31 @@ function onZoomReset() {
         >
           <Icon name="minus" />
         </button>
-        <button
+        <div
           v-if="showZoomPercent"
-          type="button"
-          class="btn zoom-pct"
-          title="Reset zoom to 100%"
-          :disabled="!zoomControlsEnabled"
-          @click="onZoomReset"
+          class="zoom-presets"
+          data-zoom-menu
         >
-          {{ Math.round(displayedZoom) }}%
-        </button>
+          <button
+            type="button"
+            class="btn zoom-pct"
+            title="Zoom presets"
+            aria-haspopup="menu"
+            :aria-expanded="presetsOpen"
+            :disabled="!zoomControlsEnabled"
+            @click="presetsOpen = !presetsOpen"
+          >
+            {{ Math.round(displayedZoom) }}%
+          </button>
+          <ZoomPresetMenu
+            :open="presetsOpen && zoomControlsEnabled"
+            :zoom="displayedZoom"
+            :presets="zoomPresets"
+            guard="[data-zoom-menu]"
+            @pick="onZoomPreset"
+            @close="presetsOpen = false"
+          />
+        </div>
         <span
           v-else
           class="zoom-pct-spacer"
@@ -290,6 +314,11 @@ function onZoomReset() {
 .date-label.muted {
   color: var(--color-text-muted);
   font-weight: 400;
+}
+
+.zoom-presets {
+  position: relative;
+  flex: none;
 }
 
 .zoom-pct {

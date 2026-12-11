@@ -36,7 +36,7 @@ import type { PresenceChange } from "./rowPresence";
 import { snapAbsMinutes } from "../lib/timeline/canvasKit/clock";
 import { applySoftJoinSnap, softJoinContextFromManip, softJoinPartner } from "../lib/timeline/canvasKit/resolveManipCommit";
 import type { Clock, HitResult, HitSpan, ManipState } from "../lib/timeline/canvasKit/types";
-import { createScrollCoast, wheelDeltaPixels } from "../lib/timeline/inertialCoast";
+import { createScrollCoast, isWheelNotch, WHEEL_NOTCH_TRAVEL, wheelDeltaPixels } from "../lib/timeline/inertialCoast";
 import { aimAt, landing, newLineLanding, packBand, partsOf, SLOTS, straightenSpan, type Occupant } from "../lib/timeline/lineColumns";
 import type { SoftJoinContext } from "../lib/timeline/junctionLayout";
 import type { AoCoords, MotionKind } from "../lib/motion/aoMotion";
@@ -84,6 +84,10 @@ export interface CanvasCamera {
   syncFocusedFromScroll: () => void;
   nudgeZoom: (deltaSteps: number, anchorYInViewport?: number) => void;
   takePendingScroll: () => number | null;
+  /** A wheel notch's scroll on the camera spring (V3.4 T77 Q7). */
+  scrollBy: (delta: number) => void;
+  /** Stop the camera: its scroll spring, a zoom step at its target (V3.4 T77 Q6). */
+  stopScrollAnim: () => void;
 }
 
 /** A row's stored span, for the start of a gesture. */
@@ -1715,6 +1719,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
 
   function onCanvasPointerDown(e: PointerEvent) {
     scrollCoast.stop();
+    camera.stopScrollAnim(); // a press reads a still camera (V3.4 T77 Q6)
     focusCanvas();
     if (joinPicker.value) {
       const i = ghostIndexAt(e);
@@ -1771,15 +1776,22 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     }
     if (camera.dayPickActive.value || prefersReducedMotion()) return;
     e.preventDefault();
-    scrollCoast.wheel(wheelDeltaPixels(e, scrollEl.value?.clientHeight ?? 800));
+    const delta = wheelDeltaPixels(e, scrollEl.value?.clientHeight ?? 800);
+    if (isWheelNotch(e)) {
+      // A notch glides on the camera spring, no jump (V3.4 T77 Q7, Q8); a touchpad moves at once.
+      scrollCoast.stop();
+      camera.scrollBy(delta * WHEEL_NOTCH_TRAVEL);
+      return;
+    }
+    camera.stopScrollAnim();
+    scrollCoast.wheel(delta);
   }
 
+  // A requested scroll lands once the page has its new height (V3.4 T77 Q2): set before it, a zoom in near the
+  // page's end is cut short and its anchor slips; after it, in the same tick, before the next paint.
   watch(camera.scrollRequestId, () => scrollCoast.stop());
-  watch(camera.scrollRequestId, () => applyPendingScroll());
-  watch(camera.zoomPercent, () => {
-    invalidate();
-    requestAnimationFrame(() => applyPendingScroll());
-  });
+  watch(camera.scrollRequestId, () => applyPendingScroll(), { flush: "post" });
+  watch(camera.zoomPercent, () => invalidate());
   watch(camera.dayPickActive, () => invalidate());
   watch(camera.axisChromeVisible, (visible, wasVisible) => {
     invalidate();

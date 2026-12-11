@@ -122,6 +122,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
 <style scoped src="../../styles/shared/icon-button.css"></style>
 <style scoped src="../../styles/shared/rows.css"></style>
 <style scoped src="../../styles/shared/pop-motion.css"></style>
+<style scoped src="../../styles/shared/toolbar-menu.css"></style>
 <style scoped>
 /* A 24px head joined to a 16px ▾ by a 1px gap, both on Base (Q32). */
 .split {
@@ -150,57 +151,5 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
 /* An icon in an active state is Red (style.md §5): its rows are open. */
 .more--on {
   color: var(--color-mark);
-}
-
-/* Measured at its content's width, not squeezed into the button's narrow wrapper; the grid core then
-   rounds that up to whole squares (`fit`), so no row is cut and no scrollbar shows (Q33). */
-.pop {
-  width: max-content;
-  padding: var(--u-1);
-}
-
-.pop-motion-enter-active {
-  transform-origin: top center;
-}
-
-/* The pop's topic, and over Sort's switches a smaller hint, so the topic reads as the title (Q38). */
-.head-row {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--u-2);
-  margin: 0;
-  padding: 0 var(--u-1);
-  line-height: var(--control-h);
-}
-
-.hint {
-  font-size: var(--size-label);
-  color: var(--color-text-muted);
-}
-
-/* The topic: the label look (style.md §2). */
-.topic {
-  font-size: var(--size-label);
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
-}
-
-.row {
-  align-items: center;
-  padding: 0 var(--u-1);
-  line-height: var(--control-h);
-  white-space: nowrap;
-}
-
-.name {
-  flex: 1;
-  padding-right: var(--u-2);
-}
-
-/* The button's current style (Q30). */
-.row--current .name {
-  font-weight: 700;
 }
 </style>

@@ -1,7 +1,7 @@
 ﻿// The canvas shell both canvases share (V3.3 T41), driven like the app drives it: a scroll
 // element's pointer events, animation frames run by hand, a recording 2D context.
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { effectScope, ref, type EffectScope } from "vue";
+import { effectScope, ref, watch, type EffectScope } from "vue";
 import { useCanvasShell, type CanvasShellOptions } from "../../src/composables/useCanvasShell";
 import type { DropCommit, StationColumns } from "../../src/lib/timeline/stationMoves";
 import type { CreateMethod } from "../../src/composables/useCreateMethod";
@@ -61,6 +61,8 @@ function fakeScrollEl() {
     move: (x: number, yy: number) => listeners.get("pointermove")?.(pointer(x, yy)),
     up: (x: number, yy: number) => listeners.get("pointerup")?.(pointer(x, yy)),
     dbl: (x: number, yy: number) => listeners.get("dblclick")?.(pointer(x, yy)),
+    wheel: (deltaY: number, deltaMode = 0) =>
+      listeners.get("wheel")?.({ deltaY, deltaMode, ctrlKey: false, metaKey: false, clientY: 0, preventDefault() {} }),
   };
 }
 
@@ -111,6 +113,14 @@ function mountShell(rows: Row[], patch: Partial<CanvasShellOptions<Row>> = {}) {
   const settledColumns: ({ startCol: number; endCol: number; startSlot: number; endSlot: number } | undefined)[] = [];
   /** 100%: a minute is 4+ px, so the shell snaps to 1 minute; 10%: under 1.5 px, so 5 (T60). */
   const zoom = ref(100);
+  /** What the shell asked of the camera (V3.4 T77), and a scroll it has yet to take. */
+  const cameraCalls: string[] = [];
+  const scrollRequestId = ref(0);
+  let pending: number | null = null;
+  const requestScroll = (top: number) => {
+    pending = top;
+    scrollRequestId.value += 1;
+  };
 
   const entry = (row: Row): CanvasEntry<Row> => {
     // As the canvases do: dragged, settling or growing, else stored.
@@ -155,14 +165,20 @@ function mountShell(rows: Row[], patch: Partial<CanvasShellOptions<Row>> = {}) {
       zoomPercent: zoom,
       viewportHeight: ref(VH),
       contentHeight: ref(20 * VH),
-      scrollRequestId: ref(0),
+      scrollRequestId,
       dayPickActive: ref(false),
       axisChromeVisible: ref(true),
       setViewportHeight() {},
       setScrollTop() {},
       syncFocusedFromScroll() {},
       nudgeZoom() {},
-      takePendingScroll: () => null,
+      takePendingScroll: () => {
+        const top = pending;
+        pending = null;
+        return top;
+      },
+      scrollBy: (d) => cameraCalls.push(`scrollBy:${d}`),
+      stopScrollAnim: () => cameraCalls.push("stop"),
     },
     clock: {
       absAtY: (contentY) => contentY / PX_PER_MIN,
@@ -218,7 +234,7 @@ function mountShell(rows: Row[], patch: Partial<CanvasShellOptions<Row>> = {}) {
   scope = effectScope();
   const shell = scope.run(() => useCanvasShell(options))!;
   shell.attach();
-  return { shell, scroll, log, calls, persisted, created, createdColumns, columnSaves, settledColumns, zoom };
+  return { shell, scroll, log, calls, persisted, created, createdColumns, columnSaves, settledColumns, zoom, cameraCalls, requestScroll };
 }
 
 /** Drag a row's body by `minutes` (a vertical move, no lane change). */
@@ -2007,5 +2023,40 @@ describe("station rights by row kind (V3.4 T74 A1)", () => {
     };
     expect(await run("free")).toEqual({ tag: true, saved: [{ start: 300, end: 420 }], joins: [2] }); // pulled onto K's start, joined
     expect(await run("running")).toEqual({ tag: false, saved: [{ start: 300, end: 420 }], joins: [undefined] });
+  });
+
+  describe("camera motion (V3.4 T77)", () => {
+    test("Q7, Q8: a wheel notch goes to the camera spring at twice its delta, no jump; a touchpad moves at once and stops the camera", () => {
+      setSettingsReduceMotion(false);
+      const s = mountShell([]);
+      s.scroll.wheel(100);
+      s.scroll.wheel(3, 1); // a line notch
+      expect([s.cameraCalls, s.scroll.el.scrollTop]).toEqual([["scrollBy:200", "scrollBy:96"], 0]);
+      s.scroll.wheel(12);
+      expect([s.cameraCalls[s.cameraCalls.length - 1], s.scroll.el.scrollTop]).toEqual(["stop", 12]);
+    });
+
+    test("Q6: a press stops the camera", () => {
+      const s = mountShell([]);
+      s.scroll.down(laneSpineX(0), y(100));
+      expect(s.cameraCalls).toEqual(["stop"]);
+    });
+
+    test("Q2: a requested scroll lands once the page has grown, in the same tick", async () => {
+      const s = mountShell([]);
+      // The page: its height set by a render, queued here after the shell's own watchers, as a child's is.
+      let height = VH * 2;
+      let top = 0;
+      Object.defineProperty(s.scroll.el, "scrollHeight", { get: () => height });
+      Object.defineProperty(s.scroll.el, "scrollTop", {
+        get: () => top,
+        set: (v: number) => (top = Math.min(height - VH, Math.max(0, v))),
+      });
+      scope.run(() => watch(s.zoom, () => (height = VH * 4)));
+      s.requestScroll(2500);
+      s.zoom.value = 200;
+      await flush();
+      expect(top).toBe(2500);
+    });
   });
 });

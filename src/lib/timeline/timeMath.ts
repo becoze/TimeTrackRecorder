@@ -15,6 +15,29 @@ export const DAY_VIEWPORTS_AT_100 = 6;
 export const MINUTES_PER_DAY = 24 * 60;
 const HOURS_PER_DAY = 24;
 
+/** A one-click zoom (V3.4 T77 Q10): its %, about how many hours a canvas shows, and whether it is the default. */
+export interface ZoomPreset {
+  zoom: number;
+  hours: number;
+  isDefault: boolean;
+}
+
+/** The developer's presets: the % and the hours they named (a canvas shows 400 ÷ % hours). */
+const ZOOM_PRESETS: readonly { zoom: number; hours: number }[] = [
+  { zoom: 35, hours: 12 },
+  { zoom: 65, hours: 6 },
+  { zoom: 100, hours: 4 },
+  { zoom: 200, hours: 2 },
+];
+
+/** The presets, with a canvas's own default added when it is not one (the sandbox's 150%, Q11). */
+export function zoomPresets(defaultZoom: number): ZoomPreset[] {
+  const rows = ZOOM_PRESETS.some((p) => p.zoom === defaultZoom)
+    ? [...ZOOM_PRESETS]
+    : [...ZOOM_PRESETS, { zoom: defaultZoom, hours: Math.round((2400 / DAY_VIEWPORTS_AT_100 / defaultZoom) * 10) / 10 }];
+  return rows.sort((a, b) => a.zoom - b.zoom).map((p) => ({ ...p, isDefault: p.zoom === defaultZoom }));
+}
+
 export function clampZoom(percent: number, max = MAX_ZOOM): number {
   const stepped = Math.round(percent / ZOOM_STEP) * ZOOM_STEP;
   return Math.min(max, Math.max(MIN_ZOOM, stepped));

@@ -1,0 +1,55 @@
+/* A toolbar button's rows (the Sort and Curve menus, V3.4 T67; the zoom presets, V3.4 T77): a pop measured at its
+   content's width, a topic in the label look, rows on the control's line, the current one bold. Included scoped after
+   rows.css and pop-motion.css. */
+
+/* Measured at its content's width, not squeezed into the button's narrow wrapper; the grid core then
+   rounds that up to whole squares (`fit`), so no row is cut and no scrollbar shows (T67 Q33). */
+.pop {
+  width: max-content;
+  padding: var(--u-1);
+}
+
+.pop-motion-enter-active {
+  transform-origin: top center;
+}
+
+/* The pop's topic, and over Sort's switches a smaller hint, so the topic reads as the title (T67 Q38). */
+.head-row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--u-2);
+  margin: 0;
+  padding: 0 var(--u-1);
+  line-height: var(--control-h);
+}
+
+.hint {
+  font-size: var(--size-label);
+  color: var(--color-text-muted);
+}
+
+/* The topic: the label look (style.md §2). */
+.topic {
+  font-size: var(--size-label);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.row {
+  align-items: center;
+  padding: 0 var(--u-1);
+  line-height: var(--control-h);
+  white-space: nowrap;
+}
+
+.name {
+  flex: 1;
+  padding-right: var(--u-2);
+}
+
+/* The button's current choice (T67 Q30). */
+.row--current .name {
+  font-weight: 700;
+}

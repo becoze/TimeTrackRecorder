@@ -5,7 +5,7 @@ import {
   GROUP_DAY_RAIL_RADIUS,
   GROUP_SPAN_DAYS,
 } from "../lib/timeline/group";
-import { dayHeightPx, MINUTES_PER_DAY } from "../lib/timeline/timeMath";
+import { dayHeightPx, MINUTES_PER_DAY, type ZoomPreset } from "../lib/timeline/timeMath";
 
 /** Same physical size as before V3.4 T60 (300% when a day was 3 viewports); max matches Home. */
 const SANDBOX_DEFAULT_ZOOM = 150;
@@ -13,6 +13,13 @@ const SANDBOX_MAX_ZOOM = 200;
 
 export interface GroupSandboxCamera {
   zoomPercent: Ref<number>;
+  /** The zoom a step is going to, else the zoom (the toolbar's %, V3.4 T77 Q5). */
+  zoomTarget: Readonly<Ref<number>>;
+  /** The toolbar's one-click zooms, 150% among them as the default (V3.4 T77 Q11). */
+  zoomPresets: ZoomPreset[];
+  /** A wheel notch's scroll, and the camera stopped (a zoom at its target), as Home's (V3.4 T77 Q6, Q7). */
+  scrollBy: (delta: number) => void;
+  stopScrollAnim: () => void;
   viewportHeight: Ref<number>;
   contentHeight: ComputedRef<number>;
   spacerPx: ComputedRef<number>;
@@ -98,6 +105,7 @@ function createCamera(): GroupSandboxCamera {
 
   /** Centre Day `day` (1–7) at `minutesInDay`. */
   function jumpToDay(day: number, minutesInDay = GROUP_DAY_NOON) {
+    core.finishZoom(); // its target is measured at the zoom's end (V3.4 T77)
     const d = Math.min(GROUP_SPAN_DAYS, Math.max(1, Math.round(day)));
     focusedDay.value = d;
     core.holdBrowseAt(d - 1);
@@ -131,6 +139,7 @@ function createCamera(): GroupSandboxCamera {
   /** Leave day-pick if needed and focus the day holding `abs`. */
   function focusAbs(abs: number) {
     if (core.dayPickActive.value) core.abortDayPick();
+    core.finishZoom(); // the caller measures its target next (V3.4 T77)
     const day = Math.min(GROUP_SPAN_DAYS, Math.max(1, Math.floor(clampAbs(abs) / MINUTES_PER_DAY) + 1));
     focusedDay.value = day;
     core.holdBrowseAt(day - 1);
@@ -143,6 +152,10 @@ function createCamera(): GroupSandboxCamera {
 
   return {
     zoomPercent: core.zoomPercent,
+    zoomTarget: core.zoomTarget,
+    zoomPresets: core.zoomPresets,
+    scrollBy: core.scrollBy,
+    stopScrollAnim: core.stopScrollAnim,
     viewportHeight: core.viewportHeight,
     contentHeight,
     spacerPx,
