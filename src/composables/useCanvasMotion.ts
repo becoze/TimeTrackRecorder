@@ -144,13 +144,14 @@ export function useCanvasMotion(host: CanvasMotionHost) {
 
   /**
    * A ghost's hover stroke (0 … 1, growing along it from the clicked station) or its dim (1 … 0.7),
-   * heading for `target` on the time-change spring; at once with reduce motion.
+   * heading for `target` on the time-change spring; at once with reduce motion. A gap ghost's fade
+   * takes the label's, the quicker one (V3.4 T80).
    */
-  function ghostToward(key: string, target: number, start: number): number {
+  function ghostToward(key: string, target: number, start: number, config = CHANGE_SPRING): number {
     ghostSeen.add(key);
     let sp = ghostTo.get(key);
     if (!sp) {
-      sp = new SpringValue(start, CHANGE_SPRING, 0.002);
+      sp = new SpringValue(start, config, 0.002);
       ghostTo.set(key, sp);
     }
     if (prefersReducedMotion()) {

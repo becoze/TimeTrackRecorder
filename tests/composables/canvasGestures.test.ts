@@ -10,7 +10,7 @@ import type { HitResult } from "../../src/lib/timeline/canvasKit/types";
 type Hit = HitResult | { id: number; zone: "menu" } | null;
 
 /** Content y = minutes (1 px per minute), canvas starts at client (0, 0), 400 × 1000 view. */
-function setup(opts: { method?: CreateMethod; hit?: (x: number, y: number) => Hit; noEl?: boolean; reject?: boolean; running?: boolean } = {}) {
+function setup(opts: { method?: CreateMethod; hit?: (x: number, y: number) => Hit; noEl?: boolean; reject?: boolean; running?: boolean; gapAt?: GestureHost["gapAt"] } = {}) {
   const log: string[] = [];
   const classes = new Set<string>();
   const el = {
@@ -40,7 +40,7 @@ function setup(opts: { method?: CreateMethod; hit?: (x: number, y: number) => Hi
     getSpan: (id) => (id === 404 ? null : { startAbs: 300, endAbs: id === 2 ? 300 : 400, originLane: 0, running: !!opts.running, inPlan: false }),
     onBeginManip: (id) => log.push(`beginManip ${id}`),
     onManipPreview: () => log.push("manipPreview"),
-    persist: async () => undefined,
+    persist: async (start, end) => void (opts.gapAt && log.push(`persist ${start} ${end}`)),
     onInvalidate: () => log.push("invalidate"),
     onSelect: (id) => log.push(`select ${id}`),
     onEmptyDown: () => log.push("emptyDown"),
@@ -52,6 +52,8 @@ function setup(opts: { method?: CreateMethod; hit?: (x: number, y: number) => Hi
       return true;
     },
     setHoverCursor: (zone) => log.push(`cursor ${zone}`),
+    gapAt: opts.gapAt,
+    onGapClick: async ({ key }) => void log.push(`gap ${key}`),
   };
   const g = useCanvasGestures(host);
   const state = () => ({
@@ -200,5 +202,75 @@ describe("onPointerMove: T43 gap cases", () => {
       }),
       () => s.step("move while start committed", () => s.g.onPointerMove(s.ev(200, 300))),
     ])).toMatchSnapshot();
+  });
+});
+
+/** A ghost over an empty stretch (V3.4 T80 Q11): a click creates its Line; a drag draws as if it weren't there. */
+describe("a press on a gap ghost", () => {
+  const station = { id: 1, at: "2026-12-17T01:00:00.000Z", abs: 200, col: 0, slot: 0 };
+  const ghost = { key: "g", gap: "200", first: true, from: station, to: { ...station, id: 2, abs: 600 } };
+  const gapAt = (x: number, y: number) => (x < 250 && y > 200 && y < 600 ? ghost : null);
+
+  test("press and release: its click, after the empty press; nothing drawn", async () => {
+    const s = setup({ gapAt });
+    const down = await s.step("down", () => s.g.onPointerDown(s.ev(200, 300)));
+    expect(down).toMatchObject({ preview: null, precision: { phase: "idle" }, origin: { drawing: false, precisionHold: false, manipulating: false } });
+    expect(down.calls).toEqual(["emptyDown", "capture 1", "invalidate"]);
+    expect((await s.step("small move", () => s.g.onPointerMove(s.ev(204, 304)))).preview).toBeNull();
+    const up = await s.step("up", () => s.g.onPointerUp(s.ev(204, 304)));
+    expect(up.calls.filter((c) => c.startsWith("gap") || c.startsWith("persist"))).toEqual(["gap g"]);
+    expect(up.origin).toBeNull();
+    expect(up.drawingClass).toBe(false);
+  });
+
+  test("the same in Precision, before its first click", async () => {
+    const s = setup({ gapAt, method: "precision" });
+    expect((await s.step("down", () => s.g.onPointerDown(s.ev(200, 300)))).precision.phase).toBe("idle");
+    expect((await s.step("up", () => s.g.onPointerUp(s.ev(200, 300)))).calls).toContain("gap g");
+    expect(s.g.precision.value.phase).toBe("idle");
+  });
+
+  test("past 6 px it is a draw, from the press", async () => {
+    const s = setup({ gapAt });
+    await s.step("down", () => s.g.onPointerDown(s.ev(200, 300)));
+    const drag = await s.step("drag", () => s.g.onPointerMove(s.ev(200, 360)));
+    expect(drag).toMatchObject({ origin: { drawing: true }, preview: { startAbs: 300, endAbs: 360 } });
+    expect((await s.step("up", () => s.g.onPointerUp(s.ev(200, 400)))).calls).toContain("persist 300 400");
+  });
+
+  test("past 6 px in Precision it holds the start, as a press on empty space", async () => {
+    const s = setup({ gapAt, method: "precision" });
+    await s.step("down", () => s.g.onPointerDown(s.ev(200, 300)));
+    const drag = await s.step("drag", () => s.g.onPointerMove(s.ev(200, 360)));
+    expect(drag).toMatchObject({ origin: { precisionHold: true }, precision: { phase: "holding_start", ghostAbs: 360 }, busy: true });
+    expect((await s.step("up", () => s.g.onPointerUp(s.ev(200, 360)))).precision).toMatchObject({ phase: "start_committed", startAbs: 360 });
+  });
+
+  test("an activity wins over it; a press beside it draws at once", async () => {
+    const s = setup({ gapAt, hit: (_x, y) => (y < 350 ? { id: 1, zone: "body" } : null) });
+    expect((await s.step("activity", () => s.g.onPointerDown(s.ev(200, 300)))).calls).toContain("select 1");
+    await s.step("cancel", () => s.g.onPointerCancel(s.ev(200, 300)));
+    expect((await s.step("beside", () => s.g.onPointerDown(s.ev(300, 400)))).preview).not.toBeNull();
+  });
+
+  test("a cancelled press creates nothing", async () => {
+    const s = setup({ gapAt });
+    await s.step("down", () => s.g.onPointerDown(s.ev(200, 300)));
+    await s.step("cancel", () => s.g.onPointerCancel(s.ev(200, 300)));
+    expect((await s.step("up", () => s.g.onPointerUp(s.ev(200, 300)))).calls).toEqual([]);
+  });
+
+  test("hover: named once, a hand; gone over an activity, off it and off the canvas", async () => {
+    const s = setup({ gapAt, hit: (_x, y) => (y > 500 ? { id: 1, zone: "body" } : null) });
+    const on = await s.step("on it", () => s.g.onPointerMove(s.ev(200, 300)));
+    expect([on.calls, s.g.hoverGap.value]).toEqual([["cursor gap", "invalidate"], "g"]);
+    expect((await s.step("still", () => s.g.onPointerMove(s.ev(201, 301)))).calls).toEqual([]);
+    expect((await s.step("activity", () => s.g.onPointerMove(s.ev(200, 550)))).calls).toEqual(["cursor body", "invalidate"]);
+    expect(s.g.hoverGap.value).toBeNull();
+    await s.step("on it", () => s.g.onPointerMove(s.ev(200, 300)));
+    expect((await s.step("off it", () => s.g.onPointerMove(s.ev(300, 300)))).calls).toEqual(["cursor null", "invalidate"]);
+    await s.step("on it", () => s.g.onPointerMove(s.ev(200, 300)));
+    await s.step("leave", () => s.g.onPointerLeave());
+    expect(s.g.hoverGap.value).toBeNull();
   });
 });

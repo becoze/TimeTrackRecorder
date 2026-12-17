@@ -13,7 +13,7 @@ import { assignLanes, spansOverlap } from "./laneLayout";
 import { segmentsForSpan, storedSpanAbs } from "./dayIndex";
 import { utcIsoToLocalParts } from "./aoInterval";
 import { resolveEndAt } from "./doing";
-import { bendAbs, isStraight, type StationSpan } from "./stationMoves";
+import { bendAbs, isStraight, type StationColumns, type StationSpan } from "./stationMoves";
 
 /** One row's part in one lane band (a Home day, or the whole sandbox). */
 export interface BandPart {
@@ -285,6 +285,29 @@ export function newLineLanding(
   const s = landing(start.col, start.order, (col, slot) => [{ col, slot, start: span.start, end: bend }], others);
   const e = landing(end.col, end.order, (col, slot) => [{ col, slot, start: bend, end: span.end }], others);
   if (e.col === s.col) return straight();
+  return { startCol: s.col, endCol: e.col, startSlot: s.slot, endSlot: e.slot };
+}
+
+/**
+ * Where a Line put between two stations lands (V3.4 T80 Q12): each end in its neighbour's own column
+ * and slot, which comes first as in a join, the centre no better than another (CP-33), so the Line
+ * joins both. Ends in one place: straight; else each with its part to the bend, the middle, free.
+ */
+export function joinedLanding(
+  span: { start: number; end: number },
+  start: { col: number; slot: number },
+  end: { col: number; slot: number },
+  others: Occupant[],
+): StationColumns {
+  const land = (at: { col: number; slot: number }, from: number, to: number) =>
+    landing(at.col, () => slotsNear(at.slot), (col, slot) => [{ col, slot, start: from, end: to }], others, false);
+  if (start.col === end.col && start.slot === end.slot) {
+    const at = land(start, span.start, span.end);
+    return straightIn(at.col, at.slot);
+  }
+  const bend = bendAbs({ startAbs: span.start, endAbs: span.end, turnMin: null });
+  const s = land(start, span.start, bend);
+  const e = land(end, bend, span.end);
   return { startCol: s.col, endCol: e.col, startSlot: s.slot, endSlot: e.slot };
 }
 

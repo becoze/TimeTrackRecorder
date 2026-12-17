@@ -7,6 +7,7 @@ import { useRightClickExit } from "./composables/useRightClickExit";
 import { useCreateMethod } from "./composables/useCreateMethod";
 import { useGroupCreateMethod } from "./composables/useGroupCreateMethod";
 import { useCorners } from "./composables/useCorners";
+import { useGapLimit } from "./composables/useGapLimit";
 import { useLastStyle } from "./composables/canvasStyles";
 import { placeUnplacedLines } from "./composables/linePlacement";
 import { endSession, mayClose } from "./composables/positionSession";
@@ -17,13 +18,14 @@ import "./styles/base.css";
 async function boot() {
   try {
     await initDb();
-    // Every setting once, before first paint (springs, right-click exit, create methods, corners, the Sort and Curve buttons' styles).
+    // Every setting once, before first paint (springs, right-click exit, create methods, corners, the gap ghosts' limit, the Sort and Curve buttons' styles).
     await Promise.all([
       useReduceMotion().load(),
       useRightClickExit().load(),
       useCreateMethod().load(),
       useGroupCreateMethod().load(),
       useCorners().load(),
+      useGapLimit().load(),
       useLastStyle("sort").load(),
       useLastStyle("curve").load(),
     ]);

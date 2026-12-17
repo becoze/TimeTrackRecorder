@@ -564,6 +564,13 @@ async function homeScenes(page, manifest, dir) {
       await sleep(300);
     };
   });
+  // Gap ghosts (V3.4 T80): the dotted Line from Deep work's end to Lunch, the one to the evening plan,
+  // and, hovered, the second one from Standup's earlier end: dark, its times in the pill, the first dimmed.
+  await scene(page, dir, "home-gap-ghosts", async () => {
+    const c = await openPointer(hm("08:30"));
+    await page.mouse.move(c.x(1), c.y(hm("10:00")));
+    await sleep(500);
+  });
   // Sort and Curve (V3.4 T67 Q18, Q33): each split button's ▾ opens its rows, centred under it, the
   // current style bold; Esc closes them. Nothing is run, so the day stays as it was.
   for (const kind of ["Sort", "Curve"]) {

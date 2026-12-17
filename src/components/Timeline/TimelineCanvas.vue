@@ -8,6 +8,7 @@ import { useActivities } from "../../composables/useActivities";
 import { useCanvasShell, type ShellHooks } from "../../composables/useCanvasShell";
 import { canvasViewport, useCanvasHost } from "../../composables/useCanvasHost";
 import { useCreateMethod } from "../../composables/useCreateMethod";
+import { useGapLimit } from "../../composables/useGapLimit";
 import { useNowCluster } from "../../composables/useNowCluster";
 import { usePlans } from "../../composables/usePlans";
 import { deleteActivity, type DeleteChoice } from "../../composables/deleteActivity";
@@ -93,6 +94,7 @@ const {
 const { linkOf, holdShift } = usePlans();
 
 const { createMethod, precisionBusy } = useCreateMethod();
+const { gapHours } = useGapLimit();
 
 const route = useRoute();
 /**
@@ -507,6 +509,18 @@ const shell = useCanvasShell<ActivityObject>({
     } else {
       stopDoing(id).catch((e) => showSaveError(e, "Stop Doing failed"));
     }
+  },
+  // The dotted Lines over empty time (V3.4 T80): a click makes the Line between the two stations, at their own saved times; up to now, at this minute.
+  gaps: {
+    limitMin: () => gapHours.value * 60,
+    savedTimes: (id) => {
+      const ao = activityIndex.value.byId.get(id);
+      return ao ? { startAt: ao.start_at, endAt: ao.end_at } : null;
+    },
+    create: ({ from, to }) => {
+      const end_at = to.at ?? encodeAbsSpan(from.abs, Math.floor(to.abs)).end_at;
+      return create({ start_at: from.at, end_at, start_col: from.col, start_slot: from.slot, end_col: to.col, end_slot: to.slot }, { joined: true });
+    },
   },
   keepDrawing: () => chargeLive(chargeCandidates()),
   hooks: homeHooks,

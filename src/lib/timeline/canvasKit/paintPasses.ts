@@ -675,20 +675,21 @@ function stretchToJoins<R>(
 // ── Live chrome: draw ghost, manip indicator, precision (absolute minutes, may cross midnight) ──
 
 /** A time label in a rounded pill beside the spine, kept inside the canvas. */
-function paintTimePill(frame: PaintFrame, label: string, anchorX: number, y: number, colour: string) {
+export function paintTimePill(frame: PaintFrame, label: string, anchorX: number, y: number, colour: string, strength = 1) {
   const { ctx, c } = frame;
   ctx.font = canvasFont(11, 700);
   const w = ctx.measureText(label).width;
   const x = Math.min(frame.cssW - w - 16, anchorX);
   drawRoundedRect(ctx, x, y - 10, w + 10, 18, 3);
   ctx.fillStyle = colour;
-  ctx.globalAlpha = 0.92;
+  ctx.globalAlpha = 0.92 * strength;
   ctx.fill();
-  ctx.globalAlpha = 1;
+  ctx.globalAlpha = strength;
   ctx.fillStyle = c.surface;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(label, x + (w + 10) / 2, y);
+  ctx.globalAlpha = 1;
 }
 
 /**

@@ -9,6 +9,7 @@ import { useCanvasMotion } from "./useCanvasMotion";
 import { endSession } from "./positionSession";
 import { overlayOwnsKeys } from "./keyGuard";
 import { createStationMenus, type MenuAnchors } from "./stationMenus";
+import { createGapGhosts, type GapSource } from "./gapGhosts";
 import type { CreateMethod } from "./useCreateMethod";
 import { buildLoadInRoster, createAxisLoadIn } from "../lib/timeline/canvasKit/axisLoadIn";
 import type { BandSource, CanvasEntry, LaneBand } from "../lib/timeline/canvasKit/bands";
@@ -48,6 +49,7 @@ import { bendAbs, placeStation, stationOfZone, type DropCommit, type StationColu
 import type { RowFacts } from "../lib/timeline/stationTraits";
 import { MENU_LABEL_SHIFT_PX, type MenuAction } from "../lib/timeline/stationMenu";
 import { canPick, ghostPath, joinCandidates, type JoinCandidate, type JoinKind, type JoinRow } from "../lib/timeline/joinPicker";
+import type { GapRow } from "../lib/timeline/gapGhosts";
 import { GHOST_DIM, ghostAt, paintGhostLines, paintGhostRings, type GhostPaint } from "../lib/timeline/canvasKit/joinGhosts";
 import { capsuleReach, RING_R, STACK_STEP } from "../lib/timeline/canvasKit/stationLooks";
 import { bendCentreY, distanceToPath, linePath, type Pt } from "../lib/timeline/linePath";
@@ -187,6 +189,8 @@ export interface CanvasShellOptions<R> {
   canPlay?: (id: number) => boolean;
   /** Play or pause from a station menu (Home, T65 Q16). */
   onDoing?: (id: number, action: "play" | "pause") => void;
+  /** The ghosts over empty time (Home only, V3.4 T80). */
+  gaps?: GapSource;
   /**
    * A junction moved as a whole (V3.4 T65 junction mode; CP-31): every member's new span, held as one
    * step in the session of `owner`, the selected station's row.
@@ -556,11 +560,16 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   /** A Line crossing midnight: pinned (T66 Q3). */
   const overnight = (s: StationSpan) => s.endAbs > opts.bands.bandAtAbs(s.startAbs).dayStartAbs + DAY_MIN + 0.01;
 
+  /** The rows on a scope's days and on those up to `days` either side. */
+  function idsAround(range: { from: number; to: number }, days: number): number[] {
+    const ids = new Set<number>();
+    for (let at = range.from - days * DAY_MIN; at <= range.to + days * DAY_MIN; at += DAY_MIN) for (const en of opts.bands.bandAtAbs(at).entries) ids.add(en.id);
+    return [...ids];
+  }
+
   /** The rows around a scope: in it and not overnight, movable; the rest pinned, for others to pack around. */
   function sortRows(range: { from: number; to: number }): SortRow[] {
-    const ids = new Set<number>();
-    for (let at = range.from - DAY_MIN; at <= range.to + DAY_MIN; at += DAY_MIN) for (const en of opts.bands.bandAtAbs(at).entries) ids.add(en.id);
-    return [...ids].flatMap((id) => {
+    return idsAround(range, 1).flatMap((id) => {
       const s = stationSpanOf(id);
       if (!s) return [];
       const inScope = s.startAbs <= range.to && s.endAbs >= range.from && !overnight(s);
@@ -847,6 +856,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     motion.coords.clear();
     leaving.clear(); // their places were counted from the old midnight
     lastLooks = new Map();
+    gaps?.reset();
     invalidate();
   }
 
@@ -1172,6 +1182,8 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
       el.style.cursor = "ns-resize";
     } else if (zone === "body" || zone === "dot") {
       el.style.cursor = "grab";
+    } else if (zone === "gap") {
+      el.style.cursor = "pointer";
     } else {
       el.style.cursor = "crosshair";
     }
@@ -1181,6 +1193,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     preview,
     manip,
     hoverHit,
+    hoverGap,
     precision,
     ghostPointerContentX,
     abortPrecision,
@@ -1218,6 +1231,8 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
       openJoinPicker(id, stationOfZone(zone, isDotNow(id))); // a click on an end or a Dot (Q98)
       return true;
     },
+    gapAt: (x, yy) => (gaps && !gapsHidden() ? gaps.at({ x, y: yy }) : null),
+    onGapClick: async (ghost) => gaps?.click(ghost),
     onManipPreview: () => motion.ensureMotionLoop(),
     onSpecialHit: opts.onSpecialHit,
     viewOnly: () => stylePreview.value != null,
@@ -1232,9 +1247,14 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
 
   // ── Station menus (V3.4 T65 Q28, CP-29) ─────────────────────────────────────
 
+  /** A Line is being drawn or placed, a sort previewed, or a day picked. */
+  function placing(): boolean {
+    return preview.value != null || stylePreview.value != null || precision.value.phase !== "idle" || camera.dayPickActive.value;
+  }
+
   /** Menus hide while any drag runs (Q5), and in day-pick. */
   function menusHidden(): boolean {
-    return manip.value != null || preview.value != null || stylePreview.value != null || precision.value.phase !== "idle" || camera.dayPickActive.value;
+    return manip.value != null || placing();
   }
 
   /** The selected row shows its station menus now. */
@@ -1362,6 +1382,37 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
       return;
     }
     if (stationMenus.onKey(e)) invalidate();
+  }
+
+  // ── Gap ghosts (V3.4 T80) ───────────────────────────────────────────────────
+
+  const gaps = opts.gaps
+    ? createGapGhosts({
+        source: opts.gaps,
+        rows: () => gapRows(opts.gaps!),
+        now: () => opts.nowAbs?.() ?? 0,
+        contentYAtAbs: opts.contentYAtAbs,
+        stamp: opts.stamp,
+        motion,
+        onInvalidate: invalidate,
+      })
+    : null;
+
+  /** They hide while anything is dragged, placed, joined or previewed; a press or a selection alone hides nothing (Q10). */
+  function gapsHidden(): boolean {
+    const dragging = !!manip.value && (manip.value.moved || manip.value.laneMoved);
+    return dragging || placing() || joinPicker.value != null || liveJunction() != null;
+  }
+
+  /** The activities a ghost in view can depend on: a ghost, and its gap, are a day long at most. */
+  function gapRows(source: GapSource): GapRow[] {
+    const range = visibleRange();
+    if (!range) return [];
+    return idsAround(range, 2).flatMap((id) => {
+      const span = stationSpanOf(id);
+      const times = source.savedTimes(id);
+      return span && times ? [{ id, span, ...times }] : [];
+    });
   }
 
   // ── Paint ──────────────────────────────────────────────────────────────────
@@ -1629,6 +1680,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     paintGuide(frame);
     const sp = stylePreview.value;
     if (sp) paintPreviewWatermark(frame, sp.from, sp.to, styleById(sp.id).name);
+    gaps?.paint(frame, gapsHidden(), hoverGap.value);
     ghostFade = frameGhosts(frame);
     paintGhostLines(frame.ctx, lastGhosts, ghostFade, frame.c.muted); // under every Line and station (V3.4 T76 Q1)
     frameLooks = new Map();
@@ -1640,6 +1692,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     hooks.afterBodies?.(frame);
     if (sp) paintPreviewFrame(frame, sp.from, sp.to);
     paintGuideNumbers(frame);
+    gaps?.paintTimes(frame, hoverGap.value);
     paintLiveChrome(frame);
     stationMenus.update(menuAnchors(frame), frame.cssH);
     return true;

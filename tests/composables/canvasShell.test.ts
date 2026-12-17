@@ -2060,3 +2060,293 @@ describe("station rights by row kind (V3.4 T74 A1)", () => {
     });
   });
 });
+
+describe("gap ghosts (V3.4 T80)", () => {
+  const A: Row = { id: 1, start: 100, end: 160, topic: "A", col: [0, 0] };
+  const B: Row = { id: 2, start: 280, end: 340, topic: "B", col: [0, 0] };
+  const X = laneSpineX(0);
+  const MID = y(220);
+
+  /** Home, its ghosts on, now far later. `clicked`: what each click asked to be created. */
+  function mountHome(rows: Row[] = [A, B], patch: Partial<CanvasShellOptions<Row>> = {}) {
+    const clicked: string[] = [];
+    const gaps: CanvasShellOptions<Row>["gaps"] = {
+      limitMin: () => 540,
+      savedTimes: (id) => ({ startAt: `start-${id}`, endAt: `end-${id}` }),
+      create: async ({ from, to }) => {
+        clicked.push(`${from.at} > ${to.at}`);
+        return { id: 99 };
+      },
+    };
+    const s = mountShell(rows, { nowAbs: () => 5000, gaps, ...patch });
+    s.shell.startLoop();
+    runFrames(1);
+    return { ...s, clicked };
+  }
+  let t = 10_000;
+  /** The next frame's log, 16 ms on. */
+  function painted(s: { log: string[]; shell: { invalidate: () => void } }): string[] {
+    t += 16;
+    s.shell.invalidate();
+    s.log.length = 0;
+    runFrames(1);
+    return [...s.log];
+  }
+  const isDot = (l: string) => /^roundRect\(0,-2,[\d.]+,4,/.test(l);
+  const dots = (s: Parameters<typeof painted>[0]) => painted(s).filter(isDot).length;
+  const pill = (s: Parameters<typeof painted>[0]) => painted(s).find((l) => l.startsWith("fillText(t160 – t280,"));
+  const REST = 20; // 250 px of dots, 13 px apart
+
+  test("Q5: Home's alone: the sandbox gives none; Off gives none", () => {
+    expect(dots(mountHome())).toBe(REST);
+    const sandbox = mountShell([A, B], { nowAbs: () => 5000 });
+    sandbox.shell.startLoop();
+    expect(dots(sandbox)).toBe(0);
+    const off = { limitMin: () => 0, savedTimes: () => null, create: async () => ({ id: 1 }) };
+    expect(dots(mountHome([A, B], { gaps: off }))).toBe(0);
+  });
+
+  test("under every Line and station", () => {
+    const log = painted(mountHome());
+    expect(log.filter(isDot)).toHaveLength(REST);
+    expect(log.lastIndexOf(log.filter(isDot)[REST - 1])).toBeLessThan(log.findIndex((l) => l === "strokeStyle=#4670F6"));
+  });
+
+  test("Q4: from the last end straight down to now", () => {
+    expect(dots(mountHome([A], { nowAbs: () => 280 }))).toBe(REST);
+  });
+
+  test("Q6: none shorter than 16 px between its rings", () => {
+    const gap = (minutes: number) => dots(mountHome([A, { ...B, start: 160 + minutes }]));
+    expect([gap(17), gap(18)]).toEqual([0, 3]); // 35.4 and 37.5 px, less two rings of 9.75
+  });
+
+  test("Q10: hidden while a drag moves, not on a mere press; back after it", async () => {
+    const s = mountHome();
+    s.scroll.down(X, y(130));
+    expect(dots(s)).toBe(REST);
+    s.scroll.move(X, y(140));
+    expect(dots(s)).toBe(0);
+    await s.scroll.up(X, y(140));
+    await flush();
+    expect(dots(s)).toBe(REST);
+  });
+
+  test("Q10: hidden while drawing, placing in Precision, previewing a sort, picking a join or a day", async () => {
+    const drawing = mountHome();
+    drawing.scroll.down(X + 150, MID);
+    expect(dots(drawing)).toBe(0);
+    const precision = mountHome([A, B], { createMethod: ref<CreateMethod>("precision") });
+    precision.scroll.down(X + 150, MID);
+    await precision.scroll.up(X + 150, MID);
+    expect(dots(precision)).toBe(0);
+    const preview = mountHome();
+    preview.shell.setPreview("pack");
+    expect(dots(preview)).toBe(0);
+    const picking = mountHome([A, B], { selectedId: () => 1 });
+    picking.scroll.down(X, y(160));
+    await picking.scroll.up(X, y(160));
+    await flush();
+    expect(dots(picking)).toBe(0);
+  });
+
+  test("Q10: hidden in junction mode", () => {
+    const C: Row = { id: 3, start: 340, end: 400, topic: "C", col: [0, 0] };
+    const s = mountHome([A, B, C], { selectedId: () => 3, persistGroup: () => {} });
+    expect(dots(s)).toBe(REST);
+    s.scroll.dbl(X, y(340));
+    expect(dots(s)).toBe(0);
+  });
+
+  test("Q9: hovered, its times in the pill and a hand; both gone off it", () => {
+    const s = mountHome();
+    expect(pill(s)).toBeUndefined();
+    s.scroll.move(X + 7, MID);
+    expect(s.scroll.el.style.cursor).toBe("pointer");
+    expect(dots(s)).toBe(REST * 2); // the dark ones over those at rest
+    expect(pill(s)).toBeDefined();
+    s.scroll.move(X + 60, MID);
+    expect(s.scroll.el.style.cursor).toBe("crosshair");
+    expect(pill(s)).toBeUndefined();
+  });
+
+  test("Q9: a gap's others dim while one is hovered; Q20: a second one answers along its whole length", () => {
+    const D: Row = { id: 3, start: 290, end: 340, topic: "D", col: [1, 1] };
+    const s = mountHome([A, B, D]);
+    const alphas = () => new Set(painted(s).filter((l, i, all) => all.slice(i + 1, i + 6).some(isDot) && l.startsWith("globalAlpha=")));
+    expect(alphas()).not.toContain("globalAlpha=0.32");
+    s.scroll.move(laneSpineX(1), y(270)); // on the second one's end, clear of the first
+    expect(alphas()).toContain("globalAlpha=0.32"); // 45% × 0.7
+    expect(painted(s).some((l) => l.startsWith("fillText(t160 – t290,"))).toBe(true);
+    s.scroll.move((laneSpineX(0) + laneSpineX(1)) / 2, y(225)); // its clear middle
+    expect(painted(s).some((l) => l.startsWith("fillText(t160 – t290,"))).toBe(true);
+  });
+
+  test("Q11, Q12: a click asks for the Line between the two saved times; nothing is drawn", async () => {
+    const s = mountHome();
+    s.scroll.down(X + 7, MID);
+    await s.scroll.up(X + 7, MID);
+    await flush();
+    expect(s.clicked).toEqual(["end-1 > start-2"]);
+    expect(s.created).toEqual([]);
+  });
+
+  test("Q4: up to now, its end has no saved time", async () => {
+    const s = mountHome([A], { nowAbs: () => 280.5 });
+    s.scroll.down(X, MID);
+    await s.scroll.up(X, MID);
+    await flush();
+    expect(s.clicked).toEqual(["end-1 > null"]);
+  });
+
+  test("Q11: a drag from it draws; its stations and Lines win", async () => {
+    const s = mountHome();
+    s.scroll.down(X, MID);
+    s.scroll.move(X, y(250));
+    await s.scroll.up(X, y(250));
+    await flush();
+    expect(s.created).toEqual([[220, 250]]);
+    s.scroll.down(X, y(162)); // on A's end ring, the ghost under it
+    await s.scroll.up(X, y(162));
+    await flush();
+    expect(s.clicked).toEqual([]);
+    expect(s.calls).toContain("select:1");
+  });
+
+  test("Q13: the clicked one stays, dark, under the new Line until that has drawn out", async () => {
+    setSettingsReduceMotion(false);
+    vi.spyOn(performance, "now").mockImplementation(() => t);
+    const rows = [A, B];
+    const gaps: CanvasShellOptions<Row>["gaps"] = {
+      limitMin: () => 540,
+      savedTimes: (id) => ({ startAt: `${id}`, endAt: `${id}` }),
+      create: async () => {
+        rows.push({ id: 99, start: 160, end: 280, topic: "", col: [0, 0] }); // as the store does: the row, then its entrance
+        s.shell.syncRows();
+        s.shell.rowsPresence({ entered: [99], left: [] });
+        return { id: 99 };
+      },
+    };
+    const s = mountHome(rows, { gaps });
+    s.scroll.down(X, MID);
+    await s.scroll.up(X, MID);
+    await flush();
+    const frames = Array.from({ length: 80 }, () => painted(s).filter(isDot).length);
+    const gone = frames.indexOf(0);
+    expect(gone).toBeGreaterThan(10);
+    expect(frames.slice(0, gone).every((n) => n >= REST)).toBe(true); // whole to the last, never a fade
+    expect(frames[gone - 1]).toBeGreaterThanOrEqual(REST * 2 - 1); // at rest and, over them, the dark ones
+    expect(frames.slice(gone).every((n) => n === 0)).toBe(true);
+  });
+
+  /** A press and release on the ghost, the press itself doing `onDown`, a frame between them; what the click asked for. */
+  async function clickWhere(rows: Row[], onDown: () => void) {
+    const asked: [string, number, string | null, number][] = [];
+    const gaps: CanvasShellOptions<Row>["gaps"] = {
+      limitMin: () => 540,
+      savedTimes: (id) => ({ startAt: `start-${id}`, endAt: `end-${id}` }),
+      create: async ({ from, to }) => {
+        asked.push([from.at, from.slot, to.at, to.slot]);
+        return { id: 99 };
+      },
+    };
+    const s = mountHome(rows, {
+      gaps,
+      onEmptyDown: () => {
+        onDown();
+        s.shell.syncRows();
+      },
+    });
+    s.scroll.down(X, MID);
+    painted(s);
+    await s.scroll.up(X, MID);
+    await flush();
+    return asked;
+  }
+
+  test("CHK-1: the press discards the activity beside it: the click still makes the Line it showed", async () => {
+    const before = [{ ...A }, { ...B }];
+    expect(await clickWhere(before, () => void before.splice(0, 1))).toEqual([["end-1", 0, "start-2", 0]]);
+    const after = [{ ...A }, { ...B }];
+    expect(await clickWhere(after, () => void after.splice(1, 1))).toEqual([["end-1", 0, "start-2", 0]]);
+  });
+
+  test("CHK-1: the press ends a move that shifts its neighbour's lane: the Line joins it where it is now", async () => {
+    const rows: Row[] = [{ ...A, slot: [1, 1] }, { ...B }];
+    const toCentre = (row: Row) => () => {
+      row.slot = [0, 0];
+    };
+    expect(await clickWhere(rows, toCentre(rows[0]))).toEqual([["end-1", 0, "start-2", 0]]);
+    const toNow: Row[] = [{ ...A, slot: [1, 1] }];
+    const asked: number[][] = [];
+    const s = mountHome(toNow, {
+      nowAbs: () => 280,
+      gaps: { limitMin: () => 540, savedTimes: () => ({ startAt: "s", endAt: "e" }), create: async ({ from, to }) => (asked.push([from.slot, to.slot]), { id: 99 }) },
+      onEmptyDown: toCentre(toNow[0]),
+    });
+    s.scroll.down(stationX(0, 1), MID);
+    await s.scroll.up(stationX(0, 1), MID); // no frame between: the lanes are read at the click
+    await flush();
+    expect(asked).toEqual([[0, 0]]); // now's end has no station of its own: straight down from the start
+  });
+
+  test("CHK-3: Off, no activity is read", () => {
+    const savedTimes = vi.fn(() => null);
+    painted(mountHome([A, B], { gaps: { limitMin: () => 0, savedTimes, create: async () => ({ id: 1 }) } }));
+    expect(savedTimes).not.toHaveBeenCalled();
+  });
+
+  test("a double click asks once", async () => {
+    const s = mountHome();
+    for (let i = 0; i < 2; i++) {
+      s.scroll.down(X, MID);
+      void s.scroll.up(X, MID);
+    }
+    await flush();
+    expect(s.clicked).toHaveLength(1);
+  });
+
+  test("a new midnight to count from: the ghosts are at their new places at once, none left at the old", () => {
+    setSettingsReduceMotion(false);
+    vi.spyOn(performance, "now").mockImplementation(() => t);
+    const rows = [{ ...A }, { ...B }];
+    const s = mountHome(rows);
+    for (const r of rows) {
+      r.start += 100;
+      r.end += 100;
+    }
+    s.shell.forgetRows();
+    const log = painted(s);
+    const tops = log.filter((l, i) => l.startsWith("translate(") && log.slice(i, i + 4).some(isDot)).map((l) => Number(/,([\d.]+)/.exec(l)![1]));
+    expect([tops.length, Math.round(Math.min(...tops))]).toEqual([REST, Math.round(y(260))]);
+    expect(log).toContain("globalAlpha=0.45");
+  });
+
+  test("a create that fails leaves the ghost as it was", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const gaps = { limitMin: () => 540, savedTimes: (id: number) => ({ startAt: `${id}`, endAt: `${id}` }), create: async () => Promise.reject(new Error("disk full")) };
+    const s = mountHome([A, B], { gaps });
+    s.scroll.down(X, MID);
+    await s.scroll.up(X, MID);
+    await flush();
+    expect(dots(s)).toBe(REST);
+    expect(console.error).toHaveBeenCalled();
+  });
+
+  test("it waits while an activity beside it is still moving or drawing out", () => {
+    setSettingsReduceMotion(false);
+    vi.spyOn(performance, "now").mockImplementation(() => t);
+    const rows = [{ ...A }, { ...B }];
+    const s = mountHome(rows);
+    expect(dots(s)).toBe(REST);
+    rows[1].col = [2, 2]; // an undo slides B two columns over
+    s.shell.syncRows();
+    const places = () => painted(s).filter((l, i, all) => l.startsWith("translate(") && all.slice(i, i + 4).some(isDot));
+    const x = (l: string) => Number(/^translate\(([\d.]+)/.exec(l)![1]);
+    expect(places().every((l) => x(l) < X + 1)).toBe(true); // only the old one, fading where it was
+    for (let i = 0; i < 24; i++) painted(s);
+    expect(places()).toEqual([]);
+    for (let i = 0; i < 100; i++) painted(s);
+    expect(Math.max(...places().map(x))).toBeGreaterThan(laneSpineX(1));
+  });
+});

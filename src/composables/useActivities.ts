@@ -12,7 +12,7 @@ import type { ActivityObject } from "../lib/models/types";
 import { withoutTags } from "../lib/categories/usage";
 import { DOING_END, canStartDoing, hasStarted, isDoingEnd, keptBend } from "../lib/timeline/doing";
 import { errorText, listStore } from "./listStore";
-import { activityOccupants, aimAt, epochSpan, nearestFreeColumn, newLineLanding, promotedRows, straightIn } from "../lib/timeline/lineColumns";
+import { activityOccupants, aimAt, epochSpan, joinedLanding, nearestFreeColumn, newLineLanding, promotedRows, straightIn, type Occupant } from "../lib/timeline/lineColumns";
 import { HOME_HISTORY, forgetDraw, recordStep } from "./canvasHistory";
 import { endSession, holdStep, registerRowMirror } from "./positionSession";
 import { announcePresence } from "./rowPresence";
@@ -129,22 +129,27 @@ async function select(id: number | null) {
   selectedId.value = id;
 }
 
+/** Where a drawn Line lands, or one put between two stations. */
+function drawnPlace(input: CreateActivityInput, from: number, span: { start: number; end: number }, others: Occupant[], joined: boolean) {
+  const start = { col: from, slot: input.start_slot ?? 0 };
+  const end = { col: input.end_col ?? from, slot: input.end_slot ?? start.slot };
+  if (joined) return joinedLanding(span, start, end, others);
+  return newLineLanding(span, aimAt(start.col, start.slot), aimAt(end.col, end.slot), others);
+}
+
 /**
  * A new activity. Drawn, each station lands in the column it was put in, beside what runs there, in
  * the slot it asks for or the free one nearest it, or the nearest column with room; two columns make
  * it turned (V3.4 T69 Q4, Q40; T73 Q2). With no column asked (Mark now, Doing now), straight in the
- * leftmost free column (T62 Q15). It enters the canvas with its motion (T73 Q2b, Q3, Q15).
+ * leftmost free column (T62 Q15). `joined`: put between two stations (a gap ghost's click, T80 Q12),
+ * each end stays in the slot asked for. It enters the canvas with its motion (T73 Q2b, Q3, Q15).
  */
-async function create(input: CreateActivityInput): Promise<ActivityObject> {
+async function create(input: CreateActivityInput, { joined = false } = {}): Promise<ActivityObject> {
   await endSession();
   await leaveSelection();
   const span = epochSpan(input.start_at, input.end_at);
   const others = activityOccupants(activities.value);
-  const from = input.start_col;
-  const place =
-    from == null
-      ? straightIn(nearestFreeColumn(0, span, others))
-      : newLineLanding(span, aimAt(from, input.start_slot), aimAt(input.end_col ?? from, input.end_slot ?? input.start_slot), others);
+  const place = input.start_col == null ? straightIn(nearestFreeColumn(0, span, others)) : drawnPlace(input, input.start_col, span, others, joined);
   const row = await createActivity({ ...input, start_col: place.startCol, end_col: place.endCol, start_slot: place.startSlot, end_slot: place.endSlot });
   activities.value = sortActivities([...activities.value, row]);
   recordRow(row.id, null, row);

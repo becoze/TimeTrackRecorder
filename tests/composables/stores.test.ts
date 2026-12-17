@@ -126,6 +126,16 @@ describe("activities store (CQ-2.1, CQ-2.4, CQ-5.5)", () => {
     expect(await store.create({ start_at: S, end_at: L, start_col: 5, end_col: 5 })).toMatchObject({ start_col: 5, end_col: 5 });
   });
 
+  test("a Line put between two activities keeps their columns, slots and exact times, so it joins both (V3.4 T80 Q12, R1, R2)", async () => {
+    const store = useActivities();
+    const stopped = "2026-01-01T01:00:27.500Z"; // a Doing stops at odd seconds
+    const L = "2026-01-01T02:00:00.000Z";
+    const span = { start_at: stopped, end_at: L, start_col: 1, start_slot: 1, end_col: 3, end_slot: -1 };
+    expect(await store.create(span, { joined: true })).toMatchObject(span);
+    // The same asked of a drawn Line: the centre, when it is free.
+    expect(await store.create({ ...span, start_col: 7, end_col: 9 })).toMatchObject({ start_slot: 0, end_slot: 0 });
+  });
+
   test("QA-N15: a future activity can't start Doing; at exactly now it can", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(S));

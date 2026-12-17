@@ -10,6 +10,7 @@ import {
 } from "../composables/useCreateMethod";
 import { useReduceMotion } from "../composables/useReduceMotion";
 import { CORNERS_OPTIONS, useCorners, type Corners } from "../composables/useCorners";
+import { GAP_LIMIT_OPTIONS, hoursFromBox, useGapLimit } from "../composables/useGapLimit";
 import { useRightClickExit } from "../composables/useRightClickExit";
 import { useActivities } from "../composables/useActivities";
 import { useCategories } from "../composables/useCategories";
@@ -31,6 +32,7 @@ const dbPath = useDatabase().path;
 const { createMethod, setCreateMethod } = useCreateMethod();
 const { reduceMotion, setReduceMotion } = useReduceMotion();
 const { corners, setCorners } = useCorners();
+const { gapHours, setGapHours } = useGapLimit();
 const { rightClickExit, setRightClickExit } = useRightClickExit();
 const { refresh, select } = useActivities();
 const { refresh: refreshCategories, error: categoriesError } = useCategories();
@@ -56,6 +58,18 @@ function onPick(method: CreateMethod) {
 
 function onCornersPick(mode: Corners) {
   saveSetting(setCorners(mode));
+}
+
+function onGapPick(hours: number) {
+  saveSetting(setGapHours(hours));
+}
+
+/** The box as it is left, with what it was read as (V3.4 T80 Q22). */
+function onGapBox(e: Event) {
+  const box = e.target as HTMLInputElement;
+  const hours = hoursFromBox(box.value, gapHours.value);
+  box.value = hours === 0 ? "" : String(hours);
+  if (hours !== gapHours.value) onGapPick(hours);
 }
 
 function onReduceMotionChange(e: Event) {
@@ -166,6 +180,34 @@ function confirmReplaceImport() {
           and live time label.
         </li>
       </ul>
+    </section>
+
+    <section v-grid-block class="card">
+      <h2 class="card-title">Empty time</h2>
+      <p class="card-desc">
+        Dotted lines offer to fill time with nothing recorded, up to this long.
+      </p>
+      <div class="gap-row">
+        <SegmentControl
+          class="gap-choices"
+          :model-value="gapHours"
+          :options="GAP_LIMIT_OPTIONS"
+          label="Longest empty time, in hours"
+          @update:model-value="onGapPick"
+        />
+        <label class="gap-box">
+          <input
+            type="number"
+            min="1"
+            max="24"
+            step="1"
+            aria-label="Any whole number of hours, 1 to 24"
+            :value="gapHours === 0 ? '' : gapHours"
+            @change="onGapBox"
+          />
+          <span>hours</span>
+        </label>
+      </div>
     </section>
 
     <section v-grid-block class="card">
@@ -324,6 +366,23 @@ function confirmReplaceImport() {
   line-height: var(--lh-prose);
 }
 
+.gap-row {
+  display: flex;
+  align-items: center;
+  gap: var(--u-2);
+}
+
+.gap-choices {
+  flex: 1 1 auto;
+}
+
+.gap-box {
+  display: flex;
+  align-items: center;
+  gap: var(--u-1);
+  font-size: var(--size-body);
+}
+
 .check-row {
   display: flex;
   align-items: center;
@@ -356,7 +415,8 @@ function confirmReplaceImport() {
   margin-bottom: var(--u-1);
 }
 
-.btn {
+.btn,
+.gap-box input {
   background: var(--color-bg);
   color: var(--color-text);
   height: var(--control-h);
@@ -368,6 +428,12 @@ function confirmReplaceImport() {
   cursor: pointer;
   line-height: var(--lh-body);
   corner-shape: var(--corner-shape);
+}
+
+.gap-box input {
+  width: calc(var(--unit) * 7);
+  font-variant-numeric: tabular-nums;
+  cursor: text;
 }
 
 .btn:hover:not(:disabled) {

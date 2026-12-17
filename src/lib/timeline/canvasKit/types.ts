@@ -1,3 +1,4 @@
+import type { GapGhost } from "../gapGhosts";
 import type { StationTime } from "../stationTraits";
 
 export type PersistReason = "create" | "move" | "resize" | "dot";
@@ -37,6 +38,8 @@ export type PointerOrigin = {
   precisionHold: boolean;
   manipulating: boolean;
   pendingEndClick: boolean;
+  /** The gap ghost pressed (V3.4 T80), as it was then: a click creates its Line, a drag draws. */
+  gap?: GapGhost;
 };
 
 export type ManipMode = "move" | "resize-start" | "resize-end" | "dot";

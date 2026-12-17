@@ -20,6 +20,7 @@ import type {
   PointerOrigin,
   PrecisionState,
 } from "../lib/timeline/canvasKit/types";
+import type { GapGhost } from "../lib/timeline/gapGhosts";
 import type { CreateMethod } from "./useCreateMethod";
 
 /** The station a resize drags. */
@@ -62,6 +63,9 @@ export type GestureHost = {
   onCommitManip: (manip: ManipState) => Promise<void>;
   /** Return true if Home handled (the selected activity's mini menu button). */
   onSpecialHit?: (id: number, zone: string) => boolean;
+  /** The gap ghost at a place where nothing else is hit (Home, V3.4 T80 Q11): a click on it makes its Line, a drag from it draws. */
+  gapAt?: (contentX: number, contentY: number) => GapGhost | null;
+  onGapClick?: (ghost: GapGhost) => Promise<void>;
   /** Click-without-drag on end/dot. Return true if Home handled. */
   onPendingEndClick?: (id: number, zone: KitHitZone) => Promise<boolean>;
   setHoverCursor: (zone: string | null) => void;
@@ -89,6 +93,8 @@ export function useCanvasGestures(host: GestureHost) {
   const preview = ref<DrawPreview | null>(null);
   const manip = ref<ManipState | null>(null);
   const hoverHit = ref<HitResult | { id: number; zone: "menu" } | null>(null);
+  /** The gap ghost under the pointer, while nothing else is (V3.4 T80). */
+  const hoverGap = ref<string | null>(null);
   const precision = ref<PrecisionState>({
     phase: "idle",
     startAbs: null,
@@ -329,7 +335,7 @@ export function useCanvasGestures(host: GestureHost) {
     e: PointerEvent,
     pt: { x: number; y: number },
     absMinutes: number,
-    kind: Pick<PointerOrigin, "hitId" | "hitZone" | "drawing" | "precisionHold" | "manipulating" | "pendingEndClick">,
+    kind: Pick<PointerOrigin, "hitId" | "hitZone" | "drawing" | "precisionHold" | "manipulating" | "pendingEndClick" | "gap">,
   ): PointerOrigin {
     return {
       pointerId: e.pointerId,
@@ -388,11 +394,9 @@ export function useCanvasGestures(host: GestureHost) {
     host.onInvalidate();
   }
 
-  /** Precision on empty space: hold the start, or (start placed) hold the end; ignored while holding. */
-  function downPrecision(e: PointerEvent, el: HTMLElement, pt: { x: number; y: number }, absMinutes: number) {
-    const phase = precision.value.phase;
-    if (phase !== "idle" && phase !== "start_committed") return;
-    if (phase === "idle") {
+  /** Precision holds the start here, or (start placed) the end. */
+  function beginPrecisionHold(x: number, absMinutes: number) {
+    if (precision.value.phase === "idle") {
       precision.value = {
         phase: "holding_start",
         startAbs: null,
@@ -404,7 +408,28 @@ export function useCanvasGestures(host: GestureHost) {
       precision.value.ghostAbs = host.clock.snap(absMinutes);
     }
     syncPrecisionBusy();
-    ghostPointerContentX.value = pt.x;
+    ghostPointerContentX.value = x;
+    edgeScrollRaf = requestAnimationFrame(tickEdgeScroll);
+    host.onInvalidate();
+  }
+
+  /** A draw begins here: a ghost that follows the pointer. */
+  function beginDraw(el: HTMLElement, x: number, absMinutes: number) {
+    ghostPointerContentX.value = x;
+    preview.value = {
+      startAbs: absMinutes,
+      endAbs: absMinutes,
+      spineX: clampGhostSpineX(x, el.clientWidth),
+      fromX: clampGhostSpineX(x, el.clientWidth),
+    };
+    edgeScrollRaf = requestAnimationFrame(tickEdgeScroll);
+    host.onInvalidate();
+  }
+
+  /** Precision on empty space; ignored while holding. */
+  function downPrecision(e: PointerEvent, el: HTMLElement, pt: { x: number; y: number }, absMinutes: number) {
+    const phase = precision.value.phase;
+    if (phase !== "idle" && phase !== "start_committed") return;
     holdPointer(
       el,
       e,
@@ -417,11 +442,10 @@ export function useCanvasGestures(host: GestureHost) {
         pendingEndClick: false,
       }),
     );
-    edgeScrollRaf = requestAnimationFrame(tickEdgeScroll);
-    host.onInvalidate();
+    beginPrecisionHold(pt.x, absMinutes);
   }
 
-  /** Draw on empty space: a ghost from here that follows the pointer. */
+  /** Draw on empty space. */
   function downDraw(e: PointerEvent, el: HTMLElement, pt: { x: number; y: number }, absMinutes: number) {
     if (precision.value.phase !== "idle") abortPrecision();
     holdPointer(
@@ -436,14 +460,24 @@ export function useCanvasGestures(host: GestureHost) {
         pendingEndClick: false,
       }),
     );
-    ghostPointerContentX.value = pt.x;
-    preview.value = {
-      startAbs: absMinutes,
-      endAbs: absMinutes,
-      spineX: clampGhostSpineX(pt.x, el.clientWidth),
-      fromX: clampGhostSpineX(pt.x, el.clientWidth),
-    };
-    edgeScrollRaf = requestAnimationFrame(tickEdgeScroll);
+    beginDraw(el, pt.x, absMinutes);
+  }
+
+  /** A press on a gap ghost waits for a click or a drag (V3.4 T80 Q11). */
+  function downOnGap(e: PointerEvent, el: HTMLElement, pt: { x: number; y: number }, absMinutes: number, gap: GapGhost) {
+    holdPointer(
+      el,
+      e,
+      newOrigin(e, pt, absMinutes, {
+        hitId: null,
+        hitZone: null,
+        drawing: false,
+        precisionHold: false,
+        manipulating: false,
+        pendingEndClick: false,
+        gap,
+      }),
+    );
     host.onInvalidate();
   }
 
@@ -470,10 +504,15 @@ export function useCanvasGestures(host: GestureHost) {
       return;
     }
 
+    const gap = host.gapAt?.(pt.x, pt.y) ?? null;
     host.onEmptyDown();
     hoverHit.value = null;
     if (host.rejectCreateAt?.(pt.y)) {
       host.onInvalidate();
+      return;
+    }
+    if (gap != null) {
+      downOnGap(e, el, pt, absMinutes, gap);
       return;
     }
     if (host.createMethod.value === "precision") {
@@ -485,12 +524,30 @@ export function useCanvasGestures(host: GestureHost) {
 
   /** A press on an end or Dot that moved past the threshold becomes a drag; any station may move (V3.4 T74 Q2). */
   function promotePendingEnd(o: PointerOrigin, id: number, zone: KitHitZone, e: PointerEvent) {
-    if (Math.hypot(e.clientX - o.clientX, e.clientY - o.clientY) <= DOT_DRAG_PX) return;
+    if (!movedFar(o, e)) return;
     beginManip(id, zone, o.absMinutes);
     o.manipulating = true;
     o.pendingEndClick = false;
     updateManipFromClient(e.clientX, e.clientY);
     host.onInvalidate();
+  }
+
+  const movedFar = (o: PointerOrigin, e: PointerEvent) => Math.hypot(e.clientX - o.clientX, e.clientY - o.clientY) > DOT_DRAG_PX;
+
+  /** A press on a gap ghost that moved past the threshold is a draw or a precision hold, from the press, as if the ghost weren't there. */
+  function promoteGap(o: PointerOrigin, e: PointerEvent) {
+    const el = host.getScrollEl();
+    if (!el || !movedFar(o, e)) return;
+    o.gap = undefined;
+    hoverGap.value = null;
+    if (host.createMethod.value === "precision") {
+      o.precisionHold = true;
+      beginPrecisionHold(o.contentX, o.absMinutes);
+    } else {
+      o.drawing = true;
+      beginDraw(el, o.contentX, o.absMinutes);
+    }
+    followGesture(o, e);
   }
 
   /** Follow the gesture this pointer started. */
@@ -509,28 +566,38 @@ export function useCanvasGestures(host: GestureHost) {
       host.onInvalidate();
     } else if (o.pendingEndClick && o.hitId != null && o.hitZone) {
       promotePendingEnd(o, o.hitId, o.hitZone, e);
+    } else if (o.gap != null) {
+      promoteGap(o, e);
     }
   }
 
-  /** No gesture: track what's under the pointer (nothing over the axis). */
+  /** Nothing is under the pointer any more. */
+  function clearHover() {
+    if (!hoverHit.value && hoverGap.value == null) return;
+    hoverHit.value = null;
+    hoverGap.value = null;
+    host.setHoverCursor(null);
+    host.onInvalidate();
+  }
+
+  /** No gesture: track what's under the pointer (nothing over the axis); a gap ghost only where nothing else is. */
   function hoverAt(e: PointerEvent) {
     const el = host.getScrollEl();
     if (!el) return;
     const pt = contentPoint(el, e.clientX, e.clientY);
     if (pt.x < AXIS_WIDTH) {
-      if (hoverHit.value) {
-        hoverHit.value = null;
-        host.setHoverCursor(null);
-        host.onInvalidate();
-      }
+      clearHover();
       return;
     }
     const hit = host.hitTest(pt.x, pt.y);
+    const gap = hit ? null : (host.gapAt?.(pt.x, pt.y)?.key ?? null);
     const changed =
-      hit?.id !== hoverHit.value?.id || hit?.zone !== hoverHit.value?.zone;
+      hit?.id !== hoverHit.value?.id || hit?.zone !== hoverHit.value?.zone || gap !== hoverGap.value;
     if (changed) {
       hoverHit.value = hit;
-      host.setHoverCursor(host.viewOnly?.() ? null : (hit?.zone ?? null)); // nothing to grab in a preview (T67 CHK-3)
+      hoverGap.value = gap;
+      const zone = gap == null ? (hit?.zone ?? null) : "gap";
+      host.setHoverCursor(host.viewOnly?.() ? null : zone); // nothing to grab in a preview (T67 CHK-3)
       host.onInvalidate();
     }
   }
@@ -573,6 +640,12 @@ export function useCanvasGestures(host: GestureHost) {
       host.setHoverCursor(null);
       return;
     }
+    if (o.gap != null) {
+      hoverGap.value = null; // its new Line is under the pointer now
+      host.setHoverCursor(null);
+      await host.onGapClick?.(o.gap);
+      return;
+    }
     if (o.manipulating) {
       const m = manip.value;
       if (m) await host.onCommitManip(m);
@@ -610,11 +683,7 @@ export function useCanvasGestures(host: GestureHost) {
   }
 
   function onPointerLeave() {
-    if (pointerOrigin.value) return;
-    if (!hoverHit.value) return;
-    hoverHit.value = null;
-    host.setHoverCursor(null);
-    host.onInvalidate();
+    if (!pointerOrigin.value) clearHover();
   }
 
   /** Esc on a canvas: abort a Precision placement in progress (window keydown, capture). */
@@ -631,6 +700,7 @@ export function useCanvasGestures(host: GestureHost) {
     preview,
     manip,
     hoverHit,
+    hoverGap,
     precision,
     ghostPointerContentX,
     abortPrecision,
