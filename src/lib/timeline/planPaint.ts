@@ -5,7 +5,7 @@ import { paintStationRing } from "./canvasKit/paintStation";
 import { paintDoingChrome } from "./doingPaint/chrome";
 import type { DoingChromeSpec, DoingMetrics } from "./doingPaint/types";
 import type { JunctionNode } from "./junctionLayout";
-import { strokeRailBetween, xAtY, type Pt } from "./linePath";
+import { sliceY, strokeRailBetween, xAtY, type Pt } from "./linePath";
 
 /** One mix, 40% toward white. Same station paint as a normal disc — not a second stroke. */
 export function washPlanColour(fill: string): string {
@@ -27,14 +27,22 @@ export function washNode(node: JunctionNode): JunctionNode {
   };
 }
 
-/** The washed rail from y0 to y1: straight down `e.spine`, or along a turned Line's path (V3.4 T62). */
-function paintWashedRail(ctx: CanvasRenderingContext2D, e: PlanEntry, y0: number, y1: number) {
+/**
+ * The washed rail from y0 to y1: straight down `e.spine`, or along a turned Line's path (V3.4 T62).
+ * `fromHead`: it starts under a Doing head at y0, so there it is cut square to the Line, as the
+ * elapsed part is (V3.4 T79 Q7), not level.
+ */
+function paintWashedRail(ctx: CanvasRenderingContext2D, e: PlanEntry, y0: number, y1: number, fromHead = false) {
   const top = Math.min(y0, y1);
   const bot = Math.max(y0, y1);
   if (bot - top < 0.5) return;
   ctx.strokeStyle = washPlanColour(e.colour);
   ctx.lineWidth = LINE_STROKE_W;
   ctx.lineCap = "butt";
+  if (e.rail && fromHead) {
+    strokeRailBetween(ctx, sliceY(e.rail, top, e.rail[e.rail.length - 1].y), top - LINE_STROKE_W, bot);
+    return;
+  }
   if (e.rail) {
     strokeRailBetween(ctx, e.rail, top, bot);
     return;
@@ -119,11 +127,13 @@ function paintFutureLine(ctx: CanvasRenderingContext2D, e: PlanEntry) {
 function paintLineAcrossNow(ctx: CanvasRenderingContext2D, e: PlanEntry): DoingWrap | null {
   const futureTop = Math.max(Math.min(e.drawY0, e.drawY1), e.yNow);
   const futureBot = Math.max(e.drawY0, e.drawY1);
-  if (futureBot - futureTop > 0.5) paintWashedRail(ctx, e, futureTop, futureBot);
-  if (e.discAtEnd) paintWashedDisc(ctx, e, e.drawY1);
   const yElapsedEnd = Math.min(e.drawY1, e.yNow);
-  if (yElapsedEnd - e.drawY0 <= 0.5) return null;
-  const wrap = { wrapStart: e.discAtStart, wrapEnd: Math.abs(yElapsedEnd - e.yNow) < 0.6 };
+  const elapsed = yElapsedEnd - e.drawY0 > 0.5;
+  const head = elapsed && Math.abs(yElapsedEnd - e.yNow) < 0.6;
+  if (futureBot - futureTop > 0.5) paintWashedRail(ctx, e, futureTop, futureBot, head);
+  if (e.discAtEnd) paintWashedDisc(ctx, e, e.drawY1);
+  if (!elapsed) return null;
+  const wrap = { wrapStart: e.discAtStart, wrapEnd: head };
   paintDoingChrome({
     ctx,
     colour: e.colour,

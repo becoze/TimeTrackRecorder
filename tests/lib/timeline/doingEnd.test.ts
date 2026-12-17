@@ -1,11 +1,12 @@
 // The Doing end on the canvas (V3.2 T51): the notched arrowhead's geometry, its glow, how it is
 // painted and selected, the trucks ending at its tails, and the now line breaking around it.
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
-import { arrowNotchInset, arrowVerts } from "../../../src/lib/timeline/doingPaint/geometry";
+import { arrowNotchInset, arrowVerts, traceHead } from "../../../src/lib/timeline/doingPaint/geometry";
 import { JOINT_LAYERS, jointFade } from "../../../src/lib/timeline/doingPaint/joint";
 import { paintDoingChrome } from "../../../src/lib/timeline/doingPaint/chrome";
 import { paintDoingCharge } from "../../../src/lib/timeline/doingPaint/charge";
-import { nowLineSegments } from "../../../src/lib/timeline/nowCluster";
+import { nowLineGap, nowLineSegments, paintNowLine } from "../../../src/lib/timeline/nowCluster";
+import { nearestOnPath } from "../../../src/lib/timeline/linePath";
 import type { PathPoint } from "../../../src/lib/timeline/doingPaint/types";
 import { recordingCtx, stubTokens } from "../../support/canvas";
 
@@ -229,18 +230,18 @@ describe("the trucks end at the head's tails", () => {
 
 describe("nowLineSegments", () => {
   test("no head: one piece across", () => {
-    expect(nowLineSegments(68, 500, [], 9)).toEqual([[68, 500]]);
+    expect(nowLineSegments(68, 500, [])).toEqual([[68, 500]]);
   });
 
-  test("a head breaks the line 9 each side of its spine", () => {
-    expect(nowLineSegments(68, 500, [200], 9)).toEqual([
+  test("a head breaks the line at its gap", () => {
+    expect(nowLineSegments(68, 500, [[191, 209]])).toEqual([
       [68, 191],
       [209, 500],
     ]);
   });
 
   test("overlapping heads make one gap; heads come in any order", () => {
-    expect(nowLineSegments(68, 500, [300, 200, 210], 9)).toEqual([
+    expect(nowLineSegments(68, 500, [[291, 309], [191, 209], [201, 219]])).toEqual([
       [68, 191],
       [219, 291],
       [309, 500],
@@ -248,7 +249,62 @@ describe("nowLineSegments", () => {
   });
 
   test("a head at either edge leaves no sliver", () => {
-    expect(nowLineSegments(68, 500, [70], 9)).toEqual([[79, 500]]);
-    expect(nowLineSegments(68, 500, [495], 9)).toEqual([[68, 486]]);
+    expect(nowLineSegments(68, 500, [[61, 79]])).toEqual([[79, 500]]);
+    expect(nowLineSegments(68, 500, [[486, 504]])).toEqual([[68, 486]]);
+  });
+});
+
+describe("the now line's gap at a Doing head (V3.4 T79 Q5)", () => {
+  const head = (deg: number) => ({ cx: 200, cy: 300, half: 13, turn: (deg * Math.PI) / 180 });
+  /** The head's rounded outline as points, read from what the canvas traces. */
+  const outline = (deg: number): PathPoint[] => {
+    const pts: PathPoint[] = [];
+    const ctx = {
+      moveTo: (x: number, y: number) => pts.push({ x, y }),
+      lineTo: (x: number, y: number) => pts.push({ x, y }),
+      quadraticCurveTo: (qx: number, qy: number, x: number, y: number) => {
+        const from = pts[pts.length - 1];
+        for (let i = 1; i <= 20; i++) {
+          const t = i / 20;
+          const u = 1 - t;
+          pts.push({ x: u * u * from.x + 2 * u * t * qx + t * t * x, y: u * u * from.y + 2 * u * t * qy + t * t * y });
+        }
+      },
+      closePath: () => pts.push(pts[0]),
+    } as unknown as CanvasRenderingContext2D;
+    traceHead(ctx, head(deg));
+    return pts;
+  };
+
+  test("a straight head: 10.5 each side, as before (V3.2 T51 Q10)", () => {
+    const [left, right] = nowLineGap(head(0));
+    expect(left).toBeCloseTo(189.5, 9);
+    expect(right).toBeCloseTo(210.5, 9);
+  });
+
+  test("turned, it follows the head: wider on the tail's side, the mirror image to the other side", () => {
+    const [left, right] = nowLineGap(head(45));
+    expect(200 - left).toBeCloseTo(18.3, 1); // at 10.5 the Red line ran 5px over the tail
+    expect(right - 200).toBeLessThan(10.5);
+    const mirror = nowLineGap(head(-45));
+    expect(mirror[0]).toBeCloseTo(400 - right);
+    expect(mirror[1]).toBeCloseTo(400 - left);
+  });
+
+  test("at any angle the 2px line keeps the room it has at a straight head, 3px or so to the nearest part", () => {
+    for (let deg = -90; deg <= 90; deg += 5) {
+      const shape = outline(deg);
+      for (const x of nowLineGap(head(deg))) {
+        const room = Math.min(...[299, 300, 301].map((y) => nearestOnPath(shape, { x, y }).d));
+        expect(room).toBeGreaterThan(2.6);
+        expect(room).toBeLessThan(3.3);
+      }
+    }
+  });
+
+  test("painted: the Red line stops at the gap and goes on past it", () => {
+    const { ctx, log } = recordingCtx();
+    paintNowLine(ctx, { cssW: 500, nowY: 300, color: "red", heads: [head(0)] });
+    expect(log.slice(0, log.indexOf("stroke()")).filter((c) => /^(moveTo|lineTo)\(/.test(c))).toEqual(["moveTo(68,300)", "lineTo(189.5,300)", "moveTo(210.5,300)", "lineTo(500,300)"]);
   });
 });

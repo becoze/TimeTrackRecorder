@@ -1,9 +1,9 @@
 import { canvasPaper } from "../canvasKit/font";
-import { addArrowPath, arrowVerts } from "./geometry";
+import { headAt, traceHead } from "./geometry";
 import { paintThroughJoint } from "./joint";
 import { railOutline } from "./path";
-import { strokeRailBetween, xAtY } from "../linePath";
-import type { DoingChromeSpec } from "./types";
+import { sliceY, strokeRailBetween, xAtY } from "../linePath";
+import type { ArrowHead, DoingChromeSpec } from "./types";
 
 /**
  * The selection mark's centre line (2px wide): 3.5px out from the start ring, 1.75px from the head.
@@ -24,17 +24,16 @@ function xAt(spec: DoingChromeSpec, y: number): number {
   return spec.rail ? xAtY(spec.rail, y) : spec.cx;
 }
 
-/** The solid head with its shadow. Shadow sizes are device pixels, so they take the canvas's own scale. */
-function paintRaisedHead(ctx: CanvasRenderingContext2D, spec: DoingChromeSpec) {
-  const { y1, colour, shadowColour, metrics: m } = spec;
-  const cx = xAt(spec, y1);
+/** The solid head with its shadow, straight below it however it is turned (V3.4 T79 Q4). Shadow sizes are device pixels, so they take the canvas's own scale. */
+function paintRaisedHead(ctx: CanvasRenderingContext2D, spec: DoingChromeSpec, head: ArrowHead) {
+  const { colour, shadowColour } = spec;
   const scale = ctx.getTransform().a;
   ctx.save();
   ctx.shadowColor = shadowColour;
   ctx.shadowOffsetY = SHADOW_DROP * scale;
   ctx.shadowBlur = SHADOW_BLUR * scale;
   ctx.beginPath();
-  addArrowPath(ctx, arrowVerts(cx, y1, m.headR), m.headR);
+  traceHead(ctx, head);
   ctx.fillStyle = colour;
   ctx.fill();
   ctx.restore();
@@ -44,10 +43,10 @@ function paintRaisedHead(ctx: CanvasRenderingContext2D, spec: DoingChromeSpec) {
  * The rail. With the head, it is filled through the joint's layers, so its last `JOINT_FADE` px fade
  * out in a V parallel to the notch (T51 U14, U16); a rail shorter than that is all fade.
  */
-function paintRail(spec: DoingChromeSpec) {
+function paintRail(spec: DoingChromeSpec, head: ArrowHead) {
   const { ctx, colour, cx, y0, y1, paintEnd, alphaMul, metrics: m } = spec;
   if (spec.rail) {
-    paintTurnedRail(spec, spec.rail);
+    paintTurnedRail(spec, spec.rail, head);
     return;
   }
   if (!paintEnd) {
@@ -60,31 +59,35 @@ function paintRail(spec: DoingChromeSpec) {
     ctx.stroke();
     return;
   }
-  // The head points down, so its rail comes from above.
+  // On a straight Line the head points down, so its rail comes from above.
   const rail = { x: cx - m.lineW / 2, y: y0, w: m.lineW, h: y1 - y0 };
   ctx.fillStyle = colour;
-  paintThroughJoint(ctx, { cx, cy: y1, half: m.headR }, rail, alphaMul, () => ctx.fillRect(rail.x, rail.y, rail.w, rail.h));
+  paintThroughJoint(ctx, head, rail, alphaMul, () => ctx.fillRect(rail.x, rail.y, rail.w, rail.h));
 }
 
 /** A turned Line's rail: its path's slice, faded into the head the same way through the joint. */
-function paintTurnedRail(spec: DoingChromeSpec, rail: NonNullable<DoingChromeSpec["rail"]>) {
+function paintTurnedRail(spec: DoingChromeSpec, rail: NonNullable<DoingChromeSpec["rail"]>, head: ArrowHead) {
   const { ctx, colour, y0, y1, paintEnd, alphaMul, metrics: m } = spec;
+  // Under the head it ends square to the Line, not level with now, so on a flat bend no corner of it
+  // shows beside the head (V3.4 T79 Q7); the clip leaves room below for that cut.
+  const path = paintEnd ? sliceY(rail, rail[0].y, y1) : rail;
+  const bottom = paintEnd ? y1 + m.lineW : y1;
   const stroke = () => {
     ctx.strokeStyle = colour;
     ctx.lineWidth = m.lineW;
     ctx.lineCap = "butt";
-    strokeRailBetween(ctx, rail, y0, y1);
+    strokeRailBetween(ctx, path, y0, bottom);
   };
   if (!paintEnd) {
     stroke();
     return;
   }
-  paintThroughJoint(ctx, { cx: xAtY(rail, y1), cy: y1, half: m.headR }, railOutline(rail, m.lineW / 2 + 0.5), alphaMul, stroke);
+  paintThroughJoint(ctx, head, railOutline(rail, m.lineW / 2 + 0.5), alphaMul, stroke);
 }
 
 /** The Red selection marks of one Doing: a circle round the start ring, an outline round the head. */
-function paintDoingSelection(ctx: CanvasRenderingContext2D, spec: DoingChromeSpec) {
-  const { y0, y1, paintStart, paintEnd, selectedAccent, metrics: m } = spec;
+function paintDoingSelection(ctx: CanvasRenderingContext2D, spec: DoingChromeSpec, head: ArrowHead) {
+  const { y0, paintStart, paintEnd, selectedAccent, metrics: m } = spec;
   ctx.strokeStyle = selectedAccent;
   ctx.lineWidth = 2;
   if (paintStart) {
@@ -95,7 +98,7 @@ function paintDoingSelection(ctx: CanvasRenderingContext2D, spec: DoingChromeSpe
   if (paintEnd) {
     // An outline that follows the head (T51 Q6).
     ctx.beginPath();
-    addArrowPath(ctx, arrowVerts(xAt(spec, y1), y1, m.headR, SELECT_GAP_HEAD), m.headR);
+    traceHead(ctx, head, SELECT_GAP_HEAD);
     ctx.stroke();
   }
 }
@@ -111,8 +114,9 @@ export function paintDoingChrome(spec: DoingChromeSpec): void {
     alphaMul,
     metrics: m,
   } = spec;
+  const head = headAt(spec.rail, spec.cx, spec.y1, m.headR);
   ctx.globalAlpha = alphaMul;
-  paintRail(spec);
+  paintRail(spec, head);
   ctx.globalAlpha = 1;
 
   if (paintStart) {
@@ -133,12 +137,12 @@ export function paintDoingChrome(spec: DoingChromeSpec): void {
   if (paintEnd) {
     // The solid notched arrowhead with its shadow, centred on the end (V3.2 T51 Q1–Q3, U13).
     ctx.globalAlpha = alphaMul;
-    paintRaisedHead(ctx, spec);
+    paintRaisedHead(ctx, spec, head);
     ctx.globalAlpha = 1;
   }
 
   if (!selected) return;
   // Handed to the caller to draw last, over the pulse and trucks (T51 F2); else drawn now.
-  if (spec.deferSelection) spec.deferSelection((c) => paintDoingSelection(c, spec));
-  else paintDoingSelection(ctx, spec);
+  if (spec.deferSelection) spec.deferSelection((c) => paintDoingSelection(c, spec, head));
+  else paintDoingSelection(ctx, spec, head);
 }

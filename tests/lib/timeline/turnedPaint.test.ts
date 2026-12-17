@@ -9,6 +9,8 @@ import type { HitSpan } from "../../../src/lib/timeline/canvasKit/types";
 import { paintBandBodies, type BodyContext, type EntryGeom, type PaintFrame } from "../../../src/lib/timeline/canvasKit/paintPasses";
 import { paintDoingChrome } from "../../../src/lib/timeline/doingPaint/chrome";
 import { paintDoingCharge } from "../../../src/lib/timeline/doingPaint/charge";
+import { headVerts } from "../../../src/lib/timeline/doingPaint/geometry";
+import { JOINT_LAYERS } from "../../../src/lib/timeline/doingPaint/joint";
 import { cutPath, pathLength } from "../../../src/lib/timeline/doingPaint/path";
 import { linePath, sliceY, xAtY, type Pt } from "../../../src/lib/timeline/linePath";
 import { paintPlanEntry, type PlanEntry } from "../../../src/lib/timeline/planPaint";
@@ -178,6 +180,142 @@ describe("Doing on a turned Line", () => {
     // trucks ride both columns and the bend between them
     expect([...xs].some((x) => x < X0 + 20)).toBe(true);
     expect([...xs].some((x) => x > X2 - 20)).toBe(true);
+  });
+});
+
+describe("the Doing head turns with its Line (V3.4 T79)", () => {
+  const rail = linePath({ x: X0, y: 100 }, { x: X2, y: 400 }, 250).points;
+  const MID = (X0 + X2) / 2; // where now (y 250) crosses the bend, at 45° to the right
+  const DIAGONAL = Math.PI / 4;
+  const px = (v: number) => String(Math.round(v * 100) / 100);
+  /** The head's tip as the outline writes it: the control point of its rounded corner. */
+  const tipAt = (cx: number, cy: number, grow: number, turn: number) => {
+    const tip = headVerts({ cx, cy, half: metrics.headR, turn }, grow)[0];
+    return `quadraticCurveTo(${px(tip.x)},${px(tip.y)},`;
+  };
+  const chrome = (patch: { y1?: number; paintEnd?: boolean; selected?: boolean; rail?: Pt[] }) => {
+    const { ctx, log } = recordingCtx();
+    paintDoingChrome({ ctx, colour: "#a66ff0", cx: X0, y0: 100, y1: 250, paintStart: false, paintEnd: true, selected: false, selectedAccent: "select", shadowColour: "shadow", alphaMul: 1, metrics, rail, ...patch });
+    return log;
+  };
+  /** The last painted shape: the head, with its shadow. */
+  const headOf = (log: string[]) => log.slice(log.lastIndexOf("save()"));
+
+  test("crossing now on the bend: the head points along it, its centre on now", () => {
+    const head = headOf(chrome({}));
+    expect(head.filter((l) => l.startsWith(tipAt(MID, 250, 0, DIAGONAL)))).toHaveLength(1);
+    expect(head.some((l) => l.startsWith(tipAt(MID, 250, 0, 0)))).toBe(false); // not straight down
+  });
+
+  test("the V fade is cut by the same turned head, at every layer", () => {
+    const log = chrome({});
+    for (const { grow } of JOINT_LAYERS) {
+      expect(log.filter((l) => l.startsWith(tipAt(MID, 250, grow, DIAGONAL))).length).toBeGreaterThan(0);
+    }
+  });
+
+  test("the Red outline turns with it, 1.75px out", () => {
+    const log = chrome({ selected: true });
+    const outline = log.slice(log.lastIndexOf("strokeStyle=select"));
+    expect(outline.filter((l) => l.startsWith(tipAt(MID, 250, 1.75, DIAGONAL)))).toHaveLength(1);
+  });
+
+  test("the shadow still falls straight down (Q4): the canvas itself is never turned", () => {
+    const log = chrome({});
+    expect(log).toContain("shadowOffsetY=3");
+    expect(log.some((l) => l.startsWith("shadowOffsetX") || l.startsWith("rotate("))).toBe(false);
+  });
+
+  test("on a turned Line's straight leg the head is a straight Line's, call for call", () => {
+    expect(headOf(chrome({ y1: 150 }))).toEqual(headOf(chrome({ y1: 150, rail: undefined })));
+  });
+
+  test("a running Doing that ends on its diagonal points along it, not down", () => {
+    const short = linePath({ x: X0, y: 100 }, { x: X2, y: 228 }, 164).points; // 128 px across and down: 45° to its end
+    const head = headOf(chrome({ y1: 228, rail: short }));
+    expect(head.filter((l) => l.startsWith(tipAt(X2, 228, 0, DIAGONAL)))).toHaveLength(1);
+  });
+
+  test("the pulse runs through the head along its axis, its clip and its fade turned with it", () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const strokes: { dx: number; dy: number }[] = [];
+    const seen: string[] = [];
+    for (let t = 0; t <= 6000; t += 50) {
+      const { ctx, log } = recordingCtx();
+      paintDoingCharge({ ctx, aoId: 79, colour: "#a66ff0", cx: X0, y0: 100, y1: 250, wrapStart: false, wrapEnd: true, nowMs: t, metrics, sending: true, rail });
+      seen.push(...log.filter((l) => l.startsWith("quadraticCurveTo(")));
+      // The band through the head is its own width: twice the half plus 2.
+      const from = log.indexOf(`lineWidth=${metrics.headR * 2 + 2}`);
+      if (from < 0) continue;
+      const part = log.slice(from, log.indexOf("restore()", from));
+      part.forEach((l, i) => {
+        if (!l.startsWith("moveTo(")) return;
+        const [ax, ay] = l.slice(7, -1).split(",").map(Number);
+        const [bx, by] = part[i + 1].slice(7, -1).split(",").map(Number);
+        strokes.push({ dx: bx - ax, dy: by - ay });
+      });
+    }
+    vi.restoreAllMocks();
+    expect(strokes.length).toBeGreaterThan(0);
+    for (const s of strokes) {
+      expect(s.dy).toBeGreaterThan(0);
+      expect(s.dx).toBeCloseTo(s.dy, 1); // 45°
+    }
+    for (const grow of [-1, ...JOINT_LAYERS.map((l) => l.grow)]) {
+      expect(seen.some((l) => l.startsWith(tipAt(MID, 250, grow, DIAGONAL)))).toBe(true);
+      expect(seen.some((l) => l.startsWith(tipAt(MID, 250, grow, 0)))).toBe(false);
+    }
+  });
+});
+
+describe("the two colours of a Line crossing now (V3.4 T79 Q7)", () => {
+  const rail = linePath({ x: X0, y: 100 }, { x: X2, y: 400 }, 250).points;
+  const MID = (X0 + X2) / 2;
+  const plan = (patch: Partial<PlanEntry>): PlanEntry => ({
+    spine: X0, rail, drawY0: 100, drawY1: 400, isDot: false, discAtStart: true, discAtEnd: true, startAbs: 100, endAbs: 400, nowAbs: 250, yNow: 250,
+    colour: "#000000", selected: false, selectAccent: "select", shadowColour: "shadow", metrics, ...patch,
+  });
+  /** Every stroked path of a colour: its first and last point, and the clip it was stroked in. */
+  const strokesOf = (log: string[], colour: string) => {
+    const out: { first: string; last: string; clip: string | undefined }[] = [];
+    log.forEach((l, i) => {
+      if (l !== "stroke()" || log.slice(0, i).filter((x) => x.startsWith("strokeStyle=")).pop() !== `strokeStyle=${colour}`) return;
+      const path = log.slice(log.lastIndexOf("beginPath()", i), i).filter((x) => /^(moveTo|lineTo)\(/.test(x));
+      if (path.length < 2) return; // a ring
+      out.push({ first: path[0], last: path[path.length - 1], clip: log.slice(0, i).filter((x) => x.startsWith("rect(")).pop() });
+    });
+    return out;
+  };
+
+  test("both are cut square to the Line at the head's centre, under it, not level with now", () => {
+    const { ctx, log } = recordingCtx();
+    paintPlanEntry(ctx, plan({}));
+    const washed = strokesOf(log, "rgb(102, 102, 102)");
+    expect(washed).toHaveLength(1);
+    expect(washed[0].first).toBe(`moveTo(${MID},250)`);
+    expect(washed[0].clip).toBe("rect(-100000,240,200000,160)"); // room above now for the square cut's corner
+    const elapsed = strokesOf(log, "#000000");
+    expect(elapsed).toHaveLength(JOINT_LAYERS.length);
+    for (const s of elapsed) {
+      expect(s.last).toBe(`lineTo(${MID},250)`);
+      expect(s.clip).toBe("rect(-100000,100,200000,160)"); // and below it
+    }
+  });
+
+  test("with no head here (now on another day) the part still ends level, at midnight", () => {
+    const { ctx, log } = recordingCtx();
+    // Yesterday's band of a Line over midnight: it ends at 300, now is further on.
+    paintPlanEntry(ctx, plan({ drawY1: 300, discAtEnd: false, yNow: 350, nowAbs: 350 }));
+    const elapsed = strokesOf(log, "#000000");
+    expect(elapsed).toHaveLength(1);
+    expect(elapsed[0].last).toBe(`lineTo(${X2},400)`); // the whole path, cut by the clip
+    expect(elapsed[0].clip).toBe("rect(-100000,100,200000,200)");
+  });
+
+  test("all in the future: washed from its start, level, as before", () => {
+    const { ctx, log } = recordingCtx();
+    paintPlanEntry(ctx, plan({ nowAbs: 50, yNow: 50 }));
+    expect(strokesOf(log, "rgb(102, 102, 102)")).toEqual([{ first: `moveTo(${X0},100)`, last: `lineTo(${X2},400)`, clip: "rect(-100000,100,200000,300)" }]);
   });
 });
 

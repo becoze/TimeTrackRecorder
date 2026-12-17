@@ -1,4 +1,5 @@
-import type { PathPoint } from "./types";
+import { quad, turnAtY, xAtY } from "../linePath";
+import type { ArrowHead, PathPoint } from "./types";
 
 /** The notch is 0.404 of `half` deep, the corners cut 0.5 of `half` (T26 D6: 2.02 of 5; T51 U2: 2.5 of 5). */
 const ARROW_NOTCH_FRAC = 0.404;
@@ -85,6 +86,61 @@ export function addArrowPath(ctx: CanvasRenderingContext2D, v: PathPoint[], half
     else if (s.op === "Q") ctx.quadraticCurveTo(s.cx, s.cy, s.x, s.y);
     else ctx.closePath();
   }
+}
+
+/**
+ * The canvas's Doing head at `y` on its Line (V3.4 T79): on a turned Line's path and along it, as a
+ * train car its own length would ride it (Q2); on a straight one, straight down at `cx`. Everything
+ * of the head's shape (the head, the joint, the pulse, the Red outline, the now line's gap) is drawn
+ * from this one head, so it all turns together.
+ */
+export function headAt(rail: PathPoint[] | undefined, cx: number, y: number, half: number): ArrowHead {
+  if (!rail) return { cx, cy: y, half, turn: 0 };
+  return { cx: xAtY(rail, y), cy: y, half, turn: turnAtY(rail, y, half) };
+}
+
+/** The head's corners (`arrowVerts`' order), each edge `grow` px out, turned about its centre. */
+export function headVerts({ cx, cy, half, turn }: ArrowHead, grow = 0): PathPoint[] {
+  const v = arrowVerts(cx, cy, half, grow);
+  if (turn === 0) return v;
+  const sin = Math.sin(turn);
+  const cos = Math.cos(turn);
+  return v.map((p) => ({ x: cx + (p.x - cx) * cos + (p.y - cy) * sin, y: cy + (p.y - cy) * cos - (p.x - cx) * sin }));
+}
+
+/** Trace the head on the canvas, each edge `grow` px out (negative = in). */
+export function traceHead(ctx: CanvasRenderingContext2D, head: ArrowHead, grow = 0) {
+  addArrowPath(ctx, headVerts(head, grow), head.half);
+}
+
+/** Chords per rounded corner when the outline is measured: within 0.05px of the curve. */
+const CORNER_CHORDS = 8;
+
+/** The outline as points, its rounded corners in short chords. */
+function outlinePoints(steps: ArrowStep[]): PathPoint[] {
+  const pts: PathPoint[] = [];
+  for (const s of steps) {
+    if (s.op === "Z") continue;
+    if (s.op === "Q") {
+      const from = pts[pts.length - 1];
+      for (let i = 1; i < CORNER_CHORDS; i++) pts.push(quad(from, { x: s.cx, y: s.cy }, s, i / CORNER_CHORDS));
+    }
+    pts.push({ x: s.x, y: s.y });
+  }
+  return pts;
+}
+
+/** How far left and right the head reaches (X) within `band` px above and below its centre (V3.4 T79 Q5). */
+export function headReach(head: ArrowHead, band: number): [number, number] {
+  const pts = outlinePoints(arrowOutline(headVerts(head), head.half));
+  const xs = pts.filter((p) => Math.abs(p.y - head.cy) <= band).map((p) => p.x);
+  pts.forEach((b, i) => {
+    const a = pts[(i || pts.length) - 1];
+    for (const y of [head.cy - band, head.cy + band]) {
+      if (a.y < y !== b.y < y) xs.push(a.x + ((b.x - a.x) * (y - a.y)) / (b.y - a.y));
+    }
+  });
+  return [Math.min(...xs), Math.max(...xs)];
 }
 
 /** The arrowhead pointing `dir` (down, as on the canvas, or right, as in the list marks). */

@@ -1,7 +1,8 @@
 // The Doing arrowhead's one shape (V3.4 T59 Q13): the canvas draws it, the list mark and the property
 // editor's station write it as SVG. Pinned first: what the canvas draws (TEST-1, ONE-2).
 import { describe, expect, test } from "vitest";
-import { addArrowPath, arrowSvgPath, arrowVerts, arrowVertsPointing } from "../../../src/lib/timeline/doingPaint/geometry";
+import { addArrowPath, arrowSvgPath, arrowVerts, arrowVertsPointing, headAt, headReach, headVerts } from "../../../src/lib/timeline/doingPaint/geometry";
+import { linePath } from "../../../src/lib/timeline/linePath";
 
 /** A stand-in canvas that records every path call, rounded to 1/1000. */
 function recorder() {
@@ -23,6 +24,56 @@ describe("the canvas's arrowhead path (pinned)", () => {
       addArrowPath(ctx, arrowVerts(100, 200, 13, grow), 13);
       expect(calls).toMatchSnapshot();
     }
+  });
+});
+
+describe("the head turned along its Line (V3.4 T79)", () => {
+  const turned = (turn: number, grow = 0) => headVerts({ cx: 100, cy: 200, half: 13, turn }, grow);
+
+  test("not turned: the numbers it always had", () => {
+    expect(turned(0)).toEqual(arrowVerts(100, 200, 13));
+    expect(turned(0, 1.75)).toEqual(arrowVerts(100, 200, 13, 1.75));
+  });
+
+  test("45° to the right: the tip down and right of the centre, the notch behind it, the same size", () => {
+    const [tip, right, notch, left] = turned(Math.PI / 4);
+    const half = 13 * Math.SQRT1_2;
+    expect(tip.x).toBeCloseTo(100 + half);
+    expect(tip.y).toBeCloseTo(200 + half);
+    expect(notch.x - 100).toBeCloseTo(notch.y - 200); // on the tip's axis
+    expect(notch.x).toBeLessThan(100);
+    expect(right.x).toBeCloseTo(100); // one tail straight up, the other straight left
+    expect(left.y).toBeCloseTo(200);
+    expect(Math.hypot(left.x - 100, left.y - 200)).toBeCloseTo(13 * Math.SQRT2);
+  });
+
+  test("a quarter turn is the list mark's, pointing right", () => {
+    arrowVertsPointing(100, 200, 13, "right").forEach((p, i) => {
+      expect(turned(Math.PI / 2)[i].x).toBeCloseTo(p.x);
+      expect(turned(Math.PI / 2)[i].y).toBeCloseTo(p.y);
+    });
+  });
+
+  test("headAt: straight down a straight Line's spine; on a turned Line, on its path and along it", () => {
+    expect(headAt(undefined, 100, 200, 13)).toEqual({ cx: 100, cy: 200, half: 13, turn: 0 });
+    const rail = linePath({ x: 100, y: 0 }, { x: 164, y: 300 }, 150).points;
+    expect(headAt(rail, 100, 50, 13)).toEqual({ cx: 100, cy: 50, half: 13, turn: 0 }); // its straight leg
+    const bend = headAt(rail, 100, 150, 13);
+    expect(bend.cx).toBeCloseTo(132);
+    expect(bend.cy).toBe(150);
+    expect(bend.turn).toBeCloseTo(Math.PI / 4);
+  });
+
+  test("headReach: the head's left and right within a few px of its middle; a turned tail reaches further", () => {
+    const straight = headReach({ cx: 100, cy: 200, half: 13, turn: 0 }, 2);
+    expect(straight[0]).toBeCloseTo(92.5, 9); // its sides are 6.5 out at the middle, 7.5 two px up
+    expect(straight[1]).toBeCloseTo(107.5, 9);
+    const right = headReach({ cx: 100, cy: 200, half: 13, turn: Math.PI / 4 }, 2);
+    expect(right[0]).toBeCloseTo(100 - 15.3, 1); // the rounded tail, lying along the now line
+    expect(right[1]).toBeLessThan(107);
+    const left = headReach({ cx: 100, cy: 200, half: 13, turn: -Math.PI / 4 }, 2);
+    expect(left[0]).toBeCloseTo(200 - right[1]); // the mirror image
+    expect(left[1]).toBeCloseTo(200 - right[0]);
   });
 });
 

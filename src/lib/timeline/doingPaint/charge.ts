@@ -1,10 +1,5 @@
 import { prefersReducedMotion } from "../spring";
-import {
-  addArrowPath,
-  arrowNotchInset,
-  arrowVerts,
-  circleHalves,
-} from "./geometry";
+import { arrowNotchInset, circleHalves, headAt, traceHead } from "./geometry";
 import { JOINT_FADE, paintThroughJoint } from "./joint";
 import {
   cutPath,
@@ -16,7 +11,7 @@ import {
 } from "./path";
 import { sliceY } from "../linePath";
 import { mixWhite } from "./tint";
-import type { DoingChargeSpec, DoingMetrics, PathPoint } from "./types";
+import type { ArrowHead, DoingChargeSpec, DoingMetrics, PathPoint } from "./types";
 
 const PULSE_SPEED = 90;
 /** How far before the notch the pulse goes through the joint's layers: past the V's arms. */
@@ -179,9 +174,9 @@ function clipCircleStroke(
 }
 
 /** The solid head, 1px in from its edge, so the band passing through keeps the edge in colour (V3.2 T51 F1). */
-function clipHead(ctx: CanvasRenderingContext2D, cx: number, cy: number, half: number) {
+function clipHead(ctx: CanvasRenderingContext2D, arrow: ArrowHead) {
   ctx.beginPath();
-  addArrowPath(ctx, arrowVerts(cx, cy, half, -1), half);
+  traceHead(ctx, arrow, -1);
   ctx.clip();
 }
 
@@ -291,7 +286,7 @@ function paintOnLineFade(spec: DoingChargeSpec, rail: PathPoint[], head: number,
   // A turned rail (V3.4 T62): its own outline for the clips, its ends where the path is.
   const turned = spec.rail != null;
   const x0 = rail[0].x;
-  const x1 = rail[rail.length - 1].x;
+  const arrow = headAt(spec.rail, cx, y1, m.headR);
 
   ctx.save();
   if (turned) clipOutline(ctx, railOutline(cutPath(rail, startInset, L - endInset), m.lineW / 2 + 0.5));
@@ -302,7 +297,7 @@ function paintOnLineFade(spec: DoingChargeSpec, rail: PathPoint[], head: number,
     ? railOutline(rail, m.lineW / 2 + 0.5)
     : { x: cx - m.lineW / 2, y: Math.min(y0, y1), w: m.lineW, h: Math.abs(y1 - y0) };
   const near = wrapEnd
-    ? { from: L - endInset - JOINT_REACH, paint: (stroke: () => void) => paintThroughJoint(ctx, { cx: x1, cy: y1, half: m.headR }, railBox, 1, stroke) }
+    ? { from: L - endInset - JOINT_REACH, paint: (stroke: () => void) => paintThroughJoint(ctx, arrow, railBox, 1, stroke) }
     : undefined;
   paintFadeMapped(ctx, rail, colour, head, (d) => d, FADE_BLOCK_W, near);
   ctx.restore();
@@ -317,12 +312,14 @@ function paintOnLineFade(spec: DoingChargeSpec, rail: PathPoint[], head: number,
     ctx.restore();
   }
   if (wrapEnd) {
-    // On through the head, notch to tip, across its full width (T51 F1).
-    const half = m.headR;
+    // On through the head, notch to tip along its axis (V3.4 T79), across its full width (T51 F1).
+    const { cx: hx, cy: hy, half, turn } = arrow;
+    const dx = Math.sin(turn) * half;
+    const dy = Math.cos(turn) * half;
     // A point d down the head's axis is rail position L − half + d, so the band runs on unbroken.
-    const across = [{ x: x1, y: y1 - half }, { x: x1, y: y1 + half }];
+    const across = [{ x: hx - dx, y: hy - dy }, { x: hx + dx, y: hy + dy }];
     ctx.save();
-    clipHead(ctx, x1, y1, half);
+    clipHead(ctx, arrow);
     paintFadeMapped(ctx, across, colour, head, (d) => L - half + d, half * 2 + 2);
     ctx.restore();
   }

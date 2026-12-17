@@ -1,5 +1,11 @@
 export type PathPoint = { x: number; y: number };
 
+/**
+ * The Doing head where it stands: its centre, half its width and length, and how far it is turned
+ * (V3.4 T79): radians, 0 pointing down, positive to the right.
+ */
+export type ArrowHead = { cx: number; cy: number; half: number; turn: number };
+
 /** Sizes copied from the timeline canvas so Doing chrome matches Dot/Line. */
 export type DoingMetrics = {
   dotR: number;

@@ -41,7 +41,7 @@ function toward(from: Pt, to: Pt, d: number): Pt {
 }
 
 /** Quadratic Bézier sample at t. */
-function quad(p0: Pt, c: Pt, p1: Pt, t: number): Pt {
+export function quad(p0: Pt, c: Pt, p1: Pt, t: number): Pt {
   const u = 1 - t;
   return { x: u * u * p0.x + 2 * u * t * c.x + t * t * p1.x, y: u * u * p0.y + 2 * u * t * c.y + t * t * p1.y };
 }
@@ -140,6 +140,21 @@ export function stretchOf(points: Pt[], from: number, to: number): Pt[] {
     run += len;
   }
   return out;
+}
+
+/**
+ * Which way the path runs under something riding it at `y`, `reach` px long each way, like a train
+ * car on a track (V3.4 T79 Q2): from the path's point `reach` px back to its point `reach` px on,
+ * stopped at its ends. Radians: 0 straight down, positive to the right. The direction at one point
+ * would snap where a bend closes just before the path's end, and step at every chord.
+ */
+export function turnAtY(points: Pt[], y: number, reach: number): number {
+  const { at } = nearestOnPath(points, { x: xAtY(points, y), y });
+  const ride = stretchOf(points, at - reach, at + reach);
+  if (ride.length === 0) return 0;
+  const from = ride[0];
+  const to = ride[ride.length - 1];
+  return Math.atan2(to.x - from.x, to.y - from.y);
 }
 
 /** Where two paths' centre lines cross (each crossing once, a corner too; parallel chords never). */

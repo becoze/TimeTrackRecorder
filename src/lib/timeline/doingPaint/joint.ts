@@ -1,6 +1,6 @@
 // The rail's fade into the Doing head (V3.2 T51 U14, U16): a V-shaped gap parallel to the notch.
-import { addArrowPath, arrowVerts } from "./geometry";
-import type { PathPoint } from "./types";
+import { traceHead } from "./geometry";
+import type { ArrowHead, PathPoint } from "./types";
 
 /**
  * Over its last `JOINT_FADE` px, measured straight out from the notch's two edges, the rail's opacity
@@ -47,7 +47,7 @@ type Rect = { x: number; y: number; w: number; h: number };
  */
 export function paintThroughJoint(
   ctx: CanvasRenderingContext2D,
-  head: { cx: number; cy: number; half: number },
+  head: ArrowHead,
   rail: Rect | PathPoint[],
   alpha: number,
   paint: () => void,
@@ -61,7 +61,7 @@ export function paintThroughJoint(
     } else {
       ctx.rect(rail.x, rail.y, rail.w, rail.h);
     }
-    addArrowPath(ctx, arrowVerts(head.cx, head.cy, head.half, layer.grow), head.half);
+    traceHead(ctx, head, layer.grow);
     ctx.clip("evenodd");
     ctx.globalAlpha = alpha * layer.alpha;
     paint();

@@ -26,7 +26,7 @@ import { canvasFont } from "../../lib/timeline/canvasKit/font";
 import type { GridDay } from "../../lib/timeline/canvasKit/axisLoadIn";
 import { visibleGridDays, type CanvasEntry, type LaneBand } from "../../lib/timeline/canvasKit/bands";
 import { MAJOR_LINE, MINOR_LINE, type EntryGeom, type GridLine, type GridStyle, type PaintFrame } from "../../lib/timeline/canvasKit/paintPasses";
-import { xAtY, type Pt } from "../../lib/timeline/linePath";
+import type { Pt } from "../../lib/timeline/linePath";
 import { laneSpineX } from "../../lib/timeline/canvasKit/laneGeometry";
 import { paintNowLine } from "../../lib/timeline/nowCluster";
 import { JUNCTION_EPS } from "../../lib/timeline/junctionLayout";
@@ -38,7 +38,8 @@ import {
 import { DOING_END, canStartDoing, isDoingEnd } from "../../lib/timeline/doing";
 import { chargingIds, pruneDoingCharge } from "../../lib/timeline/doingPaint/charge";
 import { paintDoingChrome } from "../../lib/timeline/doingPaint/chrome";
-import type { DoingMetrics } from "../../lib/timeline/doingPaint/types";
+import { headAt } from "../../lib/timeline/doingPaint/geometry";
+import type { ArrowHead, DoingMetrics } from "../../lib/timeline/doingPaint/types";
 import { chargeLive, paintCharges } from "../../lib/timeline/doingPaint/charges";
 import { planDragCommit } from "../../lib/timeline/planMath";
 import { paintPlanEntry, washNode, type DoingWrap } from "../../lib/timeline/planPaint";
@@ -321,22 +322,20 @@ let frameToday = "";
 let frameNowAbs = 0;
 /** Doing ends painted this frame, which the charge wraps. */
 let doingWraps = new Map<number, DoingWrap>();
-/** Spines of the Doing heads on the now line this frame (Doings and running plans): the line breaks there (T51 Q9). */
-let nowHeads: number[] = [];
+/** The Doing heads on the now line this frame (Doings and running plans): the line breaks round each (T51 Q9). */
+let nowHeads: ArrowHead[] = [];
 /** Selection marks of Doings and running plans, drawn after the pulse and trucks (T51 F2). */
 let pendingSelections: ((ctx: CanvasRenderingContext2D) => void)[] = [];
 const deferSelection = (paint: (ctx: CanvasRenderingContext2D) => void) => {
   pendingSelections.push(paint);
 };
-/** The break: 4px clear of the head where the line crosses its middle, half as wide as its tails (T51 Q10). */
-const NOW_GAP_HALF = DOING_HEAD_R / 2 + 4;
 /** Start-day spine from this frame. A charge must not aim the spring elsewhere. */
 let chargeSpine = new Map<number, number>();
 /** A turned Line's path from this frame, for its charge (V3.4 T62). */
 let chargeRail = new Map<number, Pt[]>();
 
-/** Where an entry is at `y`: on its path when turned, else on its spine. */
-const xOnEntry = (geom: EntryGeom, y: number) => (geom.rail ? xAtY(geom.rail, y) : geom.spine);
+/** An entry's Doing head at `y`, as `doingPaint` draws it. */
+const headOn = (geom: EntryGeom, y: number) => headAt(geom.rail, geom.spine, y, DOING_HEAD_R);
 
 function addWrap(id: number, wrap: DoingWrap) {
   const prev = doingWraps.get(id) ?? { wrapStart: false, wrapEnd: false };
@@ -368,7 +367,7 @@ function paintEntryChrome(frame: PaintFrame, en: CanvasEntry<ActivityObject>, ge
   const discAtEnd = !geom.omitEnd && !en.seg.openBottom;
   if (isDoingEnd(en.row.end_at)) {
     addWrap(en.id, { wrapStart: discAtStart, wrapEnd: discAtEnd });
-    if (discAtEnd) nowHeads.push(xOnEntry(geom, geom.drawY1));
+    if (discAtEnd) nowHeads.push(headOn(geom, geom.drawY1));
   } else {
     const span = liveSpanAbs(en.row);
     const wrap = paintPlanEntry(frame.ctx, {
@@ -391,7 +390,7 @@ function paintEntryChrome(frame: PaintFrame, en: CanvasEntry<ActivityObject>, ge
       deferSelection,
     });
     if (wrap) addWrap(en.id, wrap);
-    if (wrap?.wrapEnd) nowHeads.push(xOnEntry(geom, frame.yView(frameNowAbs)));
+    if (wrap?.wrapEnd) nowHeads.push(headOn(geom, frame.yView(frameNowAbs)));
   }
 }
 
@@ -400,7 +399,7 @@ function paintNowLineIn(frame: PaintFrame, band: LaneBand<ActivityObject>) {
   if (!day || addDays(originDate.value, day.index) !== frameToday) return;
   const nowY = day.top + yWithinDay(minutesOfDay(), frame.zoom, frame.vh);
   if (nowY >= -4 && nowY <= frame.cssH + 4) {
-    paintNowLine(frame.ctx, { cssW: frame.cssW, nowY, color: frame.c.now, heads: nowHeads, halfGap: NOW_GAP_HALF });
+    paintNowLine(frame.ctx, { cssW: frame.cssW, nowY, color: frame.c.now, heads: nowHeads });
   }
 }
 

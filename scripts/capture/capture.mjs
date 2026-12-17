@@ -485,6 +485,21 @@ async function homeScenes(page, manifest, dir) {
     await page.mouse.click(c.x(0), c.y(hm("11:30")));
     await page.mouse.move(c.x(3), c.y(hm("13:00")));
   });
+  // The Doing head turned along its Line (V3.4 T79): Writing's running end dragged from column 0 to 4,
+  // its time held at now, then the editor closed so the head shows plain, the now line broken round it.
+  // Undone afterwards.
+  await scene(page, dir, "home-doing-turned", async () => {
+    const c = await openDoing();
+    await holdAndDrag(page, { x: c.x(0), y: c.y(hm("12:00")) }, { x: c.x(4), y: c.y(hm("12:00")) });
+    await page.mouse.up();
+    await sleep(600);
+    await page.click(CLOSE_EDITOR);
+    await page.mouse.move(c.x(3), c.y(hm("13:00")));
+    return async () => {
+      await page.keyboard.press("Control+z");
+      await sleep(600);
+    };
+  });
   // Station menus (V3.4 T65): Deep work's end ring selected, both stations' menus (Auto), the label
   // slid aside; the running Doing's start selected, its end showing pause alone.
   await scene(page, dir, "home-station-menus", async () => {
