@@ -43,13 +43,13 @@ composables/                stores and behaviour: one store per table (useActivi
 lib/                        plain TypeScript, no Vue: timeline maths and canvas paint (timeline/),
         │                   tag tree (categories/), usage filter, review summary, motion
         │
-lib/db/   lib/sync/         SQL statements and reads; export / import bundle (JSON v3)
+lib/db/   lib/sync/         SQL statements and reads; export / import bundle (JSON)
         │
 Tauri                       SQL plugin (SQLite, migrations in src-tauri/migrations),
                             db_batch (atomic multi-statement writes + backup), dialog, fs
 ```
 
-Rules the code keeps (details in the quality guideline below): components talk to stores, never to `lib/db` directly; a store updates its own state from what a write returns (no reload after a write); every multi-row write is one atomic batch; product rules live in `lib` with tests.
+Rules the code keeps (details in the quality contract below): components talk to stores, never to `lib/db` directly; a store updates its own state from what a write returns (no reload after a write); every multi-row write is one atomic batch; product rules live in `lib` with tests.
 
 | Folder | Holds |
 |---|---|
@@ -65,6 +65,6 @@ Rules the code keeps (details in the quality guideline below): components talk t
 
 ## Design and process docs
 
-- Product design canon: [`../TTR-Design/V3/canon/`](../TTR-Design/V3/canon/)
-- Code quality guideline (the rules above, with reasons): [`../TTR-Design/V3/tracks/V3.3-qa-fix/canon/quality-of-code.md`](../TTR-Design/V3/tracks/V3.3-qa-fix/canon/quality-of-code.md)
+- What the app does and how it looks, as built (the blueprint): [`../TTR-Design/V3/canon/INDEX.md`](../TTR-Design/V3/canon/INDEX.md)
+- Quality contract (the rules above, one core per family, the gate): [`../TTR-Design/V3/platforms/Desktop/quality-contract.md`](../TTR-Design/V3/platforms/Desktop/quality-contract.md); the reasons behind its rules are in the personal skill `quality-of-code`
 - Active task board: see [`../AGENTS.md`](../AGENTS.md) ("Source of truth")
