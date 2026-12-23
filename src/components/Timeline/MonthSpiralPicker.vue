@@ -62,6 +62,7 @@ export interface HandoffSlotGeom {
   cx: number;
   cy: number;
   fontPx: number;
+  weight: string;
   color: string;
   opacity: number;
 }
@@ -69,9 +70,9 @@ export interface HandoffSlotGeom {
 export interface HandoffGeometry {
   slots: HandoffSlotGeom[];
   callout: { left: number; top: number; width: number; height: number };
-  /** The stamp's month label above the focused day, and its Red bar under it (V3.2 T29). */
+  /** The month above the focused day and the station beside it. */
   month: { left: number; top: number; width: number; height: number };
-  bar: { left: number; top: number; width: number; height: number } | null;
+  station: { left: number; top: number; width: number; height: number } | null;
 }
 
 const props = defineProps<{
@@ -147,7 +148,7 @@ let handoffIso: string | null = null;
 let flyItems: FlyItem[] = [];
 let flyCallout: HTMLElement | null = null;
 let flyMonth: HTMLElement | null = null;
-let flyBar: HTMLElement | null = null;
+let flyStation: HTMLElement | null = null;
 let handoffRaf: number | null = null;
 /** Prevent double close during double-rAF wait in finishHandoff. */
 let handoffFinishing = false;
@@ -428,7 +429,7 @@ function clearFlyLayer() {
   flyItems = [];
   flyCallout = null;
   flyMonth = null;
-  flyBar = null;
+  flyStation = null;
   const layer = handoffLayerEl.value;
   if (layer) layer.innerHTML = "";
 }
@@ -792,6 +793,7 @@ function buildFlyLayer(
     fly.style.left = `${src.cx}px`;
     fly.style.top = `${src.cy}px`;
     fly.style.fontSize = `${src.fontPx}px`;
+    fly.style.fontWeight = target.weight;
     // Match live DayRail computed color/opacity (T12 P3).
     fly.style.color = target.color;
     fly.style.opacity = String(target.opacity);
@@ -812,7 +814,7 @@ function buildFlyLayer(
   }
 
   flyCallout = document.createElement("div");
-  flyCallout.className = "msp__fly-chrome day-callout msp__fly-callout";
+  flyCallout.className = "msp__fly-chrome msp__fly-callout";
   flyCallout.textContent = formatWeekdayShort(iso);
   layer.appendChild(flyCallout);
 
@@ -821,19 +823,18 @@ function buildFlyLayer(
   flyMonth.textContent = railMonth(iso);
   layer.appendChild(flyMonth);
 
-  flyBar = document.createElement("div");
-  flyBar.className = "msp__fly-chrome msp__fly-bar";
-  layer.appendChild(flyBar);
+  flyStation = document.createElement("div");
+  flyStation.className = "msp__fly-chrome msp__fly-station";
+  layer.appendChild(flyStation);
 }
 
-/** The flying Red bar sits on the stamp's bar, faded to `opacity`. */
-function placeFlyBar(bar: HandoffGeometry["bar"], opacity: number) {
-  if (!flyBar || !bar) return;
-  flyBar.style.left = `${bar.left}px`;
-  flyBar.style.top = `${bar.top}px`;
-  flyBar.style.width = `${bar.width}px`;
-  flyBar.style.height = `${bar.height}px`;
-  flyBar.style.opacity = String(opacity);
+function placeFlyStation(station: HandoffGeometry["station"], opacity: number) {
+  if (!flyStation || !station) return;
+  flyStation.style.left = `${station.left}px`;
+  flyStation.style.top = `${station.top}px`;
+  flyStation.style.width = `${station.width}px`;
+  flyStation.style.height = `${station.height}px`;
+  flyStation.style.opacity = String(opacity);
 }
 
 async function startHandoff() {
@@ -917,6 +918,7 @@ function snapFlyToLive() {
     it.el.style.left = `${slot.cx}px`;
     it.el.style.top = `${slot.cy}px`;
     it.el.style.fontSize = `${slot.fontPx}px`;
+    it.el.style.fontWeight = slot.weight;
     it.el.style.color = slot.color;
     it.el.style.opacity = String(slot.opacity);
     it.x1 = slot.cx;
@@ -935,7 +937,7 @@ function snapFlyToLive() {
     flyMonth.style.top = `${mon.top + mon.height / 2}px`;
     flyMonth.style.opacity = "1";
   }
-  placeFlyBar(geom.bar, 1);
+  placeFlyStation(geom.station, 1);
 }
 
 /** anim1 frame: the day labels slide across at their start height. */
@@ -958,7 +960,7 @@ function applyDrop(u: number) {
   }
 }
 
-/** anim3 frame: the callout slides in and the month label rises, both fading in with the stamp's bar. */
+/** anim3 frame: the weekday slides in and the month rises, both fading in with the station. */
 function applyChrome(u: number) {
   if (flyCallout) {
     const f = calloutFrame(
@@ -986,7 +988,7 @@ function applyChrome(u: number) {
     flyMonth.style.top = `${f.top}px`;
     flyMonth.style.opacity = String(f.opacity);
   }
-  if (flyBar) flyBar.style.opacity = String(u);
+  if (flyStation) flyStation.style.opacity = String(u);
 }
 
 /** Before anim3: place the callout and month label at their start, hidden, aimed at the measured rail. */
@@ -1013,7 +1015,7 @@ function armChrome() {
     flyMonth.style.top = `${p.y0}px`;
     flyMonth.style.opacity = "0";
   }
-  placeFlyBar(geom?.bar ?? null, 0);
+  placeFlyStation(geom?.station ?? null, 0);
 }
 
 /** Land the step that just ended exactly on its targets, then start the next one. */
@@ -1249,7 +1251,6 @@ onUnmounted(() => {
   </Teleport>
 </template>
 
-<style src="../../styles/shared/day-callout.css"></style>
 
 <style scoped>
 .msp {
@@ -1496,7 +1497,7 @@ onUnmounted(() => {
 .msp__handoff-layer :deep(.msp__fly-day.is-focus) {
   color: var(--day-rail-num-focus);
   font-weight: var(--weight-rail-focus);
-  letter-spacing: var(--tracking-rail-focus);
+  letter-spacing: -0.025em;
 }
 
 .msp__handoff-layer :deep(.msp__fly-chrome) {
@@ -1507,6 +1508,12 @@ onUnmounted(() => {
 }
 
 .msp__handoff-layer :deep(.msp__fly-callout) {
+  color: var(--color-mark);
+  font-size: var(--size-label);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-label);
+  line-height: 1;
   transform: translateY(-50%);
 }
 
@@ -1520,7 +1527,9 @@ onUnmounted(() => {
   transform: translate(-50%, -50%);
 }
 
-.msp__handoff-layer :deep(.msp__fly-bar) {
-  background: var(--day-rail-stamp-bar);
+.msp__handoff-layer :deep(.msp__fly-station) {
+  background: var(--white);
+  border: 4px solid var(--color-mark);
+  border-radius: 50%;
 }
 </style>

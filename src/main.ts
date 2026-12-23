@@ -8,6 +8,7 @@ import { useCreateMethod } from "./composables/useCreateMethod";
 import { useGroupCreateMethod } from "./composables/useGroupCreateMethod";
 import { useCorners } from "./composables/useCorners";
 import { useGapLimit } from "./composables/useGapLimit";
+import { useTrackingCalendars } from "./composables/useTrackingCalendars";
 import { useLastStyle } from "./composables/canvasStyles";
 import { placeUnplacedLines } from "./composables/linePlacement";
 import { endSession, mayClose } from "./composables/positionSession";
@@ -28,6 +29,7 @@ async function boot() {
       useGapLimit().load(),
       useLastStyle("sort").load(),
       useLastStyle("curve").load(),
+      useTrackingCalendars().load(),
     ]);
     // Station columns (V3.4 T62): the first open after the upgrade places every activity where it
     // showed. Not fatal: an unplaced row still draws (the canvas packs it) and is placed next time.

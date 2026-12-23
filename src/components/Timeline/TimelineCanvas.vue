@@ -5,6 +5,7 @@ import CanvasViewport from "./CanvasViewport.vue";
 import NowCluster from "./NowCluster.vue";
 import StationOverlay from "./StationOverlay.vue";
 import { useActivities } from "../../composables/useActivities";
+import { useHomeReview } from "../../composables/useHomeReview";
 import { useCanvasShell, type ShellHooks } from "../../composables/useCanvasShell";
 import { canvasViewport, useCanvasHost } from "../../composables/useCanvasHost";
 import { useCreateMethod } from "../../composables/useCreateMethod";
@@ -43,7 +44,7 @@ import { headAt } from "../../lib/timeline/doingPaint/geometry";
 import type { ArrowHead, DoingMetrics } from "../../lib/timeline/doingPaint/types";
 import { chargeLive, paintCharges } from "../../lib/timeline/doingPaint/charges";
 import { planDragCommit } from "../../lib/timeline/planMath";
-import { paintPlanEntry, washNode, type DoingWrap } from "../../lib/timeline/planPaint";
+import { paintPlanEntry, washNode, washPlanColour, type DoingWrap } from "../../lib/timeline/planPaint";
 import {
   addDays,
   dateAndMinutesAtY,
@@ -67,6 +68,7 @@ import {
 } from "../../lib/timeline/dayIndex";
 
 const viewport = useTimelineViewport();
+const review = useHomeReview();
 const {
   originDate,
   zoomPercent,
@@ -246,11 +248,13 @@ function junctionInDay(minutes: number): boolean {
 }
 
 function toEntry(en: DayEntry): CanvasEntry<ActivityObject> {
+  const dim = review.filter.value != null && !review.matches(en.ao)
+    && en.ao.id !== selectedId.value && en.ao.id !== review.hovered.value;
   return {
     id: en.ao.id,
     uuid: en.ao.uuid,
     row: en.ao,
-    colour: en.ao.colour ?? "",
+    colour: dim ? washPlanColour(en.ao.colour ?? "") : en.ao.colour ?? "",
     topic: en.ao.topic,
     startAbs: en.startAbs,
     endAbs: en.endAbs,
@@ -424,6 +428,7 @@ function paintHomeCharges(frame: PaintFrame) {
 }
 
 const homeHooks: ShellHooks<ActivityObject> = {
+  hoveredRow: () => review.hovered.value,
   beginFrame: () => {
     doingWraps = new Map();
     nowHeads = [];
@@ -530,6 +535,9 @@ const shell = useCanvasShell<ActivityObject>({
 watch(originDate, () => shell.forgetRows());
 // Shallow: the store replaces the array on every change; rows on screen ease to what changed.
 watch(activities, () => shell.syncRows());
+watch([review.hovered, review.filter], () => shell.invalidate());
+watch(() => shell.hoverHit.value?.id, id => { review.hovered.value = id ?? null; });
+review.gaps.value = { forDay: shell.listGaps, fill: shell.fillGap };
 
 // Enter / leave, the undo reveal, the Sort and Curve runner and the menus' delete (V3.4 T71: one host).
 const { onMenuDelete } = useCanvasHost(shell, {

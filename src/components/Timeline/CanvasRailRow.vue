@@ -28,4 +28,9 @@
   min-height: 0;
   margin-right: var(--gap);
 }
+
+/* On Home the map and the date stations share one uninterrupted surface. */
+.timeline-canvas-wrap:has(+ .day-rail--dates) {
+  margin-right: 0;
+}
 </style>

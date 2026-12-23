@@ -3,10 +3,10 @@ import { buildCategoryTree, flattenTree } from "../categories/nest";
 import {
   aoDaySegments,
   aoKind,
-  aoTouchesDate,
   type AoKind,
 } from "../timeline/aoInterval";
 import { formatMinutesToTime } from "../timeline/timeMath";
+import { isDoingEnd } from "../timeline/doing";
 
 export interface DayActivityRow {
   id: number;
@@ -32,6 +32,8 @@ export interface DaySummary {
   totalMinutes: number;
   categories: CategoryBucket[];
   activities: DayActivityRow[];
+  /** The same local-day rows behind each bar, including Dots. */
+  segments: Map<number | null, DayActivityRow[]>;
 }
 
 /** Format minutes as "2h 15m", "45m", or "0m". */
@@ -61,9 +63,10 @@ const PATH_SEPARATOR = " › ";
  */
 function bucketByTag(
   day: ActivityObject[],
-  minutes: number[],
+  rows: DayActivityRow[],
   categories: Category[],
-): CategoryBucket[] {
+): Pick<DaySummary, "categories" | "segments"> {
+  const segments: DaySummary["segments"] = new Map();
   const byId = new Map(categories.map((c) => [c.id, c]));
   const pathOf = (c: Category): string => {
     const parent = c.parent_id == null ? undefined : byId.get(c.parent_id);
@@ -102,7 +105,10 @@ function bucketByTag(
     const tags = a.category_ids.flatMap((id) => nodes.get(id) ?? []);
     const buckets = tags.length === 0 ? [untagged] : tags.map(bucketFor);
     for (const bucket of buckets) {
-      bucket.durationMinutes += minutes[i];
+      const list = segments.get(bucket.id) ?? [];
+      list.push(rows[i]);
+      segments.set(bucket.id, list);
+      bucket.durationMinutes += rows[i].durationMinutes;
       bucket.activityCount += 1;
     }
   });
@@ -113,7 +119,7 @@ function bucketByTag(
     )
     .map((e) => e.bucket);
   if (untagged.activityCount > 0) out.push(untagged);
-  return out;
+  return { categories: out, segments };
 }
 
 /**
@@ -126,18 +132,18 @@ export function buildDaySummary(
   activities: ActivityObject[],
   date: string,
   categories: Category[],
+  now: Date = new Date(),
 ): DaySummary {
   const day = activities
-    .filter((a) => aoTouchesDate(a.start_at, a.end_at, date))
-    .slice()
-    .sort((a, b) => a.start_at.localeCompare(b.start_at) || a.id - b.id);
+    .flatMap((a) => {
+      // The shared minute clock can precede a Doing just started at odd seconds.
+      const end = isDoingEnd(a.end_at) && Date.parse(a.start_at) >= now.getTime() ? a.start_at : a.end_at;
+      const segment = aoDaySegments(a.start_at, end, now).find((s) => s.date === date);
+      return segment ? [{ a, segment }] : [];
+    })
+    .sort((x, y) => x.a.start_at.localeCompare(y.a.start_at) || x.a.id - y.a.id);
 
-  const rows: DayActivityRow[] = day.map((a) => {
-    const seg = aoDaySegments(a.start_at, a.end_at).find(
-      (s) => s.date === date,
-    );
-    const startMinutes = seg?.startMinutes ?? 0;
-    const endMinutes = seg?.endMinutes ?? 0;
+  const rows: DayActivityRow[] = day.map(({ a, segment: { startMinutes, endMinutes } }) => {
     const durationMinutes = Math.max(0, Math.round(endMinutes - startMinutes));
     return {
       id: a.id,
@@ -155,11 +161,7 @@ export function buildDaySummary(
   return {
     date,
     totalMinutes,
-    categories: bucketByTag(
-      day,
-      rows.map((r) => r.durationMinutes),
-      categories,
-    ),
+    ...bucketByTag(day.map(({ a }) => a), rows, categories),
     activities: rows,
   };
 }

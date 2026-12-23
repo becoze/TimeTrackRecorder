@@ -10,6 +10,7 @@ import {
   runSpringFrameLoop,
   SPRING_CAMERA,
   SPRING_CARD,
+  type SpringConfig,
   SpringValue,
 } from "../lib/timeline/spring";
 
@@ -24,6 +25,8 @@ const AXIS_REVEAL_ZOOM_EPS = 0.75;
 export interface CameraAxis<P, T> {
   defaultZoom: number;
   maxZoom: number;
+  /** Ordinary zoom and scroll only. Day browsing always uses the shared rail motion. */
+  navigation?: { zoom: SpringConfig; scroll: () => SpringConfig };
   /** Browse range: day indices 0 … dayCount − 1. */
   dayCount: number;
   contentHeight: () => number;
@@ -93,10 +96,13 @@ export function createCameraCore<P, T>(axis: CameraAxis<P, T>) {
     return v;
   }
 
+  // A zoom interrupted by a jump or wheel has already requested its final anchored position.
+  const currentScrollTop = () => pendingScrollTop ?? scrollTop.value;
   const cameraScroll = createCameraScroll(
     (top) => requestScrollTo(top),
-    () => scrollTop.value,
+    currentScrollTop,
     (top) => Math.min(maxScroll(), Math.max(0, top)),
+    axis.navigation?.scroll,
   );
 
   function setViewportHeight(h: number) {
@@ -171,7 +177,7 @@ export function createCameraCore<P, T>(axis: CameraAxis<P, T>) {
     const moving = zoomGoal.value != null && zoomSpring != null;
     zoomGoal.value = next;
     if (!moving || !zoomSpring) {
-      zoomSpring = new SpringValue(zoomPercent.value, SPRING_CAMERA);
+      zoomSpring = new SpringValue(zoomPercent.value, axis.navigation?.zoom ?? SPRING_CAMERA);
     }
     zoomSpring.setTarget(next);
     if (moving) return;
@@ -315,23 +321,16 @@ export function createCameraCore<P, T>(axis: CameraAxis<P, T>) {
   }
 
   function animateZoomTo(target: number, onRest?: () => void) {
+    stopZoomAnim();
+    zoomSpring = new SpringValue(zoomPercent.value, SPRING_CAMERA);
     if (prefersReducedMotion()) {
-      stopZoomAnim();
-      zoomSpring ??= new SpringValue(zoomPercent.value, SPRING_CAMERA);
       zoomSpring.jump(target);
       setZoomUnclamped(target, viewportHeight.value / 2);
       if (dayPickActive.value && !exitingDayPick) recenterFocusedDay();
       onRest?.();
       return;
     }
-    if (zoomSpring) {
-      zoomSpring.value = zoomPercent.value;
-      zoomSpring.velocity = 0;
-    } else {
-      zoomSpring = new SpringValue(zoomPercent.value, SPRING_CAMERA);
-    }
     zoomSpring.setTarget(target);
-    stopZoomAnim();
     stopZoomLoop = runSpringFrameLoop([zoomSpring], () => {
       applySpringZoomFrame();
       if (zoomSpring?.atRest) {
@@ -344,6 +343,7 @@ export function createCameraCore<P, T>(axis: CameraAxis<P, T>) {
   function enterDayPick(targetZoomPercent: number) {
     const target = Math.max(0.5, targetZoomPercent);
     if (!dayPickActive.value) {
+      cameraScroll.stop();
       priorZoomPercent.value = clampZoom(zoomTarget.value, axis.maxZoom);
       zoomGoal.value = null;
       zoomAnchor = null;
@@ -451,7 +451,8 @@ export function createCameraCore<P, T>(axis: CameraAxis<P, T>) {
     stopScrollAnim: finishCameraMotion,
     finishZoom,
     scrollBy,
-    animateScrollTo: (top: number) => cameraScroll.animateTo(top),
+    currentScrollTop,
+    animateScrollTo: cameraScroll.animateTo,
     setViewportHeight,
     syncFocusedFromScroll,
     setZoom,

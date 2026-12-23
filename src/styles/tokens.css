@@ -67,6 +67,8 @@
   --timeline-select: var(--red); /* selection outline */
   --timeline-now-clock: rgba(95, 95, 90, 0.22);
   --timeline-now-clock-date: rgba(95, 95, 90, 0.45);
+  --size-now-clock: min(28cqi, 12rem);
+  --size-countdown: min(20cqi, 6rem);
   --timeline-ghost: var(--line);
   --timeline-axis-bg: var(--paper);
   --timeline-preview: var(--ink);
@@ -135,6 +137,16 @@
   font-size: var(--size-body);
   line-height: var(--lh-body);
   color: var(--color-text);
+}
+
+/* Home shares these colours with its canvas, whose paint passes read the root tokens. */
+:root:has(.shell--home) {
+  --base: #f4f5f2;
+  --paper: #ffffff;
+  --line: #e2e5df;
+  --grey: #626860;
+  --ink: #191b18;
+  --timeline-ghost: #999f95;
 }
 
 /* On an activity's colour (V3.4 T59 Q8, CP-21; the property editor's band). The surface sets

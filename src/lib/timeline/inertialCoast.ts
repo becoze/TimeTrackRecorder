@@ -172,10 +172,15 @@ export function createReleaseCoast(opts: {
   };
 }
 
-export function wheelDeltaPixels(e: WheelEvent, pageHeight: number): number {
-  if (e.deltaMode === 1) return e.deltaY * 16;
+export function wheelDeltaPixels(e: WheelEvent, pageHeight: number, lineHeight = 16): number {
+  if (e.deltaMode === 1) return e.deltaY * lineHeight;
   if (e.deltaMode === 2) return e.deltaY * pageHeight;
   return e.deltaY;
+}
+
+/** Station Sign accumulates every wheel or touchpad event. Only line-mode deltas are scaled first. */
+export function homeWheelTravel(e: WheelEvent): number {
+  return wheelDeltaPixels(e, 1, 34) * 1.2;
 }
 
 /**

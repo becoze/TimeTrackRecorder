@@ -1,9 +1,11 @@
-/** Underdamped mass–spring–damper for canvas settle / lane push (TTR motion style). */
+/** Mass–spring–damper for canvas motion. */
 
 export interface SpringConfig {
   stiffness: number;
   damping: number;
   mass: number;
+  /** Some cameras use smaller, equally spaced steps and settle in their own units. */
+  integration?: { maxFrame: number; maxStep: number; distance: number; velocity: number };
 }
 
 /** Direct manip snap / lane push — fast settle, one small overshoot. */
@@ -40,6 +42,16 @@ export const SPRING_CAMERA: SpringConfig = {
   damping: 26,
   mass: 1,
 };
+
+/** Station Sign uses critical damping. Scroll runs in pixels here, in minutes in the reference. */
+export function navigationSpring(stiffness: number, units = 1): SpringConfig {
+  return {
+    stiffness,
+    damping: 2 * Math.sqrt(stiffness),
+    mass: 1,
+    integration: { maxFrame: 0.05, maxStep: 0.004, distance: 0.02 * units, velocity: 0.4 * units },
+  };
+}
 
 /** Month spiral deck settle (T11 Part 1). */
 export const SPRING_CARD: SpringConfig = {
@@ -81,7 +93,7 @@ export class SpringValue {
   constructor(
     initial: number,
     config: SpringConfig = SPRING_DIRECT,
-    restDistance: number = REST_DIST,
+    restDistance: number = config.integration?.distance ?? REST_DIST,
   ) {
     this.value = initial;
     this.target = initial;
@@ -103,7 +115,7 @@ export class SpringValue {
   get atRest(): boolean {
     return (
       Math.abs(this.value - this.target) < this.restDistance &&
-      Math.abs(this.velocity) < REST_VEL
+      Math.abs(this.velocity) < (this.config.integration?.velocity ?? REST_VEL)
     );
   }
 
@@ -117,10 +129,11 @@ export class SpringValue {
       this.velocity = 0;
       return false;
     }
-    const { stiffness, damping, mass } = this.config;
-    let remaining = Math.min(Math.max(0, dtSeconds), 0.1);
+    const { stiffness, damping, mass, integration } = this.config;
+    let remaining = Math.min(Math.max(0, dtSeconds), integration?.maxFrame ?? 0.1);
+    const step = integration ? remaining / Math.max(1, Math.ceil(remaining / integration.maxStep)) : MAX_DT;
     while (remaining > 0) {
-      const dt = Math.min(remaining, MAX_DT);
+      const dt = Math.min(remaining, step);
       const force = -stiffness * (this.value - this.target) - damping * this.velocity;
       const accel = force / mass;
       this.velocity += accel * dt;
@@ -169,15 +182,31 @@ export function runSpringFrameLoop(
   };
 }
 
-/** SPRING_CAMERA scroll used by Show on timeline, toolbar Now, and the group summary list. */
+/** Screen pixels, independent of zoom. Nearby jumps retain the ordinary stop. */
+export function jumpOvershoot(hours: number): number {
+  return 24 * Math.min(1, Math.max(0, (hours - 6) / (100 - 6)));
+}
+
+/** The last stretch of the same spring bends back once. At the crossing the
+ * slope is still 1. Halfway through, x(1-x) peaks at 1/4, then returns to zero. */
+function jumpPosition(spring: SpringValue, landing: number): number {
+  const extension = spring.target - landing;
+  const past = spring.value - landing;
+  if (past * extension <= 0) return spring.value;
+  return landing + past * (1 - past / extension);
+}
+
+/** Scroll used by Show on timeline, toolbar Now, and the group summary list. */
 export function createCameraScroll(
   apply: (top: number) => void,
   current: () => number,
   /** Keeps a target in the page, so `by` never piles up past an end (V3.4 T77). */
   clamp: (top: number) => number = (top) => top,
+  navigation?: () => SpringConfig,
 ) {
   let spring: SpringValue | null = null;
   let stopLoop: (() => void) | null = null;
+  let endJump: (() => void) | undefined;
 
   function stop() {
     if (stopLoop) {
@@ -185,34 +214,39 @@ export function createCameraScroll(
       stopLoop = null;
     }
     spring = null;
+    endJump?.();
+    endJump = undefined;
   }
 
-  function animateTo(target: number) {
+  function animateTo(target: number, jump?: { overshoot: number; onEnd: () => void }) {
+    if (jump) stop();
     if (prefersReducedMotion()) {
       stop();
       apply(target);
+      jump?.onEnd();
       return;
     }
-    if (!spring) {
-      spring = new SpringValue(current(), SPRING_CAMERA);
-    } else if (!stopLoop) {
-      spring.value = current();
-      spring.velocity = 0;
-    }
-    spring.setTarget(target);
+    if (!spring || !stopLoop) spring = new SpringValue(current(), navigation?.() ?? SPRING_CAMERA);
+    endJump = jump?.onEnd;
+    const extension = jump ? 4 * jump.overshoot * Math.sign(target - spring.value) : 0;
+    spring.setTarget(target + extension);
     if (stopLoop) {
+      // A dense touchpad stream must not restart Home's frame clock between every pair of frames.
+      if (navigation) return;
       stopLoop();
       stopLoop = null;
     }
     const active = spring;
     stopLoop = runSpringFrameLoop([active], () => {
-      apply(active.value);
-      if (active.atRest) stopLoop = null;
+      apply(jump ? jumpPosition(active, target) : active.value);
+      if (active.atRest) stop();
     });
   }
 
   /** Move by `delta` from where the scroll is going (a wheel notch, V3.4 T77 Q7): notches add up. */
   function by(delta: number) {
+    // A wheel takes over at the visible position, never at a jump's virtual target.
+    if (endJump) stop();
     const from = spring && stopLoop ? spring.target : current();
     animateTo(clamp(from + delta));
   }

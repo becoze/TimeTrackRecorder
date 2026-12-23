@@ -21,7 +21,7 @@ type Fake = {
   overflow: string;
   scrollTop: number;
   dataset: Record<string, string>;
-  style: Record<string, string>;
+  style: { minHeight: string; width: string; left: string; top: string; setProperty: ReturnType<typeof vi.fn> };
   parentElement: Fake | null;
   offsetParent: Fake | null;
   clientLeft: number;
@@ -37,7 +37,7 @@ function fake(content: { width: number; height: number }, at = { left: 0, top: 0
     overflow: "visible",
     scrollTop: 0,
     dataset: {},
-    style: { minHeight: "", width: "", left: "", top: "" },
+    style: { minHeight: "", width: "", left: "", top: "", setProperty: vi.fn() },
     parentElement: parent,
     offsetParent: parent,
     clientLeft: 0,
@@ -159,6 +159,14 @@ describe("v-grid-anchor", () => {
     // Window: top 144, right 1200, width 256 → left 944; in the wrapper: (−156, 43).
     expect([pop.style.left, pop.style.top, pop.style.width, pop.style.minHeight]).toEqual(["-156px", "43px", "256px", "160px"]);
     expect(pop.dataset.grid).toBe("block");
+  });
+
+  test("the pop starts at the button edge even after it flips above the button", () => {
+    const { wrap, pop } = setup({ align: "end" });
+    expect(pop.style.setProperty).toHaveBeenCalledWith("--pop-origin", "201px top");
+    wrap.at = { left: 1100, top: 720 };
+    resizeListeners[0]();
+    expect(pop.style.setProperty).toHaveBeenLastCalledWith("--pop-origin", "201px bottom");
   });
 
   test("mid pop (scaled to 85%), it is sized as it will rest: centred and fit to its content (V3.4 T67 Q33)", () => {

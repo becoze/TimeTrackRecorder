@@ -13,6 +13,7 @@ import {
   type UsageFilterState,
 } from "../../src/lib/filter/usageFilter";
 import { buildDaySummary, formatDuration, sharePercent } from "../../src/lib/review/daySummary";
+import { activityTitle, arcClip, dialSegments } from "../../src/lib/review/dayDial";
 import { localDateMinutesToUtcIso } from "../../src/lib/timeline/aoInterval";
 
 const at = (date: string, hhmm: string) => {
@@ -195,5 +196,52 @@ describe("review day summary", () => {
     expect([0, 45, 60, 135].map(formatDuration)).toEqual(["0m", "45m", "1h", "2h 15m"]);
     expect(sharePercent(1, 3)).toBe(33);
     expect(sharePercent(5, 0)).toBe(0);
+  });
+
+  test("bars use the same day rows as the clock, ordered by start, including Dots and missing tags", () => {
+    const day = [
+      tagged([2], 3, "11:00", "11:05"),
+      tagged([2, 3], 1, "09:00", "10:00"),
+      tagged([9], 4, "12:00", "13:00"),
+      tagged([2], 2, "10:00", "10:00"),
+    ];
+    const { segments, activities } = buildDaySummary(day, "2026-01-05", cats);
+    expect(segments.get(2)).toEqual(activities.slice(0, 3));
+    expect(segments.get(3)?.[0]).toBe(activities[0]);
+    expect(segments.get(null)).toEqual([activities[3]]);
+    expect(activityTitle(activities[0])).toBe("t1 · 09:00 – 10:00 · 1h");
+    expect(activityTitle(activities[1])).toBe("t2 · 10:00 · Dot");
+    expect(activityTitle({ ...activities[0], topic: "" })).toContain("Untitled");
+  });
+
+  test("a Doing starts at zero and extends as the same local minute clock ticks", () => {
+    const day = [ao(1, new Date(2026, 0, 5, 9, 0, 43).toISOString(), "open")];
+    const read = (time: string) => buildDaySummary(day, "2026-01-05", cats, new Date(at("2026-01-05", time)));
+    expect(read("09:00").activities[0]).toMatchObject({ kind: "doing", durationMinutes: 0 });
+    expect(read("09:21").totalMinutes).toBe(20);
+  });
+
+  test("clock arcs turn clockwise from midnight, including a complete day and an empty span", () => {
+    const quarter = arcClip(0, 360, 40, 48);
+    expect(quarter).toContain("50.000% 2.000%");
+    expect(quarter).toContain("98.000% 50.000%");
+    expect(quarter).toContain("90.000% 50.000%");
+    const full = arcClip(0, 1440, 40, 48);
+    expect(full).toContain("2.029% 51.675%");
+    expect(arcClip(0, 0, 40, 48)).not.toContain("NaN");
+  });
+
+  test("the dial stacks overlaps inward, and reuses the outer ring at a shared station", () => {
+    const day = [
+      tagged([], 1, "00:00", "02:00"),
+      tagged([], 2, "00:00", "01:00"),
+      tagged([], 3, "01:00", "01:00"),
+      tagged([], 4, "02:00", "03:00"),
+    ];
+    const arcs = dialSegments(buildDaySummary(day, "2026-01-05", cats).activities);
+    expect(arcs[0].clip).toContain("50.000% 2.400%");
+    expect(arcs[1].clip).toContain("50.000% 7.800%");
+    expect(arcs[2].clip.startsWith("circle(")).toBe(true);
+    expect(arcs[3].clip).toContain("73.800% 8.777%");
   });
 });

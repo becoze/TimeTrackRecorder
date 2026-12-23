@@ -116,6 +116,9 @@ function place(el: HTMLElement) {
     frame,
     origin: gridOrigin(el),
   });
+  // Home's menus may flip or slide sideways to keep clear of a window edge.
+  const x = Math.max(0, Math.min(box.right - box.left, (anchor.left + anchor.right) / 2 - box.left));
+  el.style.setProperty("--pop-origin", `${x}px ${box.top < anchor.top ? "bottom" : "top"}`);
   el.style.left = `${box.left - pr.left - parent.clientLeft}px`;
   el.style.top = `${box.top - pr.top - parent.clientTop}px`;
   el.style.width = `${box.right - box.left}px`;

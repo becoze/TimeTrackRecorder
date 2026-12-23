@@ -1,0 +1,18 @@
+/* The editor's colour-grid reveal. A reversed click continues from the current height. */
+.review-detail {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--ed-fade-ms) var(--ed-ease),
+    opacity var(--ed-fade-ms) var(--ed-ease);
+}
+.review-detail > * {
+  min-height: 0;
+  overflow: hidden;
+}
+.detailed .review-detail {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition-duration: var(--ed-grow-ms), var(--ed-fade-ms);
+}

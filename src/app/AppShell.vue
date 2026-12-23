@@ -1,14 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted } from "vue";
 import { useRoute } from "vue-router";
-import HistoryControls from "../components/Timeline/HistoryControls.vue";
-import StyleButton from "../components/Timeline/StyleButton.vue";
-import ZoomPresetMenu from "../components/Timeline/ZoomPresetMenu.vue";
-import { HOME_HISTORY } from "../composables/canvasHistory";
-import Icon from "../components/ui/Icon.vue";
+import ZoomControls from "../components/Timeline/ZoomControls.vue";
 import ToastHost from "../components/ui/ToastHost.vue";
 import { useTimelineViewport } from "../composables/useTimelineViewport";
-import { useGroupSandboxCamera } from "../composables/useGroupSandboxCamera";
 import { useReduceMotion } from "../composables/useReduceMotion";
 import {
   pageTransition,
@@ -45,66 +40,12 @@ onUnmounted(() => {
   unbindOs = null;
 });
 
-const {
-  focusedDate,
-  zoomTarget: homeZoom,
-  zoomPresets: homePresets,
-  dayPickActive: homeDayPick,
-  nudgeZoom: homeNudgeZoom,
-  setZoom: homeSetZoom,
-  jumpToNow,
-} = useTimelineViewport();
-
-const {
-  zoomTarget: sandboxZoom,
-  zoomPresets: sandboxPresets,
-  dayPickActive: sandboxDayPick,
-  nudgeZoom: sandboxNudgeZoom,
-  setZoom: sandboxSetZoom,
-} = useGroupSandboxCamera();
-
-const zoomControlsEnabled = computed(
-  () =>
-    (isHome.value && !homeDayPick.value) ||
-    (isSandbox.value && !sandboxDayPick.value),
-);
-const showZoomPercent = computed(
-  () =>
-    (isHome.value && !homeDayPick.value) ||
-    (isSandbox.value && !sandboxDayPick.value),
-);
-/** The zoom a step is going to, shown at once (V3.4 T77 Q5). */
-const displayedZoom = computed(() =>
-  isSandbox.value ? sandboxZoom.value : homeZoom.value,
-);
-const zoomPresets = computed(() => (isSandbox.value ? sandboxPresets : homePresets));
-const presetsOpen = ref(false);
-watch(() => route.name, () => (presetsOpen.value = false));
+const { focusedDate, jumpToNow } = useTimelineViewport();
 const dateLabel = computed(() => (isSandbox.value ? "—" : focusedDate.value));
-
-function onZoomOut() {
-  if (!zoomControlsEnabled.value) return;
-  if (isSandbox.value) sandboxNudgeZoom(-1);
-  else homeNudgeZoom(-1);
-}
-
-function onZoomIn() {
-  if (!zoomControlsEnabled.value) return;
-  if (isSandbox.value) sandboxNudgeZoom(1);
-  else homeNudgeZoom(1);
-}
-
-/** A preset zooms around the centre, on the camera spring (V3.4 T77 Q10, Q11). */
-function onZoomPreset(percent: number) {
-  presetsOpen.value = false;
-  if (!zoomControlsEnabled.value) return;
-  if (isSandbox.value) sandboxSetZoom(percent);
-  else homeSetZoom(percent);
-}
 </script>
 
 <template>
-  <div class="shell">
+  <div class="shell" :class="{ 'shell--home': isHome }">
     <header class="toolbar" data-grid="slot">
       <div class="toolbar-left">
         <span class="brand">TimeTrackRecorder</span>
@@ -140,61 +81,7 @@ function onZoomPreset(percent: number) {
         </button>
       </div>
 
-      <div class="toolbar-right">
-        <template v-if="isHome">
-          <StyleButton kind="sort" :history-key="HOME_HISTORY" />
-          <StyleButton kind="curve" :history-key="HOME_HISTORY" />
-        </template>
-        <HistoryControls v-if="isHome" class="history" :history-key="HOME_HISTORY" />
-        <button
-          type="button"
-          class="btn btn-icon"
-          title="Zoom out"
-          :disabled="!zoomControlsEnabled"
-          @click="onZoomOut"
-        >
-          <Icon name="minus" />
-        </button>
-        <div
-          v-if="showZoomPercent"
-          class="zoom-presets"
-          data-zoom-menu
-        >
-          <button
-            type="button"
-            class="btn zoom-pct"
-            title="Zoom presets"
-            aria-haspopup="menu"
-            :aria-expanded="presetsOpen"
-            :disabled="!zoomControlsEnabled"
-            @click="presetsOpen = !presetsOpen"
-          >
-            {{ Math.round(displayedZoom) }}%
-          </button>
-          <ZoomPresetMenu
-            :open="presetsOpen && zoomControlsEnabled"
-            :zoom="displayedZoom"
-            :presets="zoomPresets"
-            guard="[data-zoom-menu]"
-            @pick="onZoomPreset"
-            @close="presetsOpen = false"
-          />
-        </div>
-        <span
-          v-else
-          class="zoom-pct-spacer"
-          aria-hidden="true"
-        />
-        <button
-          type="button"
-          class="btn btn-icon"
-          title="Zoom in"
-          :disabled="!zoomControlsEnabled"
-          @click="onZoomIn"
-        >
-          <Icon name="plus" />
-        </button>
-      </div>
+      <ZoomControls v-if="!isHome" class="toolbar-right" :sandbox="isSandbox" :disabled="!isSandbox" />
     </header>
 
     <main
@@ -222,6 +109,7 @@ function onZoomPreset(percent: number) {
 
 <style scoped src="../styles/shared/nav.css"></style>
 
+<style scoped src="../styles/shared/toolbar-button.css"></style>
 <style scoped>
 .shell {
   display: grid;
@@ -255,11 +143,6 @@ function onZoomPreset(percent: number) {
   justify-content: flex-end;
 }
 
-/* Undo, Redo and the history toggle, a group apart from zoom (V3.4 T63 Q11). */
-.history {
-  margin-right: var(--u-1);
-}
-
 .toolbar-center {
   display: flex;
   align-items: center;
@@ -273,33 +156,6 @@ function onZoomPreset(percent: number) {
 
 .nav a.active {
   font-weight: 700;
-}
-
-.btn {
-  background: var(--color-bg);
-  color: var(--color-text);
-  border-radius: var(--radius-control);
-  height: var(--control-h);
-  padding: 0 var(--u-1);
-  cursor: pointer;
-  font: inherit;
-  corner-shape: var(--corner-shape);
-}
-
-
-/* Icon-only buttons are squares (T24 corners Q5), as tall as the toolbar's other buttons:
-   4px padding top and bottom around the 16px line. A flex item can't take aspect-ratio here. */
-.btn-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-}
-.btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
 }
 
 .date-label {
@@ -316,23 +172,6 @@ function onZoomPreset(percent: number) {
   font-weight: 400;
 }
 
-.zoom-presets {
-  position: relative;
-  flex: none;
-}
-
-.zoom-pct {
-  min-width: 3.5rem;
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text-muted);
-  font-size: var(--size-body);
-}
-
-.zoom-pct-spacer {
-  display: inline-block;
-  min-width: 3.5rem;
-}
-
 .main {
   position: relative;
   min-height: 0;
@@ -343,6 +182,18 @@ function onZoomPreset(percent: number) {
 .main--home {
   overflow: hidden;
 }
+
+.shell--home .main {
+  overflow: auto;
+}
+.shell--home .toolbar {
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--color-border);
+}
+.shell--home .toolbar-center {
+  grid-column: 2;
+}
+.shell--home .btn:hover { background: var(--color-border); }
 
 .page-view {
   width: 100%;

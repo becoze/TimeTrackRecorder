@@ -1,5 +1,5 @@
 // Canvas text and holes follow the CSS tokens, so CSS and canvas cannot drift.
-// Tokens are read once; they do not change at run time.
+// The face is shared. Each mounted canvas sets its own surface.
 
 let family: string | null = null;
 let paper: string | null = null;
@@ -21,4 +21,8 @@ export function canvasFont(size: number, weight: 400 | 700 = 400): string {
 export function canvasPaper(): string {
   paper ??= readToken("--color-surface") || "#f4f1ea";
   return paper;
+}
+
+export function setCanvasPaper(surface: string) {
+  paper = surface;
 }

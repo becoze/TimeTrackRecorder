@@ -13,7 +13,8 @@ import Icon from "./Icon.vue";
 import PickerFrame from "./PickerFrame.vue";
 import { clippingArea, usePickerShell } from "../../composables/usePickerShell";
 import { datePickerMotionCssVars } from "../../lib/motion/pickerMotion";
-import { boxShift } from "../../lib/layout/floatBox";
+import { boxShift, keepInside } from "../../lib/layout/floatBox";
+import { GAP_PX, GRID_PX } from "../../lib/layout/grid";
 import {
   closeDate,
   keyDate,
@@ -42,6 +43,7 @@ const BLANK: Record<DateField, string> = { day: "DD", month: "MM", year: "YYYY" 
 const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
 /** The open box (Q8, Q18): the field's width, 18 squares tall. */
 const HEIGHT = 288;
+const STATION_WIDTH = 16 * GRID_PX;
 /** A month slides in from 16px to the side it came from (Q11 D4). */
 const PAGE_PX = 16;
 /** Progress settles within a thousandth (the shell's springs). */
@@ -102,6 +104,7 @@ function syncTexts(except?: DateField) {
 }
 
 const shift = ref(0);
+const shiftX = ref(0);
 const pageFrom = ref(0);
 const dateVars = datePickerMotionCssVars();
 const style = computed(() => ({
@@ -109,6 +112,8 @@ const style = computed(() => ({
   ...dateVars,
   ...(shell.still.value ? { "--dp-slide-ms": "0ms", "--dp-page-ms": "0ms" } : {}),
   "--shift-y": `${shift.value}px`,
+  "--station-width": `${STATION_WIDTH}px`,
+  "--shift-x": `${shiftX.value}px`,
   "--dp-page-from": `${pageFrom.value}px`,
 }));
 
@@ -151,7 +156,10 @@ function page(months: 1 | -1) {
 
 function measureShift() {
   if (!root.value) return;
-  shift.value = boxShift(root.value.getBoundingClientRect(), clippingArea(root.value), HEIGHT);
+  const field = root.value.getBoundingClientRect();
+  const area = clippingArea(root.value);
+  shift.value = boxShift(field, area, HEIGHT);
+  if (station) shiftX.value = keepInside(0, STATION_WIDTH, field.left, area, GAP_PX);
 }
 
 function focusPart(field: DateField) {
@@ -548,14 +556,15 @@ onBeforeUnmount(() => shell.stop());
 }
 /* A station (T59 Q3): the date as a quiet label at rest (Label size, Bold, uppercase, Grey,
    underlined), on a 24px row; opening turns it into 13 Bold parts and grows a box 256px wide
-   (the calendar's), left-aligned on the text, so the tick sits still at the box's right. */
+   from the text, moving left just enough to keep the tick and last column in the pane. */
 .dp.dp--station {
   --picker-row: var(--u-3);
   --picker-fill: transparent;
   --row-pad: calc(var(--u-1) * var(--grow));
   --box-height: calc(var(--picker-row) + 256px * var(--grow));
   --box-right: auto;
-  --box-width: calc(100% + (var(--u-4) * 8 - 100%) * var(--grow));
+  --box-left: calc(var(--grow) * var(--shift-x));
+  --box-width: calc(100% + (var(--station-width) - 100%) * var(--grow));
   min-width: 0;
   width: max-content;
 }

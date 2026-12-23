@@ -4,14 +4,12 @@
 // closes; the current zoom is bold, the canvas's default says so.
 import PopoverShell from "../ui/PopoverShell.vue";
 import { useReduceMotion } from "../../composables/useReduceMotion";
-import { toastMotionCssVars } from "../../lib/motion/toastMotion";
 import type { ZoomPreset } from "../../lib/timeline/timeMath";
 
 defineProps<{ open: boolean; zoom: number; presets: ZoomPreset[]; guard: string }>();
 const emit = defineEmits<{ pick: [zoom: number]; close: [] }>();
 
 const { effectiveReduce } = useReduceMotion();
-const motionVars = toastMotionCssVars();
 </script>
 
 <template>
@@ -23,7 +21,6 @@ const motionVars = toastMotionCssVars();
       class="pop"
       role="menu"
       aria-label="Zoom presets"
-      :style="motionVars"
       @close="emit('close')"
     >
       <p class="head-row"><span class="topic">Zoom</span></p>

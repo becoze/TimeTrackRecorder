@@ -10,7 +10,7 @@ function runFrames(n = 1) {
     const due = frames;
     frames = new Map();
     elapsed += 16;
-    for (const cb of due.values()) cb(performance.now() + elapsed);
+    for (const cb of due.values()) cb(elapsed);
   }
 }
 function runUntilIdle() {
@@ -30,6 +30,8 @@ async function fresh(reduceMotion: boolean) {
 
 beforeEach(() => {
   frames = new Map();
+  elapsed = 0;
+  vi.stubGlobal("performance", { now: () => elapsed });
   vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
     frames.set(nextFrame, cb);
     return nextFrame++;
@@ -45,6 +47,22 @@ afterEach(() => {
 });
 
 describe("sandbox camera (relative days, spacer)", () => {
+  test("ordinary sandbox scrolling and zoom keep their original spring", async () => {
+    const { group } = await fresh(false);
+    group.resetSession();
+    group.scrollBy(100);
+    group.scrollBy(100);
+    runFrames();
+    land(group);
+    expect(group.scrollTop.value).toBeCloseTo(200 * 280 * 0.016 ** 2, 4);
+    settle(group);
+    expect(group.scrollTop.value).toBe(200);
+    group.setZoom(100);
+    runFrames();
+    expect(group.zoomPercent.value).toBeCloseTo(150 - 50 * 280 * 0.016 ** 2, 4);
+    settle(group);
+  });
+
   test("jump to a day centres its noon; zoom keeps the minute under the anchor; zoom caps at 200%", async () => {
     const { group: cam } = await fresh(true);
     cam.resetSession();
@@ -115,6 +133,30 @@ describe("sandbox camera (relative days, spacer)", () => {
 });
 
 describe("Home viewport (date axis, 801-day strip)", () => {
+  test("the rail and review share a clock, but only the rail updates within the same minute", async () => {
+    const { home } = await fresh(true);
+    const { useNowCluster, currentMinute, currentTime } = await import("../../src/composables/useNowCluster");
+    const page = new EventTarget();
+    vi.stubGlobal("document", page);
+    const cluster = useNowCluster({ ...home, onInvalidate: () => {} });
+    cluster.startTicks();
+    const before = currentMinute.value;
+    try {
+      vi.setSystemTime(new Date(2026, 8, 15, 10, 30, 59));
+      page.dispatchEvent(new Event("visibilitychange"));
+      expect(currentTime.value.getSeconds()).toBe(59);
+      expect(currentMinute.value).toBe(before);
+      vi.setSystemTime(new Date(2026, 8, 15, 10, 31, 1));
+      page.dispatchEvent(new Event("visibilitychange"));
+      expect(currentMinute.value).toEqual(new Date(2026, 8, 15, 10, 31));
+    } finally {
+      cluster.stopTicks();
+    }
+    vi.setSystemTime(new Date(2026, 8, 16));
+    page.dispatchEvent(new Event("visibilitychange"));
+    expect(currentMinute.value).toEqual(new Date(2026, 8, 15, 10, 31));
+  });
+
   test("jump to a date: noon centred, midnight pinned near the top, a far date moves the strip", async () => {
     const { home: vp, timeMath } = await fresh(true);
     vp.setViewportHeight(1000);
@@ -176,6 +218,38 @@ describe("Home viewport (date axis, 801-day strip)", () => {
     runUntilIdle();
     expect(vp.takePendingScroll()).toBeCloseTo(2402125, 0); // 10:30 centred
   });
+
+  test("Home follows local midnight on opening and on Now, including a second midnight", async () => {
+    const { home: vp } = await fresh(true);
+    vp.jumpToDate("2026-09-15", 630);
+    land(vp);
+    vp.noteCanvasAtNow();
+    for (const day of [15, 16]) {
+      vi.setSystemTime(new Date(2026, 8, day + 1, 0, 0, 1));
+      vp.followAtMidnight(`2026-09-${day}`);
+      land(vp);
+      expect(vp.focusedDate.value).toBe(`2026-09-${day + 1}`);
+    }
+    vp.openCalendar();
+    expect(vp.calendarRequestId.value).toBe(1);
+  });
+
+  test.each(["scroll", "day pick", "review", "calendar", "leave"])("midnight respects %s", async (mode) => {
+    const { home: vp } = await fresh(true);
+    vp.jumpToNow();
+    land(vp);
+    if (mode === "scroll") vp.setScrollTop(vp.scrollTop.value + 80);
+    if (mode === "day pick") vp.enterDayPick(2);
+    if (mode === "review") vp.animateJumpToDate("2026-09-15", 630);
+    if (mode === "calendar") vp.jumpToDate("2026-09-12", 720);
+    if (mode === "leave") vp.clearCanvasAtNow();
+    land(vp);
+    const before = vp.focusedDate.value;
+    vi.setSystemTime(new Date(2026, 8, 16));
+    vp.followAtMidnight("2026-09-15");
+    expect(vp.focusedDate.value).toBe(before);
+    expect(vp.takePendingScroll()).toBeNull();
+  });
 });
 
 /** What the canvas shell does with a requested scroll: the page takes it, the camera reads it back. */
@@ -184,12 +258,183 @@ function land(cam: { takePendingScroll: () => number | null; setScrollTop: (t: n
   if (top != null) cam.setScrollTop(top);
 }
 /** Frames run one by one, the shell landing each frame's scroll, until nothing moves. */
-function settle(cam: Parameters<typeof land>[0]) {
+function settle(cam: Parameters<typeof land>[0], onFrame?: () => void) {
   for (let i = 0; i < 5000 && frames.size > 0; i++) {
     runFrames(1);
     land(cam);
+    onFrame?.();
   }
 }
+
+describe("Home navigation", () => {
+  test("calendar jumps show only the requested review day while the rail follows the canvas", async () => {
+    const { home } = await fresh(false);
+    home.jumpToDate("2026-09-22", 720);
+    land(home);
+    home.animateJumpToDate("2026-09-15", 720);
+    const rail = new Set<string>();
+    settle(home, () => {
+      home.syncFocusedDateFromScroll();
+      rail.add(home.focusedDate.value);
+      expect(home.reviewDate.value).toBe("2026-09-15");
+    });
+    expect(rail.size).toBeGreaterThan(2);
+    expect(home.focusedDate.value).toBe("2026-09-15");
+  });
+
+  test("a second calendar pick replaces the first, and a press or wheel hands the review back to the canvas", async () => {
+    const { home } = await fresh(false);
+    home.jumpToDate("2026-09-22", 720);
+    land(home);
+    for (const interrupt of [() => home.stopScrollAnim(), () => home.scrollBy(-120)]) {
+      home.animateJumpToDate("2026-09-08", 720);
+      runFrames(5);
+      land(home);
+      home.animateJumpToDate("2026-09-25", 720);
+      runFrames(3);
+      land(home);
+      home.syncFocusedDateFromScroll();
+      expect(home.reviewDate.value).toBe("2026-09-25");
+      expect(home.focusedDate.value).not.toBe(home.reviewDate.value);
+      interrupt();
+      expect(home.reviewDate.value).toBe(home.focusedDate.value);
+      settle(home);
+    }
+  });
+
+  test("the return from a jump near midnight never flashes tomorrow", async () => {
+    const { home } = await fresh(false);
+    home.jumpToDate("2026-09-12", 720);
+    land(home);
+    home.animateJumpToDate("2026-09-19", 1439);
+    settle(home, () => {
+      home.syncFocusedDateFromScroll();
+      expect(home.focusedDate.value <= "2026-09-19").toBe(true);
+    });
+    expect(home.focusedDate.value).toBe("2026-09-19");
+  });
+
+  // Station Sign, sampled after 160ms (ten 16ms frames) at the same zoom.
+  test.each([
+    ["scroll", 120], ["Now", 120], ["Show on timeline", 120],
+    ["Now", 1500], // six hours at 250px per hour
+    ["scroll", 18000], // even three days of wheel travel stop smoothly
+  ] as const)("%s keeps the smooth stop over %ipx", async (action, distance) => {
+    const { home } = await fresh(false);
+    home.setViewportHeight(1000);
+    home.jumpToDate("2026-09-15", 630);
+    const target = home.takePendingScroll()!;
+    home.setScrollTop(target - distance);
+    if (action === "scroll") home.scrollBy(distance);
+    if (action === "Now") home.jumpToNow();
+    if (action === "Show on timeline") home.animateJumpToDate("2026-09-15", 630);
+    runFrames(10);
+    land(home);
+    expect((home.scrollTop.value - target + distance) / distance).toBeCloseTo(71.30017 / 120, 7);
+    settle(home, () => expect(home.scrollTop.value).toBeLessThanOrEqual(target));
+    expect([home.scrollTop.value, frames.size]).toEqual([target, 0]);
+  });
+
+  async function startBeforeNow(hours: number, zoom = 100, reduced = false) {
+    const { home, timeMath } = await fresh(reduced);
+    home.setZoom(zoom);
+    settle(home);
+    home.jumpToDate("2026-09-15", 630);
+    const target = home.takePendingScroll()!;
+    home.setScrollTop(target - hours * timeMath.hourHeightPx(zoom, home.viewportHeight.value));
+    home.syncFocusedDateFromScroll();
+    return { home, target };
+  }
+
+  test.each([
+    ["Now", 53, 100, 12],
+    ["Now", -72, 5, 16.85],
+    ["Show on timeline", 72, 100, 16.85],
+    ["Show on timeline", -72, 200, 16.85],
+    ["Now", 100, 100, 24],
+    ["Show on timeline", -240, 100, 24],
+  ] as const)("%s over %i hours at zoom %i passes the target once by %f pixels", async (action, hours, zoom, expected) => {
+    const { home, target } = await startBeforeNow(hours, zoom);
+    if (action === "Now") home.jumpToNow();
+    else home.animateJumpToDate("2026-09-15", 630);
+
+    const offsets: number[] = [];
+    settle(home, () => offsets.push((home.scrollTop.value - target) * Math.sign(hours)));
+    const peak = Math.max(...offsets);
+    expect(peak).toBeCloseTo(expected, 0);
+    const turn = offsets.indexOf(peak);
+    for (let i = 1; i < offsets.length; i++) {
+      if (i <= turn) expect(offsets[i]).toBeGreaterThanOrEqual(offsets[i - 1]);
+      else expect(offsets[i]).toBeLessThanOrEqual(offsets[i - 1]);
+    }
+    expect(offsets.slice(turn).some(value => value > 0 && value < peak)).toBe(true);
+    expect([home.scrollTop.value, frames.size]).toEqual([target, 0]);
+  });
+
+  test("a wheel move during the overshoot takes over from the displayed position", async () => {
+    const { home, target } = await startBeforeNow(72);
+    home.jumpToNow();
+    let from: number | undefined;
+    settle(home, () => {
+      if (from == null && home.scrollTop.value > target + 8) {
+        from = home.scrollTop.value;
+        home.scrollBy(120);
+      }
+    });
+    expect(from).toBeDefined();
+    expect(home.scrollTop.value).toBeCloseTo(from! + 120, 4);
+  });
+
+  test("reduced motion lands a long jump immediately", async () => {
+    const { home, target } = await startBeforeNow(72, 100, true);
+    home.jumpToNow();
+    expect([home.takePendingScroll(), frames.size]).toEqual([target, 0]);
+  });
+
+  test("the Home zoom uses the faster Station Sign response; day browsing keeps its original spring", async () => {
+    const { home } = await fresh(false);
+    home.setZoom(50);
+    runFrames(10);
+    land(home);
+    expect(home.zoomPercent.value).toBeCloseTo(65.83743, 4);
+    const zoom = home.zoomPercent.value;
+    home.enterDayPick(20);
+    runFrames();
+    expect(home.zoomPercent.value).toBeCloseTo(zoom + (20 - zoom) * 280 * 0.016 ** 2, 2);
+    settle(home);
+    home.exitDayPick();
+    settle(home);
+    expect(home.zoomPercent.value).toBe(50);
+  });
+
+  test("a touchpad burst keeps one pending frame and a day pick stops the scroll", async () => {
+    const { home } = await fresh(false);
+    home.scrollBy(3);
+    const frame = [...frames.keys()];
+    home.scrollBy(6);
+    home.scrollBy(-2);
+    expect([...frames.keys()]).toEqual(frame);
+    runFrames(2);
+    land(home);
+    home.enterDayPick(20);
+    expect(frames.size).toBe(1);
+    settle(home);
+    expect(home.zoomPercent.value).toBe(20);
+  });
+
+  test("a wheel movement during zoom starts at the final anchored position", async () => {
+    const { home } = await fresh(false);
+    home.setViewportHeight(1000);
+    home.takePendingScroll();
+    home.setScrollTop(2402500);
+    home.setZoom(50, 300);
+    runFrames(2);
+    land(home);
+    home.scrollBy(120);
+    settle(home);
+    expect(home.scrollTop.value).toBeCloseTo(1201100 + 120, 3);
+  });
+});
 
 describe("zoom steps move (V3.4 T77)", () => {
   // Home at 100%, 1000 px: a day is 6,000 px; the strip's top at 2,402,500 puts 2,402,800 under y = 300.

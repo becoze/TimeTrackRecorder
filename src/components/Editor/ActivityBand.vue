@@ -85,9 +85,11 @@ watch(
         :class="`show--${giveWay}`"
         :style="giveWayMotion"
         title="Scroll timeline to this activity’s start"
+        aria-label="Show on timeline"
         @click="emit('show')"
       >
-        Show on timeline
+        <span>Show on timeline</span>
+        <Icon name="now" set="canvas" />
       </button>
       <slot name="delete" />
       <button type="button" class="on-btn icon" title="Close (Esc)" aria-label="Close editor" @click="emit('close')">
@@ -204,6 +206,14 @@ watch(
   width: var(--control-h);
   padding: 0;
   justify-content: center;
+}
+.show .icon { display: none; }
+@container editor (max-width: 391px) {
+  .band-row { gap: calc(var(--gap) / 2); }
+  .show { padding: 0; width: var(--control-h); justify-content: center; }
+  .show span { display: none; }
+  .show .icon { display: block; }
+  .band-row .on-btn { flex-shrink: 0; }
 }
 .chev {
   transition: transform var(--ed-turn-ms) ease;

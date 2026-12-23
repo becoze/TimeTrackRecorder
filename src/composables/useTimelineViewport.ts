@@ -1,5 +1,7 @@
 import { computed, ref, type ComputedRef, type Ref } from "vue";
 import { createCameraCore } from "./useCameraCore";
+import { homeWheelTravel } from "../lib/timeline/inertialCoast";
+import { jumpOvershoot, navigationSpring, type SpringConfig } from "../lib/timeline/spring";
 import {
   absoluteY,
   addDays,
@@ -7,7 +9,9 @@ import {
   dayHeightPx,
   daysBetween,
   DEFAULT_ZOOM,
+  hourHeightPx,
   MAX_ZOOM,
+  MINUTES_PER_DAY,
   minutesOfDay,
   todayLocal,
   type ZoomPreset,
@@ -21,6 +25,8 @@ export const TOTAL_DAYS = DAYS_BEFORE + 1 + DAYS_AFTER;
 export interface TimelineViewport {
   originDate: Ref<string>;
   focusedDate: Ref<string>;
+  /** Show a jump's destination once while the day rail follows the moving canvas. */
+  reviewDate: ComputedRef<string>;
   zoomPercent: Ref<number>;
   /** The zoom a step is going to, else the zoom (the toolbar's %, V3.4 T77 Q5). */
   zoomTarget: Readonly<Ref<number>>;
@@ -52,6 +58,11 @@ export interface TimelineViewport {
   /** Spring-damped scroll to date/minutes (Show on timeline). Instant if reduce-motion. */
   animateJumpToDate: (isoDate: string, minutes?: number) => void;
   jumpToNow: () => void;
+  /** Follow local midnight only if the canvas is still where Home or Now left it. */
+  followAtMidnight: (previousDay: string) => void;
+  /** Both the year corner and the review date open the rail's month picker. */
+  calendarRequestId: Readonly<Ref<number>>;
+  openCalendar: () => void;
   /** Library redirect: spring to this start once the canvas has landed on now. */
   armCanvasFollow: (iso: string, minutes: number) => void;
   noteCanvasAtNow: () => void;
@@ -60,7 +71,8 @@ export interface TimelineViewport {
   setScrollTop: (top: number) => void;
   setViewportHeight: (h: number) => void;
   requestScrollTo: (top: number) => void;
-  /** A wheel notch's scroll, on the camera spring (V3.4 T77 Q7). */
+  /** Wheel and touchpad travel share the camera spring. */
+  wheelTravel: typeof homeWheelTravel;
   scrollBy: (delta: number) => void;
   /** Stop the camera: a scroll's spring, a zoom step at its target (V3.4 T77 Q6). */
   stopScrollAnim: () => void;
@@ -84,6 +96,10 @@ function createViewport(): TimelineViewport {
   const today = todayLocal();
   const originDate = ref(addDays(today, -DAYS_BEFORE));
   const focusedDate = ref(today);
+  const landing = ref<{ date: string; forward: boolean } | null>(null);
+  const reviewDate = computed(() => landing.value?.date ?? focusedDate.value);
+  const calendarRequestId = ref(0);
+  let nowLanding: { date: string; minutes: number } | null = null;
 
   const contentHeight: ComputedRef<number> = computed(
     () => TOTAL_DAYS * dayHeightPx(core.zoomPercent.value, core.viewportHeight.value),
@@ -116,22 +132,34 @@ function createViewport(): TimelineViewport {
   }
 
   function jumpToDate(isoDate: string, minutes = 0) {
+    nowLanding = null;
     core.stopScrollAnim();
     ensureDateInStrip(isoDate);
     focusedDate.value = isoDate;
     core.requestScrollTo(scrollTargetFor(isoDate, minutes));
   }
 
-  /** SPRING_CAMERA scroll — speed tracks remaining distance each frame. */
+  /** Speed tracks remaining distance each frame. */
   function animateJumpToDate(isoDate: string, minutes = 0) {
-    core.finishZoom(); // its target is measured at the zoom's end (V3.4 T77)
+    nowLanding = null;
+    core.stopScrollAnim();
+    // Measure time before a distant jump moves the strip, and before midnight's top pin.
+    const vh = core.viewportHeight.value;
+    const top = core.currentScrollTop();
+    const hours = Math.abs(yOfDate(isoDate, minutes) - top - vh / 2) / hourHeightPx(core.zoomPercent.value, vh);
     ensureDateInStrip(isoDate);
+    const target = scrollTargetFor(isoDate, minutes);
+    landing.value = { date: isoDate, forward: target > top };
     focusedDate.value = isoDate;
-    core.animateScrollTo(scrollTargetFor(isoDate, minutes));
+    core.animateScrollTo(target, {
+      overshoot: jumpOvershoot(hours),
+      onEnd: () => { landing.value = null; },
+    });
   }
 
   /** Centre `minutes` of `iso`, including midnight (jumpToDate treats 0 as a top pin). */
   function centerOnMinutes(iso: string, minutes: number) {
+    nowLanding = null;
     core.stopScrollAnim();
     ensureDateInStrip(iso);
     focusedDate.value = iso;
@@ -141,6 +169,13 @@ function createViewport(): TimelineViewport {
   const core = createCameraCore<{ date: string; minutes: number }, string>({
     defaultZoom: DEFAULT_ZOOM,
     maxZoom: MAX_ZOOM,
+    navigation: {
+      zoom: navigationSpring(210),
+      scroll: (): SpringConfig => {
+        const pixelsPerMinute = dayHeightPx(core.zoomPercent.value, core.viewportHeight.value) / MINUTES_PER_DAY;
+        return navigationSpring(150, pixelsPerMinute);
+      },
+    },
     dayCount: TOTAL_DAYS,
     contentHeight: () => contentHeight.value,
     pointAt: (y, zoom, vh) => dateAndMinutesAtY(originDate.value, y, zoom, vh),
@@ -154,6 +189,12 @@ function createViewport(): TimelineViewport {
     },
     focusAtCentre: (centreY) => {
       const { date } = dateAndMinutesAtY(originDate.value, centreY, core.zoomPercent.value, core.viewportHeight.value);
+      // Running a few pixels past midnight shouldn't briefly change the rail's day.
+      const end = landing.value;
+      if (end && (end.forward ? date > end.date : date < end.date)) {
+        focusedDate.value = end.date;
+        return;
+      }
       const minDate = originDate.value;
       const maxDate = lastDate();
       if (date < minDate) focusedDate.value = minDate;
@@ -178,7 +219,11 @@ function createViewport(): TimelineViewport {
   function noteCanvasAtNow() {
     atNow = true;
     const f = follow;
-    if (!f) return;
+    if (!f) {
+      const vh = core.viewportHeight.value;
+      nowLanding = dateAndMinutesAtY(originDate.value, core.scrollTop.value + vh / 2, core.zoomPercent.value, vh);
+      return;
+    }
     const token = ++followToken;
     requestAnimationFrame(() => {
       if (token !== followToken || !atNow || follow !== f) return;
@@ -187,9 +232,27 @@ function createViewport(): TimelineViewport {
     });
   }
 
+  function jumpToNow() {
+    if (core.dayPickActive.value) core.abortDayPick();
+    const date = todayLocal();
+    const minutes = minutesOfDay();
+    animateJumpToDate(date, minutes);
+    nowLanding = { date, minutes };
+  }
+
+  function followAtMidnight(previousDay: string) {
+    const anchor = nowLanding;
+    nowLanding = null;
+    if (!anchor || anchor.date !== previousDay || focusedDate.value !== previousDay) return;
+    if (core.dayPickActive.value || core.zoomTarget.value !== core.zoomPercent.value) return;
+    // Scrolling away, even within today, means the user is browsing. Allow for subpixel rounding.
+    if (Math.abs(core.scrollTop.value - scrollTargetFor(anchor.date, anchor.minutes)) <= 1) jumpToNow();
+  }
+
   return {
     originDate,
     focusedDate,
+    reviewDate,
     zoomPercent: core.zoomPercent,
     zoomTarget: core.zoomTarget,
     zoomPresets: core.zoomPresets,
@@ -213,9 +276,11 @@ function createViewport(): TimelineViewport {
     },
     jumpToDate,
     animateJumpToDate,
-    jumpToNow: () => {
-      if (core.dayPickActive.value) core.abortDayPick();
-      animateJumpToDate(todayLocal(), minutesOfDay());
+    jumpToNow,
+    followAtMidnight,
+    calendarRequestId,
+    openCalendar: () => {
+      calendarRequestId.value += 1;
     },
     armCanvasFollow: (iso, minutes) => {
       follow = { iso, minutes };
@@ -223,12 +288,14 @@ function createViewport(): TimelineViewport {
     noteCanvasAtNow,
     clearCanvasAtNow: () => {
       atNow = false;
+      nowLanding = null;
       followToken += 1;
     },
     syncFocusedDateFromScroll: core.syncFocusedFromScroll,
     setScrollTop: core.setScrollTop,
     setViewportHeight: core.setViewportHeight,
     requestScrollTo: core.requestScrollTo,
+    wheelTravel: homeWheelTravel,
     scrollBy: core.scrollBy,
     stopScrollAnim: core.stopScrollAnim,
     takePendingScroll: core.takePendingScroll,

@@ -152,8 +152,7 @@ onUnmounted(() => {
   position: relative;
 }
 
-/* The panel pops from the toggle's corner (styles/shared/pop-motion.css); the toast variables are
-   set on the panel itself (HistoryPanel.vue). */
+/* The panel opens from the toggle's corner. */
 .pop-motion-enter-active {
   transform-origin: top right;
 }

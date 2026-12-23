@@ -1,14 +1,27 @@
-import { computed, ref, type Ref } from "vue";
+import { computed, ref, type ComputedRef, type Ref } from "vue";
 import { useActivities } from "./useActivities";
 import { encodeChronologicalSpan } from "../lib/timeline/aoInterval";
 import { DOING_END } from "../lib/timeline/doing";
 import {
   absoluteY,
+  formatLocalDate,
   minutesOfDay,
   snapMinutes,
   todayLocal,
 } from "../lib/timeline/timeMath";
 import type { NowMarkOffset } from "../lib/timeline/nowCluster";
+
+// Home uses the canvas clock for the rail and the review. Only tick the latter once per minute.
+const clock = ref(new Date());
+export const currentTime = computed(() => clock.value);
+export const currentMinute: ComputedRef<Date> = computed<Date>((previous) => {
+  const minute = Math.floor(clock.value.getTime() / 60_000) * 60_000;
+  return previous?.getTime() === minute ? previous : new Date(minute);
+});
+
+function tick() {
+  clock.value = new Date();
+}
 
 export function useNowCluster(opts: {
   originDate: Ref<string>;
@@ -19,16 +32,14 @@ export function useNowCluster(opts: {
 }) {
   const { create } = useActivities();
   const markBusy = ref(false);
-  const nowClockTick = ref(0);
   let lineTimer: ReturnType<typeof setInterval> | null = null;
   let clockTimer: ReturnType<typeof setInterval> | null = null;
 
   const nowViewportY = computed(() => {
-    void nowClockTick.value;
     const absY = absoluteY(
       opts.originDate.value,
-      todayLocal(),
-      minutesOfDay(),
+      formatLocalDate(clock.value),
+      minutesOfDay(clock.value),
       opts.zoomPercent.value,
       opts.viewportHeight.value,
     );
@@ -79,14 +90,14 @@ export function useNowCluster(opts: {
   }
 
   function startTicks() {
-    nowClockTick.value += 1;
+    tick();
     lineTimer = setInterval(() => opts.onInvalidate(), 30_000);
-    clockTimer = setInterval(() => {
-      nowClockTick.value += 1;
-    }, 1000);
+    clockTimer = setInterval(tick, 1000);
+    document.addEventListener("visibilitychange", tick);
   }
 
   function stopTicks() {
+    document.removeEventListener("visibilitychange", tick);
     if (lineTimer) clearInterval(lineTimer);
     if (clockTimer) clearInterval(clockTimer);
     lineTimer = null;

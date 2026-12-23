@@ -4,6 +4,12 @@
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import DayRail from "./DayRail.vue";
 import MonthSpiralPicker, { type HandoffGeometry, type HandoffSlotGeom } from "./MonthSpiralPicker.vue";
+import { HOME_HISTORY } from "../../composables/canvasHistory";
+import { previewOf } from "../../composables/canvasStyles";
+import { overlayOwnsKeys } from "../../composables/keyGuard";
+import { useActivities } from "../../composables/useActivities";
+import { useCreateMethod } from "../../composables/useCreateMethod";
+import { currentTime } from "../../composables/useNowCluster";
 import { useTimelineViewport } from "../../composables/useTimelineViewport";
 import { prefersReducedMotion, runSpringFrameLoop, SpringValue } from "../../lib/timeline/spring";
 import {
@@ -12,14 +18,17 @@ import {
   CAL_CORNER_YEAR_SPRING,
   calCornerMotion,
 } from "../../lib/motion/calCorner";
-import { formatWeekdayShort, parseLocalDate } from "../../lib/timeline/timeMath";
-import { dateRailSlots, RAIL_RADIUS } from "../../lib/timeline/railSlots";
+import { formatLocalDate, formatWeekdayShort, parseLocalDate } from "../../lib/timeline/timeMath";
+import { dateRailSlots, RAIL_RADIUS, railTimeOffset } from "../../lib/timeline/railSlots";
 
 const SLOT_COUNT = RAIL_RADIUS * 2 + 1;
 const DAY_NOON = 12 * 60;
 
 const viewport = useTimelineViewport();
 const { focusedDate, jumpToDate, exitDayPick, dayPickActive } = viewport;
+const { selectedId } = useActivities();
+const { precisionBusy } = useCreateMethod();
+const timeOffset = computed(() => railTimeOffset(focusedDate.value, currentTime.value));
 
 const rail = ref<{ railEl: HTMLElement | null; cancelPickCoast: () => void } | null>(null);
 const cornerEl = ref<HTMLElement | null>(null);
@@ -77,7 +86,7 @@ const cornerBtnStyle = computed(() => ({
 }));
 
 const cornerYearStyle = computed(() => ({
-  transform: `translate(-50%, -50%) rotate(-66deg) translate(${cornerYearPose.x}px, ${cornerYearPose.y}px)`,
+  transform: `translate(-50%, -50%) rotate(-45deg) translate(${cornerYearPose.x}px, ${cornerYearPose.y}px)`,
   opacity: cornerYearPose.opacity,
 }));
 
@@ -96,6 +105,13 @@ const smudgeStyle = computed(() => {
 function railBlocked(): boolean {
   return handoffActive.value || calendarOpen.value || cornerOpening.value;
 }
+
+// The clock can advance while a person is busy. Only the idle, still-following canvas moves with it.
+watch(() => formatLocalDate(currentTime.value), (_, previousDay) => {
+  if (railBlocked() || selectedId.value != null || precisionBusy.value || previewOf(HOME_HISTORY)) return;
+  if (overlayOwnsKeys() || document.querySelector(".canvas-scroll:active, .day-rail:active, input:focus, textarea:focus")) return;
+  viewport.followAtMidnight(previousDay);
+});
 
 function cancelPickCoast() {
   rail.value?.cancelPickCoast();
@@ -134,13 +150,14 @@ function slotGeometry(slot: HTMLElement): HandoffSlotGeom | null {
     cx: r.left + r.width / 2,
     cy: r.top + r.height / 2,
     fontPx: Number.parseFloat(cs.fontSize) || 24,
+    weight: cs.fontWeight,
     color: cs.color,
     // During handoff chrome is opacity:0 — derive tier opacity from slot class.
     opacity: slot.classList.contains("is-far") ? 0.55 : 1,
   };
 }
 
-function boxOf(el: Element | null | undefined): HandoffGeometry["bar"] {
+function boxOf(el: Element | null | undefined): HandoffGeometry["station"] {
   if (!el) return null;
   const r = el.getBoundingClientRect();
   return { left: r.left, top: r.top, width: r.width, height: r.height };
@@ -182,7 +199,7 @@ function measureHandoffGeometry(): HandoffGeometry | null {
     slots,
     callout: { left: callR.left, top: callR.top, width: callR.width, height: callR.height },
     month: monthGeometry(root, callR),
-    bar: boxOf(root.querySelector(".day-rail__slot.is-focus .day-rail__stamp-bar")),
+    station: boxOf(root.querySelector(".day-rail__slot.is-focus .day-rail__station")),
   };
 }
 
@@ -377,6 +394,8 @@ function onCornerClick(e: Event) {
   openCalendarFromCorner();
 }
 
+watch(viewport.calendarRequestId, openCalendarFromCorner);
+
 watch(calendarOpen, (open, wasOpen) => {
   if (open) return;
   if (!wasOpen) return;
@@ -411,6 +430,7 @@ onUnmounted(() => {
     ref="rail"
     :camera="viewport"
     :slots="slots"
+    :time-offset="timeOffset"
     :callout="focusWeekday"
     label="Day rail"
     current-aria="date"
@@ -470,7 +490,7 @@ onUnmounted(() => {
 .day-rail--handoff :deep(.day-rail__num),
 .day-rail--handoff :deep(.day-rail__month),
 .day-rail--handoff :deep(.day-rail__stamp-label),
-.day-rail--handoff :deep(.day-rail__stamp-bar),
+.day-rail--handoff :deep(.day-rail__station),
 .day-rail--handoff :deep(.day-rail__callout),
 .day-rail--handoff .day-rail__cal-corner {
   opacity: 0 !important;
@@ -482,23 +502,22 @@ onUnmounted(() => {
 .day-rail--handoff-settle :deep(.day-rail__num),
 .day-rail--handoff-settle :deep(.day-rail__month),
 .day-rail--handoff-settle :deep(.day-rail__stamp-label),
-.day-rail--handoff-settle :deep(.day-rail__stamp-bar),
+.day-rail--handoff-settle :deep(.day-rail__station),
 .day-rail--handoff-settle :deep(.day-rail__callout) {
   transition: none !important;
 }
 
 /*
  * T13: year-corner Cal entry — right triangle, bottom-right of rail.
- * Hit = exact clip-path polygon; may overlay 7th day numeral.
+ * The square fold leaves the seventh station clear on small screens.
  */
 .day-rail__cal-corner {
-  --cal-corner-size: min(52%, 100px);
   position: absolute;
   right: 0;
   bottom: 0;
   z-index: 6;
-  width: var(--cal-corner-size);
-  height: var(--cal-corner-size);
+  width: 52%;
+  aspect-ratio: 1;
   margin: 0;
   padding: 0;
   border: none;
@@ -521,10 +540,9 @@ onUnmounted(() => {
 
 .day-rail__cal-corner-year {
   position: absolute;
-  /* Bias toward hypotenuse so last two digits stay in-triangle; first may clip left. */
-  left: 58%;
-  top: 75%;
-  font-size: var(--size-rail-year);
+  left: 66%;
+  top: 66%;
+  font-size: var(--size-label);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.01em;

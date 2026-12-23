@@ -1,0 +1,29 @@
+/* The old day leaves in the same direction as the incoming day. */
+.review-day-later-enter-active,
+.review-day-earlier-enter-active {
+  --day-time: 240ms;
+}
+.review-day-later-leave-active,
+.review-day-earlier-leave-active {
+  --day-time: 160ms;
+  position: absolute;
+  inset: 0 0 auto;
+  pointer-events: none;
+}
+.review-day-later-enter-active,
+.review-day-earlier-enter-active,
+.review-day-later-leave-active,
+.review-day-earlier-leave-active {
+  --day-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  transition: opacity var(--day-time) var(--day-ease), transform var(--day-time) var(--day-ease);
+}
+.review-day-later-enter-from,
+.review-day-earlier-leave-to {
+  opacity: 0;
+  transform: translateY(20px);
+}
+.review-day-earlier-enter-from,
+.review-day-later-leave-to {
+  opacity: 0;
+  transform: translateY(-20px);
+}

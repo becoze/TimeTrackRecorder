@@ -15,7 +15,7 @@ import { buildLoadInRoster, createAxisLoadIn } from "../lib/timeline/canvasKit/a
 import type { BandSource, CanvasEntry, LaneBand } from "../lib/timeline/canvasKit/bands";
 import { readCanvasColours, type CanvasColours } from "../lib/timeline/canvasKit/colours";
 import { canvasPaper } from "../lib/timeline/canvasKit/font";
-import { paintPreviewFrame, paintPreviewWatermark } from "../lib/timeline/canvasKit/previewMarks";
+import { paintPreviewFrame, paintPreviewWatermark, previewLabelMinute } from "../lib/timeline/canvasKit/previewMarks";
 import { hitTestSpans } from "../lib/timeline/canvasKit/hitTest";
 import { columnAtSpineX } from "../lib/timeline/canvasKit/laneSnap";
 import { GUIDE_FADE_S, paintColumnEdges, paintColumnNumbers, type GuideSpec } from "../lib/timeline/canvasKit/columnGuide";
@@ -49,7 +49,7 @@ import { bendAbs, placeStation, stationOfZone, type DropCommit, type StationColu
 import type { RowFacts } from "../lib/timeline/stationTraits";
 import { MENU_LABEL_SHIFT_PX, type MenuAction } from "../lib/timeline/stationMenu";
 import { canPick, ghostPath, joinCandidates, type JoinCandidate, type JoinKind, type JoinRow } from "../lib/timeline/joinPicker";
-import type { GapRow } from "../lib/timeline/gapGhosts";
+import { gapGhosts, type GapRow, type GapGhost } from "../lib/timeline/gapGhosts";
 import { GHOST_DIM, ghostAt, paintGhostLines, paintGhostRings, type GhostPaint } from "../lib/timeline/canvasKit/joinGhosts";
 import { capsuleReach, RING_R, STACK_STEP } from "../lib/timeline/canvasKit/stationLooks";
 import { bendCentreY, distanceToPath, linePath, type Pt } from "../lib/timeline/linePath";
@@ -86,7 +86,8 @@ export interface CanvasCamera {
   syncFocusedFromScroll: () => void;
   nudgeZoom: (deltaSteps: number, anchorYInViewport?: number) => void;
   takePendingScroll: () => number | null;
-  /** A wheel notch's scroll on the camera spring (V3.4 T77 Q7). */
+  /** Home sends all wheel travel to the spring. The sandbox separates notches and touchpad coasting. */
+  wheelTravel?: (event: WheelEvent) => number;
   scrollBy: (delta: number) => void;
   /** Stop the camera: its scroll spring, a zoom step at its target (V3.4 T77 Q6). */
   stopScrollAnim: () => void;
@@ -119,6 +120,8 @@ export interface SelectedStation {
 
 /** Paint points a canvas may add to, on top of the body hooks. */
 export interface ShellHooks<R> extends BodyHooks<R> {
+  /** A matching activity under the pointer in a companion list or chart. */
+  hoveredRow?: () => number | null;
   beginFrame?: (frame: PaintFrame) => void;
   afterBand?: (frame: PaintFrame, band: LaneBand<R>) => void;
   afterBodies?: (frame: PaintFrame) => void;
@@ -774,7 +777,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   // ── Sort preview (V3.4 T67 Q23, Q24, Q31, Q37; CP-37) ───────────────────────
 
   /** The style previewed and its area: the minutes on screen when it began, fixed after (Q37). */
-  const stylePreview = shallowRef<{ id: StyleId; from: number; to: number } | null>(null);
+  const stylePreview = shallowRef<{ id: StyleId; from: number; to: number; labelMinute: number } | null>(null);
   /** The preview's columns per row, shown only: never held, written, or read by a store. */
   let previewSpans: Map<number, StationSpan> | null = null;
 
@@ -788,7 +791,9 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   function setPreview(id: StyleId | null): void {
     if (id == null && stylePreview.value == null) return;
     const range = id == null ? null : visibleRange();
-    stylePreview.value = id != null && range ? { id, ...range } : null;
+    stylePreview.value = id != null && range
+      ? { id, ...range, labelMinute: previewLabelMinute(range.from, range.to, opts.nowAbs?.()) }
+      : null;
     syncRows();
   }
 
@@ -1405,14 +1410,27 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   }
 
   /** The activities a ghost in view can depend on: a ghost, and its gap, are a day long at most. */
-  function gapRows(source: GapSource): GapRow[] {
-    const range = visibleRange();
+  function gapRows(source: GapSource, range = visibleRange()): GapRow[] {
     if (!range) return [];
     return idsAround(range, 2).flatMap((id) => {
       const span = stationSpanOf(id);
       const times = source.savedTimes(id);
       return span && times ? [{ id, span, ...times }] : [];
     });
+  }
+
+  // The list offers only the exact gap. The canvas can also offer overlapping alternatives.
+  function listGaps(midnight: number): GapGhost[] {
+    const source = opts.gaps;
+    if (!source || stylePreview.value || gapsHidden()) return [];
+    const end = midnight + DAY_MIN;
+    const rows = gapRows(source, { from: midnight, to: end });
+    return gapGhosts(rows, opts.nowAbs?.() ?? 0, source.limitMin()).filter(g =>
+      g.first && g.from.abs >= midnight && g.to.abs <= end);
+  }
+
+  async function fillGap(ghost: GapGhost) {
+    if (gaps && !stylePreview.value && !gapsHidden()) await gaps.click(ghost);
   }
 
   // ── Paint ──────────────────────────────────────────────────────────────────
@@ -1627,7 +1645,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
         moving: (id) => manip.value?.id === id || pendingSpans.has(id) || pendingColumns.has(id) || motion.coords.isTravelling(id),
         presence: (id) => motion.presenceOf(id),
         onLook: keepLook,
-        hoveredId: manip.value ? null : (hoverHit.value?.id ?? null),
+        hoveredId: manip.value ? null : (hoverHit.value?.id ?? hooks.hoveredRow?.() ?? null),
         softJoin: liveSoftJoin(),
         selectedId: opts.selectedId(),
         selectedStation: selectedStation()?.station ?? null,
@@ -1679,7 +1697,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     for (const band of bands) paintGrid(frame, band.days, opts.grid, loadIn.slot);
     paintGuide(frame);
     const sp = stylePreview.value;
-    if (sp) paintPreviewWatermark(frame, sp.from, sp.to, styleById(sp.id).name);
+    if (sp) paintPreviewWatermark(frame, sp.labelMinute, styleById(sp.id).name);
     gaps?.paint(frame, gapsHidden(), hoverGap.value);
     ghostFade = frameGhosts(frame);
     paintGhostLines(frame.ctx, lastGhosts, ghostFade, frame.c.muted); // under every Line and station (V3.4 T76 Q1)
@@ -1829,6 +1847,10 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     }
     if (camera.dayPickActive.value || prefersReducedMotion()) return;
     e.preventDefault();
+    if (camera.wheelTravel) {
+      camera.scrollBy(camera.wheelTravel(e));
+      return;
+    }
     const delta = wheelDeltaPixels(e, scrollEl.value?.clientHeight ?? 800);
     if (isWheelNotch(e)) {
       // A notch glides on the camera spring, no jump (V3.4 T77 Q7, Q8); a touchpad moves at once.
@@ -1954,6 +1976,9 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
 
   return {
     manip,
+    listGaps,
+    fillGap,
+    hoverHit,
     movingSpan,
     syncRows,
     forgetRows,

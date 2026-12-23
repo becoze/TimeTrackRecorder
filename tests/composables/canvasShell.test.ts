@@ -935,6 +935,32 @@ describe("useCanvasShell", () => {
       expect(held).toHaveLength(1);
     });
 
+    test.each([
+      [0, 0.75],
+      [2000, 0.25],
+      [undefined, 0.5],
+    ] as const)("the preview caption clears the clock and stays on its minute (Now %s)", (now, fraction) => {
+      const s = mountShell([], now == null ? {} : { nowAbs: () => now });
+      s.shell.setPreview("pack");
+      const { labelMinute, from, to } = s.shell.stylePreview.value!;
+      expect(labelMinute).toBeCloseTo(from + fraction * (to - from));
+      s.scroll.el.scrollTop += 200;
+      s.shell.startLoop();
+      runFrames(1);
+      expect(s.shell.stylePreview.value?.labelMinute).toBe(labelMinute);
+    });
+
+    test("the preview title shrinks to fit between the axis and the frame corners", () => {
+      const s = mountShell([]);
+      // The recording context measures the title at 72px. Leave 54px of usable width.
+      Object.defineProperty(s.scroll.el, "clientWidth", { value: 68 + 12 + 54 });
+      s.shell.setPreview("pack");
+      s.shell.startLoop();
+      runFrames(1);
+      const title = s.log.findIndex(line => line.startsWith("fillText(Sort preview,"));
+      expect(s.log[title - 1]).toContain("font=700 30px");
+    });
+
     test("a preview shows the style's columns and writes nothing; a press only selects; a run ends it first (T67 Q23, Q31; CP-37)", async () => {
       const rows: Row[] = [
         { id: 1, start: 300, end: 420, topic: "A", col: [2, 2] },
@@ -2026,7 +2052,25 @@ describe("station rights by row kind (V3.4 T74 A1)", () => {
   });
 
   describe("camera motion (V3.4 T77)", () => {
-    test("Q7, Q8: a wheel notch goes to the camera spring at twice its delta, no jump; a touchpad moves at once and stops the camera", () => {
+    test("Home sends wheel and touchpad steps to one spring, with native scrolling for reduced motion", async () => {
+      const { useTimelineViewport } = await import("../../src/composables/useTimelineViewport");
+      const viewport = useTimelineViewport();
+      const scrollBy = vi.fn();
+      const s = mountShell([], {
+        camera: { ...viewport, scrollBy, syncFocusedFromScroll: viewport.syncFocusedDateFromScroll },
+      });
+      s.scroll.wheel(100);
+      expect(scrollBy).not.toHaveBeenCalled();
+      setSettingsReduceMotion(false);
+      s.scroll.wheel(100);
+      s.scroll.wheel(-5);
+      s.scroll.wheel(3, 1);
+      expect(scrollBy.mock.calls.slice(0, 2)).toEqual([[120], [-6]]);
+      expect(scrollBy.mock.calls[2][0]).toBeCloseTo(122.4);
+      expect(s.scroll.el.scrollTop).toBe(0);
+    });
+
+    test("sandbox: a wheel notch goes to the camera spring at twice its delta, no jump; a touchpad moves at once and stops the camera", () => {
       setSettingsReduceMotion(false);
       const s = mountShell([]);
       s.scroll.wheel(100);
@@ -2096,6 +2140,26 @@ describe("gap ghosts (V3.4 T80)", () => {
   const dots = (s: Parameters<typeof painted>[0]) => painted(s).filter(isDot).length;
   const pill = (s: Parameters<typeof painted>[0]) => painted(s).find((l) => l.startsWith("fillText(t160 – t280,"));
   const REST = 20; // 250 px of dots, 13 px apart
+
+  test("the journey has one action per empty stretch and uses the canvas's saved endpoints", async () => {
+    const s = mountHome();
+    const [gap] = s.shell.listGaps(0);
+    expect([gap.from.id, gap.to.id, gap.first]).toEqual([1, 2, true]);
+    expect(s.shell.listGaps(1440)).toEqual([]);
+    s.shell.setPreview("pack");
+    expect(s.shell.listGaps(0)).toEqual([]);
+    await s.shell.fillGap(gap);
+    expect(s.clicked).toEqual([]);
+    s.shell.setPreview(null);
+    await s.shell.fillGap(gap);
+    expect(s.clicked).toEqual(["end-1 > start-2"]);
+  });
+
+  test("the journey respects the gap limit, excludes cross-day gaps and stays off in the sandbox", () => {
+    expect(mountHome([A, B], { nowAbs: () => 150 }).shell.listGaps(0)).toEqual([]);
+    expect(mountHome([{ ...A, start: 1350, end: 1410 }], { nowAbs: () => 1460 }).shell.listGaps(0)).toEqual([]);
+    expect(mountShell([A, B]).shell.listGaps(0)).toEqual([]);
+  });
 
   test("Q5: Home's alone: the sandbox gives none; Off gives none", () => {
     expect(dots(mountHome())).toBe(REST);

@@ -73,7 +73,7 @@ onUnmounted(() => {
   justify-content: center;
   gap: 0;
   color: var(--timeline-now-clock);
-  font-size: clamp(3.5rem, 28cqi, 12rem);
+  font-size: var(--size-now-clock);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;

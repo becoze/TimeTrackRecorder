@@ -15,11 +15,13 @@ import {
 
 const MIN_PANE_PX = 304;
 
-defineProps<{
+const props = defineProps<{
   /** Accessible name of the gutter, e.g. "Resize timeline and review". */
   gutterLabel: string;
   /** The info pane's content as a soft block (Home, V3.4 T59 Q16). */
   soft?: boolean;
+  /** On Home, compacting the activity list gives the reclaimed width to the map. */
+  keepInfo?: boolean;
 }>();
 
 const { effectiveReduce } = useReduceMotion();
@@ -31,6 +33,7 @@ const infoCssVars = infoPaneTransitionCssVars();
 const rootRef = ref<HTMLElement | null>(null);
 /** The main slot (pane + gutter); null = equal halves (CSS) until the first drag. */
 const leftSlotPx = ref<number | null>(null);
+let infoWidth = 0;
 const dragging = ref(false);
 
 function clampLeft(px: number, containerW: number): number {
@@ -49,6 +52,7 @@ function onGutterPointerDown(e: PointerEvent) {
   // + one gap: a press anywhere on the gutter keeps the slot it ends.
   const onMove = (ev: PointerEvent) => {
     leftSlotPx.value = clampLeft(ev.clientX - rect.left + GAP_PX, rect.width);
+    infoWidth = rect.width - leftSlotPx.value;
   };
   const onUp = () => {
     dragging.value = false;
@@ -66,7 +70,8 @@ function onWindowResize() {
   const root = rootRef.value;
   const left = leftSlotPx.value;
   if (!root || left == null) return;
-  leftSlotPx.value = clampLeft(left, root.getBoundingClientRect().width);
+  const width = root.getBoundingClientRect().width;
+  leftSlotPx.value = clampLeft(props.keepInfo ? width - infoWidth : left, width);
 }
 
 const mainPaneStyle = computed(() => {
@@ -75,13 +80,9 @@ const mainPaneStyle = computed(() => {
   return { flex: `0 0 ${px}`, width: px };
 });
 
-onMounted(() => {
-  window.addEventListener("resize", onWindowResize);
-});
-
-onUnmounted(() => {
-  window.removeEventListener("resize", onWindowResize);
-});
+const resize = new ResizeObserver(onWindowResize);
+onMounted(() => { if (rootRef.value) resize.observe(rootRef.value); });
+onUnmounted(() => resize.disconnect());
 </script>
 
 <template>
@@ -134,7 +135,7 @@ onUnmounted(() => {
 
 /* Equal halves until the first drag: the main slot is half the width, rounded down to a line. */
 .pane-main {
-  flex: 0 0 calc(round(down, 50%, var(--grid)) - var(--gap));
+  flex: 0 0 calc(round(down, 100% - var(--info-width, 50%), var(--grid)) - var(--gap));
   min-width: calc(var(--pane-min) - var(--gap));
   display: flex;
   flex-direction: column;

@@ -1,7 +1,7 @@
 // Day rail slots and the camera a rail drives (V3.3 T42). One rail component shows either
 // axis: Home's dates or the sandbox's Day 1–7; the slots are its only data difference.
 import type { Ref } from "vue";
-import { addDays, parseLocalDate } from "./timeMath";
+import { addDays, daysBetween, formatLocalDate, MINUTES_PER_DAY, minutesOfDay, parseLocalDate } from "./timeMath";
 
 /** Days shown either side of the focus (7 slots). */
 export const RAIL_RADIUS = 3;
@@ -38,7 +38,18 @@ export function railMonth(iso: string): string {
   return parseLocalDate(iso).toLocaleDateString("en-US", { month: "short" });
 }
 
-/** Home: the dates around the focus, "05" with the month under every 1st and on the focus's stamp. */
+/** Home's clock is measured in local days from the selected station. Each midnight begins a new interval. */
+export function railTimeOffset(focusIso: string, now: Date): number {
+  return daysBetween(focusIso, formatLocalDate(now)) + minutesOfDay(now) / MINUTES_PER_DAY;
+}
+
+/** Seven centred stations with a full day at each end. Follow the fractional drag and return spring. */
+export function elapsedRailFraction(timeOffset: number, slide: number): number {
+  const intervals = 2 * (RAIL_RADIUS + 1);
+  return Math.max(0, Math.min(1, 0.5 + (timeOffset - slide) / intervals));
+}
+
+/** Home: the dates around the focus, with the month under every 1st and above it when focused. */
 export function dateRailSlots(focusIso: string): RailSlot<string>[] {
   const slots: RailSlot<string>[] = [];
   for (let offset = -RAIL_RADIUS; offset <= RAIL_RADIUS; offset++) {
@@ -48,8 +59,8 @@ export function dateRailSlots(focusIso: string): RailSlot<string>[] {
       key: iso,
       offset,
       value: iso,
-      label: String(d.getDate()).padStart(2, "0"),
-      sub: d.getDate() === 1 ? d.toLocaleDateString("en-GB", { month: "short" }) : null,
+      label: String(d.getDate()),
+      sub: d.getDate() === 1 ? railMonth(iso) : null,
       stamp: railMonth(iso),
       aria: iso,
     });

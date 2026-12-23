@@ -1,20 +1,20 @@
 {
   "coverage": {
     "lines": {
-      "pct": 94.17,
-      "uncovered": 477
+      "pct": 94.63,
+      "uncovered": 449
     },
     "statements": {
-      "pct": 93.08,
-      "uncovered": 681
+      "pct": 93.58,
+      "uncovered": 646
     },
     "branches": {
-      "pct": 88.34,
+      "pct": 88.84,
       "uncovered": 588
     },
     "functions": {
-      "pct": 95.28,
-      "uncovered": 112
+      "pct": 95.77,
+      "uncovered": 103
     }
   },
   "duplication": {
@@ -23,7 +23,7 @@
     "clones": 6
   },
   "rawColours": 3,
-  "rawType": 9,
+  "rawType": 7,
   "rawCorners": 2,
   "rawSpacing": 20,
   "rawIcons": 2

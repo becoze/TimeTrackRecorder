@@ -1,0 +1,10 @@
+.btn {
+  background: var(--color-bg);
+  color: var(--color-text);
+  border-radius: var(--radius-control);
+  height: var(--control-h);
+  padding: 0 var(--u-1);
+  cursor: pointer;
+  font: inherit;
+  corner-shape: var(--corner-shape);
+}

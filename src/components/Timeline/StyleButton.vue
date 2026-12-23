@@ -14,14 +14,12 @@ import { previewOf, runStyle, setStylePreview, useLastStyle } from "../../compos
 import { overlayOwnsKeys } from "../../composables/keyGuard";
 import { useReduceMotion } from "../../composables/useReduceMotion";
 import { styleById, stylesOf, type StyleId, type StyleKind } from "../../lib/timeline/canvasStyles";
-import { toastMotionCssVars } from "../../lib/motion/toastMotion";
 
 const props = defineProps<{ kind: StyleKind; historyKey: string }>();
 
 const { lastStyle, setLastStyle } = useLastStyle(props.kind);
 const { effectiveReduce } = useReduceMotion();
 const open = ref(false);
-const motionVars = toastMotionCssVars();
 
 const TOPIC: Record<StyleKind, string> = { sort: "Sort", curve: "Curve" };
 const GLYPH: Record<StyleId, IconName> = {
@@ -85,7 +83,6 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
         class="pop"
         role="menu"
         :aria-label="`${TOPIC[kind]} styles`"
-        :style="motionVars"
         @close="open = false"
       >
         <p class="head-row">

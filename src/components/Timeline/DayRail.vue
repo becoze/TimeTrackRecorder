@@ -3,7 +3,7 @@
 // wheel / drag into day-pick, release coast, recenter, focus callout and mount load-in. A rail
 // differs only by its options: its camera, slots, callout and labels; Home layers its calendar
 // on top through the `overlay` slot.
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref } from "vue";
 import {
   COAST_RATE_PAGE,
   DAY_PICK_DWELL_MS,
@@ -14,7 +14,7 @@ import {
 import { prefersReducedMotion } from "../../lib/timeline/spring";
 import { railLoadIn, railLoadInCssVars } from "../../lib/motion/railLoadIn";
 import { DAY_VIEWPORTS_AT_100 } from "../../lib/timeline/timeMath";
-import { RAIL_RADIUS, type RailCamera, type RailSlot } from "../../lib/timeline/railSlots";
+import { elapsedRailFraction, RAIL_RADIUS, type RailCamera, type RailSlot } from "../../lib/timeline/railSlots";
 
 const SLOT_COUNT = RAIL_RADIUS * 2 + 1;
 /** Pixels of wheel delta ≈ one day of browse progress (T09 seamless). */
@@ -27,6 +27,8 @@ const props = withDefaults(
   defineProps<{
     camera: RailCamera<V>;
     slots: RailSlot<V>[];
+    /** Home's local time, in days from the focused date. The group rail has no clock. */
+    timeOffset?: number;
     /** Text in the focus callout (Home: weekday; Group: "Day 3"). */
     callout: string;
     label: string;
@@ -69,6 +71,8 @@ const railRecenter = createRailRecenter((value, active) => {
 });
 
 const picking = computed(() => props.camera.dayPickActive.value);
+const dated = computed(() => props.timeOffset != null);
+const todayOffset = computed(() => Math.floor(props.timeOffset ?? 0));
 
 function liveRailFrac(): number {
   const p = props.camera.dayBrowseProgress.value;
@@ -85,6 +89,8 @@ const railTrackStyle = computed(() => ({
   transform: `translate3d(0, calc(${railFrac.value} * -100% / ${SLOT_COUNT}), 0)`,
 }));
 
+const elapsed = computed(() => elapsedRailFraction(props.timeOffset ?? 0, railFrac.value));
+
 const railRootStyle = computed(() => ({
   "--day-rail-slot-count": SLOT_COUNT,
   ...railMotionVars,
@@ -100,10 +106,9 @@ function distClass(offset: number): string {
 
 function measureFocusSlotHeight(): number {
   const root = railEl.value;
-  if (!root) return props.camera.viewportHeight.value / SLOT_COUNT;
-  const focus = root.querySelector(".day-rail__slot.is-focus") as HTMLElement | null;
-  if (focus && focus.clientHeight > 0) return focus.clientHeight;
-  return root.clientHeight / SLOT_COUNT;
+  const focus = root?.querySelector(".day-rail__slot.is-focus") as HTMLElement | null;
+  if (focus && focus.clientHeight > 0) return dated.value ? focus.getBoundingClientRect().height : focus.clientHeight;
+  return (root?.clientHeight ?? props.camera.viewportHeight.value) / (dated.value ? SLOT_COUNT + 1 : SLOT_COUNT);
 }
 
 function targetDayPickZoom(): number {
@@ -155,6 +160,16 @@ function onSelect(value: V) {
   }
   if (props.isFocus(value)) return;
   props.jumpTo(value);
+}
+
+function onDateKey(event: KeyboardEvent) {
+  if (!dated.value || props.blocked() || picking.value || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+  const day = props.slots[RAIL_RADIUS + (event.key === "ArrowUp" ? -1 : 1)]?.value;
+  if (day == null) return;
+  event.preventDefault();
+  onSelect(day);
+  void nextTick(() => railEl.value?.querySelector<HTMLButtonElement>(".day-rail__day[aria-current]")?.focus({ preventScroll: true }));
 }
 
 function onWheel(e: WheelEvent) {
@@ -264,6 +279,7 @@ defineExpose({ railEl, cancelPickCoast });
       {
         'is-dragging': dragging,
         'is-picking': picking,
+        'day-rail--dates': dated,
         'day-rail--load-in': loadInArmed,
         'day-rail--load-in-play': loadInPlay,
       },
@@ -281,12 +297,18 @@ defineExpose({ railEl, cancelPickCoast });
   >
     <div class="day-rail__body">
       <div class="day-rail__clip">
+        <div v-if="dated" class="day-rail__line" aria-hidden="true">
+          <div class="day-rail__elapsed" :style="{ height: elapsed * 100 + '%' }" />
+        </div>
         <div class="day-rail__track" :style="railTrackStyle">
           <div
             v-for="slot in slots"
             :key="slot.key"
             class="day-rail__slot"
-            :class="distClass(slot.offset)"
+            :class="[distClass(slot.offset), {
+              'is-today': dated && slot.offset === todayOffset,
+              'is-future': dated && slot.offset > todayOffset,
+            }]"
             :style="{ '--rail-slot-i': slot.offset + RAIL_RADIUS }"
           >
             <button
@@ -295,7 +317,9 @@ defineExpose({ railEl, cancelPickCoast });
               class="day-rail__day"
               :aria-current="slot.offset === 0 ? currentAria : undefined"
               :aria-label="slot.aria"
+              :title="dated ? slot.aria : undefined"
               @click.stop="onSelect(slot.value)"
+              @keydown="onDateKey"
             >
               <!-- Wrap sizes to numeral only so glyph centre = slot mid = noon (T12 follow-up).
                    The stamp's label and bar hang outside it and show on the focus (V3.2 T29). -->
@@ -303,8 +327,10 @@ defineExpose({ railEl, cancelPickCoast });
                 <span v-if="slot.stamp" class="day-rail__stamp-label">{{ slot.stamp }}</span>
                 <span class="day-rail__num">{{ slot.label }}</span>
                 <span v-if="slot.sub" class="day-rail__month">{{ slot.sub }}</span>
-                <span class="day-rail__stamp-bar" aria-hidden="true"></span>
+                <span v-if="!dated" class="day-rail__stamp-bar" aria-hidden="true"></span>
+                <span v-else-if="slot.offset === 0" class="day-rail__callout" aria-hidden="true">{{ callout }}</span>
               </span>
+              <span v-if="dated" class="day-rail__station" aria-hidden="true"></span>
             </button>
           </div>
         </div>
@@ -312,7 +338,7 @@ defineExpose({ railEl, cancelPickCoast });
     </div>
 
     <!-- Full-rail mid = canvas noon. -->
-    <div class="day-rail__centre" aria-hidden="true">
+    <div v-if="!dated" class="day-rail__centre" aria-hidden="true">
       <div class="day-callout day-rail__callout">{{ callout }}</div>
     </div>
 
@@ -535,6 +561,126 @@ defineExpose({ railEl, cancelPickCoast });
   top: 50%;
   transform: translate(calc(-100% + var(--callout-tip)), -50%);
   pointer-events: none;
+}
+
+/* Home only. Seven stations one eighth of a panel apart, leaving a full day
+   after the last station. Moving the whole track keeps the camera's slot
+   measurement, fractional translation and the noon positions in agreement. */
+.day-rail--dates {
+  --day-rail-width: calc(92px + var(--gap));
+  --day-rail-bg: var(--white);
+  --rail-stop-right: calc(var(--u-2) - 3px);
+  --rail-elapsed: color-mix(in srgb, var(--ink) 44%, var(--grey));
+  --rail-paper: var(--day-rail-bg);
+  --rail-stamp-x: 0px;
+  --tracking-rail-focus: -0.025em;
+  --size-rail-focus: calc(var(--rail-u) * 2.875);
+  --lh-rail-focus: calc(var(--size-rail-focus) * 0.83);
+}
+
+@media (max-width: 1119px) {
+  .day-rail--dates {
+    --day-rail-width: calc(88px + var(--gap));
+    --size-rail-focus: calc(var(--rail-u) * 2.75);
+  }
+}
+
+.day-rail--dates .day-rail__track {
+  top: 6.25%;
+  height: 87.5%;
+}
+
+.day-rail__line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: var(--rail-stop-right);
+  transform: translateX(50%);
+  width: 2px;
+  background: color-mix(in srgb, var(--grey) 20%, var(--rail-paper));
+  pointer-events: none;
+}
+
+.day-rail__elapsed {
+  background: var(--rail-elapsed);
+}
+
+.day-rail--dates .day-rail__day {
+  position: relative;
+  padding-right: var(--u-3);
+  outline-offset: -3px;
+}
+
+.day-rail__station {
+  position: absolute;
+  top: 50%;
+  right: var(--rail-stop-right);
+  transform: translate(50%, -50%);
+  width: var(--u-1);
+  height: var(--u-1);
+  border-radius: 50%;
+  background: var(--rail-elapsed);
+}
+
+.is-future .day-rail__station {
+  background: color-mix(in srgb, var(--grey) 40%, var(--rail-paper));
+}
+
+.is-today .day-rail__station {
+  background: var(--day-rail-num-focus);
+}
+
+.is-focus .day-rail__station {
+  width: var(--u-2);
+  height: var(--u-2);
+  border: 4px solid var(--color-mark);
+  background: var(--rail-paper);
+}
+
+.day-rail--dates .day-rail__slot {
+  --rail-tone: color-mix(in srgb, var(--grey) 80%, var(--ink));
+}
+
+.day-rail--dates .is-future {
+  --rail-tone: color-mix(in srgb, var(--grey) 86%, var(--rail-paper));
+}
+
+.day-rail--dates .is-near .day-rail__num {
+  color: var(--rail-tone);
+}
+
+.day-rail--dates .is-mid .day-rail__num,
+.day-rail--dates .is-far .day-rail__num {
+  font-weight: 400;
+  color: color-mix(in srgb, var(--rail-tone) 62%, var(--rail-paper));
+}
+
+.day-rail--dates .day-rail__day:is(:hover, :focus-visible) .day-rail__num {
+  color: var(--color-mark);
+  opacity: 1;
+}
+
+.day-rail--dates .day-rail__callout,
+.day-rail--dates .day-rail__stamp-label {
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: var(--size-label);
+  font-weight: 700;
+  letter-spacing: var(--tracking-label);
+  white-space: nowrap;
+  text-transform: uppercase;
+}
+
+.day-rail--dates .day-rail__callout {
+  top: 100%;
+  margin-top: var(--rail-stamp-gap);
+  color: var(--color-mark);
+}
+
+/* On the 1st the month moves above the focus. Other months rise into place
+   during the calendar flight, then fade once the chosen day has landed. */
+.day-rail--dates:not(.day-rail--handoff-settle) .is-focus:not(:has(.day-rail__month)) .day-rail__stamp-label {
+  opacity: 0;
 }
 
 /* T12: mount load-in — knobs in lib/motion/railLoadIn.ts */

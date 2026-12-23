@@ -1,3 +1,5 @@
+import { setCanvasPaper } from "./font";
+
 /** Canvas colour → design token. Colours come only from tokens (V3.3 T41, CQ-3.7). */
 export const CANVAS_TOKENS = {
   bg: "--color-bg",
@@ -28,5 +30,6 @@ export function readCanvasColours(): CanvasColours | null {
     if (!value) return null;
     colours[key as keyof CanvasColours] = value;
   }
+  setCanvasPaper(colours.surface);
   return colours;
 }

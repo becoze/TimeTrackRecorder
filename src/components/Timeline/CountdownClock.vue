@@ -64,7 +64,7 @@ defineProps<{
   align-items: center;
   justify-content: center;
   max-width: 100%;
-  font-size: clamp(6rem, 12cqi, 5.5rem);
+  font-size: var(--size-countdown);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
