@@ -267,6 +267,72 @@ function settle(cam: Parameters<typeof land>[0], onFrame?: () => void) {
 }
 
 describe("Home navigation", () => {
+  test("crossing midnight changes the date immediately and slides the rail for 280 milliseconds", async () => {
+    const { home } = await fresh(false);
+    home.setViewportHeight(1000);
+    home.jumpToDate("2026-09-15", 720);
+    const noon = home.takePendingScroll()!;
+    home.setScrollTop(noon - 3001);
+    home.syncFocusedDateFromScroll();
+    expect(home.reviewDate.value).toBe("2026-09-14");
+    expect(home.railSlide.value).toBe(1);
+    runFrames(6);
+    expect(home.railSlide.value).toBeCloseTo(0.42248, 5);
+    runFrames(11);
+    expect(home.railSlide.value).toBeGreaterThan(0);
+    runFrames();
+    expect([home.railSlide.value, frames.size]).toEqual([0, 0]);
+  });
+
+  test("reversing or scrolling further starts at the visible date without queuing slides", async () => {
+    const { home } = await fresh(false);
+    home.setViewportHeight(1000);
+    home.jumpToDate("2026-09-15", 720);
+    const noon = home.takePendingScroll()!;
+    for (const days of [1, 0, -1, -2, -1]) {
+      const before = Number(home.focusedDate.value.slice(-2)) + home.railSlide.value;
+      home.setScrollTop(noon + days * 6000);
+      home.syncFocusedDateFromScroll();
+      expect(15 + days + home.railSlide.value).toBeCloseTo(before, 8);
+      expect(frames.size).toBe(1);
+      runFrames(4);
+    }
+    runFrames(18);
+    expect([home.focusedDate.value, home.railSlide.value, frames.size]).toEqual(["2026-09-14", 0, 0]);
+  });
+
+  test("a direct pick cancels the slide and reduced motion skips it", async () => {
+    for (const reduced of [false, true]) {
+      const { home } = await fresh(reduced);
+      home.setViewportHeight(1000);
+      home.jumpToDate("2026-09-15", 720);
+      home.setScrollTop(home.takePendingScroll()! + 3001);
+      home.syncFocusedDateFromScroll();
+      expect(home.railSlide.value).toBe(reduced ? 0 : -1);
+      home.jumpToDate("2026-09-17", 720);
+      expect([home.railSlide.value, frames.size]).toEqual([0, 0]);
+    }
+  });
+
+  test("direct rail browsing takes over, and a distant scroll never plays days in sequence", async () => {
+    const { home } = await fresh(false);
+    home.setViewportHeight(1000);
+    home.jumpToDate("2026-09-15", 720);
+    const noon = home.takePendingScroll()!;
+    home.setScrollTop(noon + 60000);
+    home.syncFocusedDateFromScroll();
+    expect([home.focusedDate.value, home.railSlide.value]).toEqual(["2026-09-25", 0]);
+    home.setScrollTop(noon + 54000);
+    home.syncFocusedDateFromScroll();
+    runFrames(3);
+    expect(home.railSlide.value).toBeGreaterThan(0);
+    home.enterDayPick(2);
+    expect(home.railSlide.value).toBe(0);
+    home.nudgeDayBrowse(1.25);
+    runUntilIdle();
+    expect([home.focusedDate.value, home.railSlide.value]).toEqual(["2026-09-25", 0]);
+  });
+
   test("calendar jumps show only the requested review day while the rail follows the canvas", async () => {
     const { home } = await fresh(false);
     home.jumpToDate("2026-09-22", 720);
@@ -276,6 +342,7 @@ describe("Home navigation", () => {
     settle(home, () => {
       home.syncFocusedDateFromScroll();
       rail.add(home.focusedDate.value);
+      expect(home.railSlide.value).toBe(0);
       expect(home.reviewDate.value).toBe("2026-09-15");
     });
     expect(rail.size).toBeGreaterThan(2);

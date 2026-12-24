@@ -1,7 +1,7 @@
 // Day rail slots and the camera a rail drives (V3.3 T42). One rail component shows either
 // axis: Home's dates or the sandbox's Day 1–7; the slots are its only data difference.
 import type { Ref } from "vue";
-import { addDays, daysBetween, formatLocalDate, MINUTES_PER_DAY, minutesOfDay, parseLocalDate } from "./timeMath";
+import { addDays, daysBetween, formatLocalDate, formatWeekdayShort, MINUTES_PER_DAY, minutesOfDay, parseLocalDate } from "./timeMath";
 
 /** Days shown either side of the focus (7 slots). */
 export const RAIL_RADIUS = 3;
@@ -17,11 +17,13 @@ export interface RailSlot<V> {
   sub: string | null;
   /** Label above the number while the day is focused, the stamp's (Home: its 3-letter month; Group: none). */
   stamp: string | null;
+  weekday?: string;
   aria: string;
 }
 
 /** What a rail needs from its camera (both cameras provide it). */
 export interface RailCamera<V> {
+  railSlide?: Readonly<Ref<number>>;
   dayPickActive: Readonly<Ref<boolean>>;
   dayBrowseProgress: Readonly<Ref<number>>;
   viewportHeight: Readonly<Ref<number>>;
@@ -49,10 +51,12 @@ export function elapsedRailFraction(timeOffset: number, slide: number): number {
   return Math.max(0, Math.min(1, 0.5 + (timeOffset - slide) / intervals));
 }
 
-/** Home: the dates around the focus, with the month under every 1st and above it when focused. */
-export function dateRailSlots(focusIso: string): RailSlot<string>[] {
+/** Keep the departing dates until they leave the view. The seven regular slots never resize. */
+export function dateRailSlots(focusIso: string, extra = 0): RailSlot<string>[] {
   const slots: RailSlot<string>[] = [];
-  for (let offset = -RAIL_RADIUS; offset <= RAIL_RADIUS; offset++) {
+  const first = -RAIL_RADIUS + Math.min(0, extra);
+  const last = RAIL_RADIUS + Math.max(0, extra);
+  for (let offset = first; offset <= last; offset++) {
     const iso = addDays(focusIso, offset);
     const d = parseLocalDate(iso);
     slots.push({
@@ -62,6 +66,7 @@ export function dateRailSlots(focusIso: string): RailSlot<string>[] {
       label: String(d.getDate()),
       sub: d.getDate() === 1 ? railMonth(iso) : null,
       stamp: railMonth(iso),
+      weekday: extra || !offset ? formatWeekdayShort(iso) : undefined,
       aria: iso,
     });
   }

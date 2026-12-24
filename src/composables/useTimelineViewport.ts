@@ -1,6 +1,8 @@
 import { computed, ref, type ComputedRef, type Ref } from "vue";
 import { createCameraCore } from "./useCameraCore";
+import { createRailSlide } from "../lib/motion/railSlide";
 import { homeWheelTravel } from "../lib/timeline/inertialCoast";
+import { RAIL_RADIUS } from "../lib/timeline/railSlots";
 import { jumpOvershoot, navigationSpring, type SpringConfig } from "../lib/timeline/spring";
 import {
   absoluteY,
@@ -25,6 +27,8 @@ export const TOTAL_DAYS = DAYS_BEFORE + 1 + DAYS_AFTER;
 export interface TimelineViewport {
   originDate: Ref<string>;
   focusedDate: Ref<string>;
+  /** Visual distance in days from the focused date to the fixed ring during a canvas scroll. */
+  railSlide: Readonly<Ref<number>>;
   /** Show a jump's destination once while the day rail follows the moving canvas. */
   reviewDate: ComputedRef<string>;
   zoomPercent: Ref<number>;
@@ -96,6 +100,8 @@ function createViewport(): TimelineViewport {
   const today = todayLocal();
   const originDate = ref(addDays(today, -DAYS_BEFORE));
   const focusedDate = ref(today);
+  const railSlide = ref(0);
+  const slide = createRailSlide((offset) => { railSlide.value = offset; });
   const landing = ref<{ date: string; forward: boolean } | null>(null);
   const reviewDate = computed(() => landing.value?.date ?? focusedDate.value);
   const calendarRequestId = ref(0);
@@ -132,6 +138,7 @@ function createViewport(): TimelineViewport {
   }
 
   function jumpToDate(isoDate: string, minutes = 0) {
+    slide.stop();
     nowLanding = null;
     core.stopScrollAnim();
     ensureDateInStrip(isoDate);
@@ -141,6 +148,7 @@ function createViewport(): TimelineViewport {
 
   /** Speed tracks remaining distance each frame. */
   function animateJumpToDate(isoDate: string, minutes = 0) {
+    slide.stop();
     nowLanding = null;
     core.stopScrollAnim();
     // Measure time before a distant jump moves the strip, and before midnight's top pin.
@@ -183,6 +191,7 @@ function createViewport(): TimelineViewport {
     browseY: (p): number => (p + 0.5) * dayHeightPx(core.zoomPercent.value, core.viewportHeight.value),
     focusIndex: () => daysBetween(originDate.value, focusedDate.value),
     focusDay: (i) => {
+      slide.stop();
       const iso = addDays(originDate.value, i);
       ensureDateInStrip(iso);
       if (focusedDate.value !== iso) focusedDate.value = iso;
@@ -197,9 +206,16 @@ function createViewport(): TimelineViewport {
       }
       const minDate = originDate.value;
       const maxDate = lastDate();
-      if (date < minDate) focusedDate.value = minDate;
-      else if (date > maxDate) focusedDate.value = maxDate;
-      else focusedDate.value = date;
+      let next = date;
+      if (date < minDate) next = minDate;
+      else if (date > maxDate) next = maxDate;
+      if (next === focusedDate.value) return;
+      // Rebase the visible position on the new day, including a reversal mid-slide.
+      const from = railSlide.value - daysBetween(focusedDate.value, next);
+      // A distant jump has no shared stops. Never build a track of all the intervening days.
+      if (end || core.zoomTarget.value !== core.zoomPercent.value || Math.abs(from) > 2 * RAIL_RADIUS) slide.stop();
+      else slide.start(from);
+      focusedDate.value = next;
     },
     targetOf: (dayIndex) => addDays(originDate.value, dayIndex),
     focusTarget: () => focusedDate.value,
@@ -252,6 +268,7 @@ function createViewport(): TimelineViewport {
   return {
     originDate,
     focusedDate,
+    railSlide,
     reviewDate,
     zoomPercent: core.zoomPercent,
     zoomTarget: core.zoomTarget,
@@ -287,6 +304,7 @@ function createViewport(): TimelineViewport {
     },
     noteCanvasAtNow,
     clearCanvasAtNow: () => {
+      slide.stop();
       atNow = false;
       nowLanding = null;
       followToken += 1;

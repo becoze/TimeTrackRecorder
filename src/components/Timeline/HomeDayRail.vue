@@ -18,7 +18,7 @@ import {
   CAL_CORNER_YEAR_SPRING,
   calCornerMotion,
 } from "../../lib/motion/calCorner";
-import { formatLocalDate, formatWeekdayShort, parseLocalDate } from "../../lib/timeline/timeMath";
+import { formatLocalDate, parseLocalDate } from "../../lib/timeline/timeMath";
 import { dateRailSlots, RAIL_RADIUS, railTimeOffset } from "../../lib/timeline/railSlots";
 
 const SLOT_COUNT = RAIL_RADIUS * 2 + 1;
@@ -68,8 +68,8 @@ const yearYSpring = new SpringValue(0, CAL_CORNER_YEAR_SPRING);
 const yearOpSpring = new SpringValue(1, CAL_CORNER_YEAR_SPRING);
 const smudgeRSpring = new SpringValue(0, CAL_CORNER_SMUDGE_SPRING);
 
-const slots = computed(() => dateRailSlots(focusedDate.value));
-const focusWeekday = computed(() => formatWeekdayShort(focusedDate.value));
+const extraDays = computed(() => Math.sign(viewport.railSlide.value) * Math.ceil(Math.abs(viewport.railSlide.value)));
+const slots = computed(() => dateRailSlots(focusedDate.value, extraDays.value));
 const railClasses = computed(() => ({
   "day-rail--handoff": handoffActive.value,
   "day-rail--handoff-settle": handoffSettling.value,
@@ -431,7 +431,6 @@ onUnmounted(() => {
     :camera="viewport"
     :slots="slots"
     :time-offset="timeOffset"
-    :callout="focusWeekday"
     label="Day rail"
     current-aria="date"
     :classes="railClasses"

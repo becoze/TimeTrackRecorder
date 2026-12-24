@@ -4,6 +4,7 @@
 // differs only by its options: its camera, slots, callout and labels; Home layers its calendar
 // on top through the `overlay` slot.
 import { computed, nextTick, onMounted, onUnmounted, ref } from "vue";
+import { useReduceMotion } from "../../composables/useReduceMotion";
 import {
   COAST_RATE_PAGE,
   DAY_PICK_DWELL_MS,
@@ -29,8 +30,8 @@ const props = withDefaults(
     slots: RailSlot<V>[];
     /** Home's local time, in days from the focused date. The group rail has no clock. */
     timeOffset?: number;
-    /** Text in the focus callout (Home: weekday; Group: "Day 3"). */
-    callout: string;
+    /** The group rail's fixed callout. Home's weekday travels with its date. */
+    callout?: string;
     label: string;
     currentAria: "date" | "true";
     isFocus: (value: V) => boolean;
@@ -71,6 +72,8 @@ const railRecenter = createRailRecenter((value, active) => {
 });
 
 const picking = computed(() => props.camera.dayPickActive.value);
+const { effectiveReduce } = useReduceMotion();
+const slide = computed(() => props.camera.railSlide?.value ?? 0);
 const dated = computed(() => props.timeOffset != null);
 const todayOffset = computed(() => Math.floor(props.timeOffset ?? 0));
 
@@ -80,6 +83,7 @@ function liveRailFrac(): number {
 }
 
 const railFrac = computed(() => {
+  if (slide.value) return slide.value;
   if (railCentering.value) return railCenter.value;
   if (!picking.value) return 0;
   return liveRailFrac();
@@ -165,7 +169,8 @@ function onSelect(value: V) {
 function onDateKey(event: KeyboardEvent) {
   if (!dated.value || props.blocked() || picking.value || event.altKey || event.ctrlKey || event.metaKey) return;
   if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-  const day = props.slots[RAIL_RADIUS + (event.key === "ArrowUp" ? -1 : 1)]?.value;
+  const direction = event.key === "ArrowUp" ? -1 : 1;
+  const day = props.slots.find((slot) => slot.offset === direction)?.value;
   if (day == null) return;
   event.preventDefault();
   onSelect(day);
@@ -279,6 +284,8 @@ defineExpose({ railEl, cancelPickCoast });
       {
         'is-dragging': dragging,
         'is-picking': picking,
+        'is-sliding': slide !== 0,
+        'day-rail--instant': dated && effectiveReduce,
         'day-rail--dates': dated,
         'day-rail--load-in': loadInArmed,
         'day-rail--load-in-play': loadInPlay,
@@ -300,6 +307,7 @@ defineExpose({ railEl, cancelPickCoast });
         <div v-if="dated" class="day-rail__line" aria-hidden="true">
           <div class="day-rail__elapsed" :style="{ height: elapsed * 100 + '%' }" />
         </div>
+        <span v-if="slide" class="day-rail__station day-rail__ring" aria-hidden="true"></span>
         <div class="day-rail__track" :style="railTrackStyle">
           <div
             v-for="slot in slots"
@@ -308,14 +316,19 @@ defineExpose({ railEl, cancelPickCoast });
             :class="[distClass(slot.offset), {
               'is-today': dated && slot.offset === todayOffset,
               'is-future': dated && slot.offset > todayOffset,
+              'is-extra': Math.abs(slot.offset) > RAIL_RADIUS,
             }]"
-            :style="{ '--rail-slot-i': slot.offset + RAIL_RADIUS }"
+            :style="{
+              '--rail-slot-i': slot.offset + RAIL_RADIUS,
+              '--distance': slide ? Math.abs(slot.offset - slide) : undefined,
+            }"
           >
             <button
               v-if="slot.value != null"
               type="button"
               class="day-rail__day"
               :aria-current="slot.offset === 0 ? currentAria : undefined"
+              :tabindex="Math.abs(slot.offset) > RAIL_RADIUS ? -1 : undefined"
               :aria-label="slot.aria"
               :title="dated ? slot.aria : undefined"
               @click.stop="onSelect(slot.value)"
@@ -328,7 +341,7 @@ defineExpose({ railEl, cancelPickCoast });
                 <span class="day-rail__num">{{ slot.label }}</span>
                 <span v-if="slot.sub" class="day-rail__month">{{ slot.sub }}</span>
                 <span v-if="!dated" class="day-rail__stamp-bar" aria-hidden="true"></span>
-                <span v-else-if="slot.offset === 0" class="day-rail__callout" aria-hidden="true">{{ callout }}</span>
+                <span v-else-if="slide || slot.offset === 0" class="day-rail__callout" aria-hidden="true">{{ slot.weekday }}</span>
               </span>
               <span v-if="dated" class="day-rail__station" aria-hidden="true"></span>
             </button>
@@ -508,11 +521,15 @@ defineExpose({ railEl, cancelPickCoast });
 }
 
 .day-rail__slot.is-focus .day-rail__num {
-  font-size: var(--size-rail-focus);
   line-height: var(--lh-rail-focus);
-  font-weight: var(--weight-rail-focus);
   letter-spacing: var(--tracking-rail-focus);
   color: var(--day-rail-num-focus);
+}
+
+.day-rail__slot.is-focus .day-rail__num,
+.day-rail--dates.is-sliding .day-rail__slot .day-rail__num {
+  font-size: var(--size-rail-slide, var(--size-rail-focus));
+  font-weight: var(--weight-rail-slide, var(--weight-rail-focus));
 }
 
 .day-rail__slot.is-focus .day-rail__stamp-label,
@@ -630,11 +647,22 @@ defineExpose({ railEl, cancelPickCoast });
   background: var(--day-rail-num-focus);
 }
 
-.is-focus .day-rail__station {
+.day-rail:not(.is-sliding) .is-focus .day-rail__station,
+.day-rail__ring {
   width: var(--u-2);
   height: var(--u-2);
   border: 4px solid var(--color-mark);
   background: var(--rail-paper);
+}
+
+.day-rail__ring {
+  z-index: 1;
+  pointer-events: none;
+}
+
+.day-rail__slot.is-extra {
+  position: absolute;
+  top: calc(var(--rail-slot-i) * 100% / var(--day-rail-slot-count));
 }
 
 .day-rail--dates .day-rail__slot {
@@ -681,6 +709,47 @@ defineExpose({ railEl, cancelPickCoast });
    during the calendar flight, then fade once the chosen day has landed. */
 .day-rail--dates:not(.day-rail--handoff-settle) .is-focus:not(:has(.day-rail__month)) .day-rail__stamp-label {
   opacity: 0;
+}
+
+/* One position drives the entire change. A second CSS ease would trail the track on reversal. */
+.day-rail:is(.is-sliding, .day-rail--instant) :is(.day-rail__num, .day-rail__month, .day-rail__stamp-label) {
+  transition: none;
+}
+
+.is-sliding .day-rail__slot {
+  --focus: clamp(0, 1 - var(--distance), 1);
+  --near: clamp(0, 2 - var(--distance), 1);
+  --mid: clamp(0, 3 - var(--distance), 1);
+  --label-range: 0.32;
+  --label: clamp(0, 1 - var(--distance) / var(--label-range), 1);
+  opacity: clamp(0, 4 - var(--distance), 1);
+}
+
+.day-rail--dates.is-sliding .day-rail__num {
+  --tone: color-mix(in srgb, var(--rail-tone) calc(62% + 38% * var(--near)), var(--rail-paper));
+  color: color-mix(in srgb, var(--day-rail-num-focus) calc(100% * var(--focus)), var(--tone));
+  opacity: calc(0.55 + 0.45 * var(--mid));
+  --size-rail-slide: calc(var(--size-rail-far)
+    + var(--mid) * (var(--size-rail-mid) - var(--size-rail-far))
+    + var(--near) * (var(--size-rail-near) - var(--size-rail-mid))
+    + var(--focus) * (var(--size-rail-focus) - var(--size-rail-near)));
+  --weight-rail-slide: calc(400 + 300 * var(--near) + (var(--weight-rail-focus) - 700) * var(--focus));
+  letter-spacing: calc(var(--tracking-rail-focus) * var(--focus));
+  line-height: calc(1 - 0.17 * var(--focus));
+}
+
+.is-sliding .day-rail__slot .day-rail__station {
+  opacity: clamp(0, (var(--distance) - 0.12) / 0.1, 1);
+}
+
+.is-sliding .day-rail__callout,
+.is-sliding .day-rail__slot:has(.day-rail__month) .day-rail__stamp-label {
+  opacity: var(--label);
+}
+
+.is-sliding .day-rail__slot .day-rail__month {
+  /* Clear the space under the 1st before the weekday appears there. */
+  opacity: calc(0.75 * (1 - var(--focus) / (1 - var(--label-range))));
 }
 
 /* T12: mount load-in — knobs in lib/motion/railLoadIn.ts */
@@ -747,7 +816,7 @@ defineExpose({ railEl, cancelPickCoast });
     animation: none !important;
   }
 
-  /* The stamp switches days at once (T29 Q6); size and colour keep the rail's built ease. */
+  /* The sandbox keeps its short size and colour ease. Home's date switch is instant. */
   .day-rail__num {
     transition: font-size 0.12s ease, color 0.12s ease;
   }

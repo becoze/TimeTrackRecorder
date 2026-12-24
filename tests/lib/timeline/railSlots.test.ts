@@ -37,6 +37,17 @@ describe("rail slots", () => {
     expect(["2026-05-04", "2026-06-04", "2026-09-04"].map(railMonth)).toEqual(["May", "Jun", "Sep"]);
     expect(dateRailSlots("2026-09-01")[3].sub).toBe("Sep");
   });
+
+  test("the departing end stays in view across New Year and the weekday travels with its date", () => {
+    const days = dateRailSlots("2027-01-01", -1);
+    expect(days.map(d => d.offset)).toEqual([-4, -3, -2, -1, 0, 1, 2, 3]);
+    expect(days[0].value).toBe("2026-12-28");
+    expect(days[3].weekday).toBe(dateRailSlots("2026-12-31")[3].weekday);
+    expect(days[4].sub).toBe("Jan");
+    const reversed = dateRailSlots("2026-12-31", 2);
+    expect(reversed.map(d => d.offset)).toEqual([-3, -2, -1, 0, 1, 2, 3, 4, 5]);
+    expect(reversed[4].weekday).toBe(days[4].weekday);
+  });
 });
 
 describe("Home's elapsed day line", () => {
