@@ -2,13 +2,7 @@
 
 exports[`paintAoBlock: T43 gap cases > Dot: disc omitted (joined), selected 1`] = `
 {
-  "omitted": [
-    "fillStyle=#1d1c19",
-    "font=700 13px Inter",
-    "textAlign=left",
-    "textBaseline=middle",
-    "fillText(Deep work,90,100)",
-  ],
+  "omitted": [],
   "selected": [
     "globalAlpha=1",
     "beginPath()",
@@ -24,11 +18,6 @@ exports[`paintAoBlock: T43 gap cases > Dot: disc omitted (joined), selected 1`] 
     "lineWidth=2",
     "arc(74,100,11.5,0,6.28)",
     "stroke()",
-    "fillStyle=#1d1c19",
-    "font=700 13px Inter",
-    "textAlign=left",
-    "textBaseline=middle",
-    "fillText(Deep work,90,100)",
   ],
 }
 `;
@@ -71,16 +60,6 @@ exports[`paintAoBlock: T43 gap cases > Line selected: no ring on an open (past-m
     "beginPath()",
     "arc(74,200,11.5,0,6.28)",
     "stroke()",
-    "fillStyle=#1d1c19",
-    "font=700 13px Inter",
-    "textAlign=left",
-    "textBaseline=middle",
-    "fillText(Deep work,90,114)",
-    "fillStyle=#6b675e",
-    "font=400 11px Inter",
-    "textAlign=left",
-    "textBaseline=middle",
-    "fillText(08:00 – 10:30,90,128)",
   ],
   "openEnd": [
     "globalAlpha=1",
@@ -106,16 +85,6 @@ exports[`paintAoBlock: T43 gap cases > Line selected: no ring on an open (past-m
     "beginPath()",
     "arc(74,100,11.5,0,6.28)",
     "stroke()",
-    "fillStyle=#1d1c19",
-    "font=700 13px Inter",
-    "textAlign=left",
-    "textBaseline=middle",
-    "fillText(Deep work,90,114)",
-    "fillStyle=#6b675e",
-    "font=400 11px Inter",
-    "textAlign=left",
-    "textBaseline=middle",
-    "fillText(08:00 – 10:30,90,128)",
   ],
   "openStart": [
     "globalAlpha=1",
@@ -141,16 +110,6 @@ exports[`paintAoBlock: T43 gap cases > Line selected: no ring on an open (past-m
     "beginPath()",
     "arc(74,200,11.5,0,6.28)",
     "stroke()",
-    "fillStyle=#1d1c19",
-    "font=700 13px Inter",
-    "textAlign=left",
-    "textBaseline=middle",
-    "fillText(Deep work,90,114)",
-    "fillStyle=#6b675e",
-    "font=400 11px Inter",
-    "textAlign=left",
-    "textBaseline=middle",
-    "fillText(08:00 – 10:30,90,128)",
   ],
 }
 `;
@@ -167,18 +126,7 @@ exports[`paintAoBlock: T43 gap cases > Line: Doing chrome replaces the rail 1`] 
       "y1": 200,
     },
   ],
-  "doing": [
-    "fillStyle=#1d1c19",
-    "font=700 13px Inter",
-    "textAlign=left",
-    "textBaseline=middle",
-    "fillText(Deep work,90,114)",
-    "fillStyle=#6b675e",
-    "font=400 11px Inter",
-    "textAlign=left",
-    "textBaseline=middle",
-    "fillText(08:00 – 10:30,90,128)",
-  ],
+  "doing": [],
 }
 `;
 

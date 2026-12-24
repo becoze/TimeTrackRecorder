@@ -10,6 +10,7 @@ export interface ExportResult {
   categoryCount: number;
   templateCount: number;
   groupCount: number;
+  limitedMembers: number;
 }
 
 export interface ImportResult {
@@ -27,7 +28,8 @@ export async function exportToFile(): Promise<ExportResult | null> {
   });
   if (!path) return null;
 
-  const bundle = await buildExportBundle();
+  let limitedMembers = 0;
+  const bundle = await buildExportBundle(() => { limitedMembers++; });
   await writeTextFile(path, stringifyExportBundle(bundle));
   return {
     path,
@@ -35,6 +37,7 @@ export async function exportToFile(): Promise<ExportResult | null> {
     categoryCount: bundle.categories.length,
     templateCount: bundle.templates.length,
     groupCount: bundle.group_templates.length,
+    limitedMembers,
   };
 }
 

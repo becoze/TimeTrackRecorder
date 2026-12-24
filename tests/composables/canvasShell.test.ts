@@ -60,6 +60,7 @@ function fakeScrollEl() {
     down: (x: number, yy: number) => listeners.get("pointerdown")?.(pointer(x, yy)),
     move: (x: number, yy: number) => listeners.get("pointermove")?.(pointer(x, yy)),
     up: (x: number, yy: number) => listeners.get("pointerup")?.(pointer(x, yy)),
+    cancel: (x: number, yy: number) => listeners.get("pointercancel")?.(pointer(x, yy)),
     dbl: (x: number, yy: number) => listeners.get("dblclick")?.(pointer(x, yy)),
     wheel: (deltaY: number, deltaMode = 0) =>
       listeners.get("wheel")?.({ deltaY, deltaMode, ctrlKey: false, metaKey: false, clientY: 0, preventDefault() {} }),
@@ -128,7 +129,6 @@ function mountShell(rows: Row[], patch: Partial<CanvasShellOptions<Row>> = {}) {
     const live = moving ? { start: moving.startAbs, end: moving.endAbs } : row;
     return {
       id: row.id,
-      uuid: `u${row.id}`,
       row,
       colour: "#4670F6",
       topic: row.topic,
@@ -205,7 +205,7 @@ function mountShell(rows: Row[], patch: Partial<CanvasShellOptions<Row>> = {}) {
     storedSpan: (id) => {
       const row = rows.find((r) => r.id === id);
       return row
-        ? { startAbs: row.start, endAbs: row.end, uuid: `u${id}`, keepDoing: false, inPlan: !!row.plan, startCol: row.col?.[0] ?? null, endCol: row.col?.[1] ?? null, startSlot: row.slot?.[0] ?? 0, endSlot: row.slot?.[1] ?? 0, turnMin: null }
+        ? { startAbs: row.start, endAbs: row.end, keepDoing: false, inPlan: !!row.plan, startCol: row.col?.[0] ?? null, endCol: row.col?.[1] ?? null, startSlot: row.slot?.[0] ?? 0, endSlot: row.slot?.[1] ?? 0, turnMin: null }
         : null;
     },
     persistCreate: async (start, end, aim) => {
@@ -234,7 +234,7 @@ function mountShell(rows: Row[], patch: Partial<CanvasShellOptions<Row>> = {}) {
   scope = effectScope();
   const shell = scope.run(() => useCanvasShell(options))!;
   shell.attach();
-  return { shell, scroll, log, calls, persisted, created, createdColumns, columnSaves, settledColumns, zoom, cameraCalls, requestScroll };
+  return { shell, options, scroll, log, calls, persisted, created, createdColumns, columnSaves, settledColumns, zoom, cameraCalls, requestScroll };
 }
 
 /** Drag a row's body by `minutes` (a vertical move, no lane change). */
@@ -334,9 +334,21 @@ describe("useCanvasShell", () => {
     draw.scroll.down(laneSpineX(1), y(600));
     draw.scroll.move(laneSpineX(1), y(660));
     draw.log.length = 0;
+    const landingBand = vi.spyOn(draw.options.bands, "bandAtAbs");
     runFrames(1);
     expect(numbers(draw.log)).toBeGreaterThan(0);
+    expect(landingBand).toHaveBeenCalledTimes(1);
     await draw.scroll.up(laneSpineX(1), y(660));
+  });
+
+  test("one position read per request, with new columns visible on the next request", () => {
+    const row: Row = { id: 1, start: 300, end: 360, topic: "Run" };
+    const s = mountShell([row]);
+    const reads = vi.spyOn(s.options, "storedSpan");
+    expect(s.shell.displayedX(1)).toBeNull();
+    row.col = [2, 3];
+    expect(s.shell.displayedX(1)).toMatchObject({ startX: laneSpineX(2), endX: laneSpineX(3) });
+    expect(reads).toHaveBeenCalledTimes(2);
   });
 
   test("a frame: hooks around the bands, grid labels and every row painted", () => {
@@ -625,19 +637,21 @@ describe("useCanvasShell", () => {
     });
   });
 
-  test("hitFirst wins over the rows (Home's mini menu)", async () => {
-    const specials: string[] = [];
-    const s = mountShell([{ id: 1, start: 300, end: 360, topic: "A" }], {
-      hitFirst: (x) => (x > 300 ? { id: 1, zone: "menu" } : null),
-      onSpecialHit: (id, zone) => {
-        specials.push(`${id}:${zone}`);
-        return true;
-      },
-    });
-    s.scroll.down(350, y(330));
-    expect(specials).toEqual(["1:menu"]);
-  });
+  test("cancelling a sideways drag discards the preview and the next drag starts at the stored position", async () => {
+    const s = mountShell([{ id: 1, start: 300, end: 360, topic: "A", col: [0, 0] }]);
+    s.scroll.down(laneSpineX(0), y(330));
+    s.scroll.move(laneSpineX(2), y(350));
+    expect(s.shell.manip.value).toMatchObject({ laneMoved: true, previewSpineX: laneSpineX(2) });
+    s.scroll.cancel(laneSpineX(2), y(350));
+    await s.scroll.up(laneSpineX(2), y(350));
+    expect(s.shell.manip.value).toBeNull();
+    expect(s.persisted).toEqual([]);
+    expect(s.columnSaves).toEqual([]);
 
+    await dragBody(s, 330, 10);
+    expect(s.persisted).toEqual([{ start: 310, end: 370 }]);
+    expect(s.settledColumns).toEqual([undefined]);
+  });
 
   test("a join ring grows while aiming and, on release, shrinks from there: it never blinks out and pops back (V3.4 T62)", async () => {
     const rows: Row[] = [
@@ -1163,7 +1177,7 @@ describe("useCanvasShell", () => {
       scope.stop();
       const running = mount([line], {
         nowAbs: () => 400.4,
-        storedSpan: () => ({ startAbs: 300, endAbs: 400, uuid: "u1", keepDoing: true, inPlan: false, startCol: 0, endCol: 0, startSlot: 0, endSlot: 0, turnMin: null }),
+        storedSpan: () => ({ startAbs: 300, endAbs: 400, keepDoing: true, inPlan: false, startCol: 0, endCol: 0, startSlot: 0, endSlot: 0, turnMin: null }),
       });
       expect(running.shell.menus.value?.menus.map((m) => m.left)).toEqual([["up", "down", "now"], ["pause"]]);
       running.shell.menuAct("start", "now", false);
@@ -1214,7 +1228,7 @@ describe("useCanvasShell", () => {
       const done: DropCommit[] = [];
       const running = mount([{ ...line, col: [3, 3] }], {
         nowAbs: () => 420.4,
-        storedSpan: () => ({ startAbs: 300, endAbs: 420, uuid: "u1", keepDoing: true, inPlan: false, startCol: 3, endCol: 3, startSlot: 0, endSlot: 0, turnMin: null }),
+        storedSpan: () => ({ startAbs: 300, endAbs: 420, keepDoing: true, inPlan: false, startCol: 3, endCol: 3, startSlot: 0, endSlot: 0, turnMin: null }),
         persistSettle: async (d) => void done.push(d),
       });
       running.shell.menuAct("start", "autoTurn", false);
@@ -1873,7 +1887,7 @@ describe("station rights by row kind (V3.4 T74 A1)", () => {
       storedSpan: (id) => {
         const row = rows.find((r) => r.id === id);
         return row
-          ? { startAbs: row.start, endAbs: row.end, uuid: `u${id}`, keepDoing: isRunning(of(id)), inPlan: inPlan(of(id)), startCol: row.col?.[0] ?? null, endCol: row.col?.[1] ?? null, startSlot: 0, endSlot: 0, turnMin: null }
+          ? { startAbs: row.start, endAbs: row.end, keepDoing: isRunning(of(id)), inPlan: inPlan(of(id)), startCol: row.col?.[0] ?? null, endCol: row.col?.[1] ?? null, startSlot: 0, endSlot: 0, turnMin: null }
           : null;
       },
       commitSnap: (m, step) => (inPlan(of(m.id)) ? planDragCommit(m, step) : null),

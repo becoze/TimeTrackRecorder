@@ -1,28 +1,11 @@
-import { parseTimeToMinutes } from "./timeMath";
-
-export interface TimedSpan {
-  id: string | number;
-  start_time?: string;
-  end_time?: string;
-  /** Optional live preview minutes (stepless manip) — preferred over parsing strings. */
-  startMinutes?: number;
-  endMinutes?: number;
-  /**
-   * Preferred column for **placement order** among overlapping AOs only.
-   * Actual column is always the **leftmost free** (never skip an empty left column).
-   */
+interface TimedSpan {
+  id: number;
+  startMinutes: number;
+  endMinutes: number;
+  /** Saved order breaks ties for placement. It does not reserve a column. */
   preferredLane?: number;
-  /**
-   * Column already chosen on an earlier day. Placed before free packing so
-   * an overnight activity keeps that column and neighbours flow around it.
-   */
-  fixedLane?: number;
-}
-
-export interface LaneAssignment {
-  id: string | number;
-  lane: number;
-  laneCount: number;
+  /** A stored column or the one carried over from the start day. */
+  fixedLane?: number | null;
 }
 
 /**
@@ -53,82 +36,38 @@ export function spansOverlap(
   return aStart < bEnd && bStart < aEnd;
 }
 
-type Span = TimedSpan & { start: number; end: number };
-
-function leftmostFreeLane(laneSpans: Span[][], span: Span): number {
-  const found = laneSpans.findIndex((placed) =>
-    placed.every((p) => !spansOverlap(p.start, p.end, span.start, span.end)),
-  );
-  if (found !== -1) return found;
-  return laneSpans.length;
+function priority(span: TimedSpan): number {
+  return span.preferredLane != null && span.preferredLane >= 0 ? span.preferredLane : Infinity;
 }
 
-function placeInLane(laneSpans: Span[][], lane: number, span: Span) {
-  while (laneSpans.length <= lane) laneSpans.push([]);
-  laneSpans[lane].push(span);
-}
-
-/**
- * Side-by-side lane packing.
- *
- * - Always assign the **leftmost free** column (no skipping empty left columns).
- * - `preferredLane` only affects **who is placed first** among overlaps
- *   (so users can swap order, e.g. pink left of orange when they overlap).
- */
-export function assignLanes(items: TimedSpan[]): LaneAssignment[] {
-  const spans: Span[] = items.map((item) => {
-    const start =
-      item.startMinutes != null
-        ? item.startMinutes
-        : parseTimeToMinutes(item.start_time ?? "00:00");
-    const endRaw =
-      item.endMinutes != null
-        ? item.endMinutes
-        : parseTimeToMinutes(item.end_time ?? "00:00");
-    return { ...item, start, end: endRaw < start ? start : endRaw };
-  });
-
-  const ordered = [...spans].sort((a, b) => {
-    const aPref =
-      a.preferredLane != null && a.preferredLane >= 0
-        ? a.preferredLane
-        : null;
-    const bPref =
-      b.preferredLane != null && b.preferredLane >= 0
-        ? b.preferredLane
-        : null;
-    if (aPref != null && bPref != null) {
-      return aPref - bPref || a.start - b.start || a.end - b.end;
-    }
-    if (aPref != null) return -1;
-    if (bPref != null) return 1;
-    return a.start - b.start || a.end - b.end;
-  });
-
-  const laneSpans: Span[][] = [];
-  const byId = new Map<string | number, number>();
-
-  const pinned = ordered.filter(
-    (span) => span.fixedLane != null && span.fixedLane >= 0,
-  );
-  const free = ordered.filter(
-    (span) => span.fixedLane == null || span.fixedLane < 0,
-  );
-  for (const span of pinned) {
-    const lane = span.fixedLane as number;
-    placeInLane(laneSpans, lane, span);
-    byId.set(span.id, lane);
+/** Return columns in input order. Placed rows stay put. Only unplaced rows need sorting. */
+export function assignLanes(items: TimedSpan[]): Map<number, number> {
+  const columns = new Map<number, number>();
+  const free: TimedSpan[] = [];
+  for (const item of items) {
+    const col = item.fixedLane;
+    columns.set(item.id, col ?? 0);
+    if (col == null || col < 0) free.push(item);
   }
-  for (const span of free) {
-    const lane = leftmostFreeLane(laneSpans, span);
-    placeInLane(laneSpans, lane, span);
-    byId.set(span.id, lane);
+  if (!free.length) return columns;
+
+  const lanes: TimedSpan[][] = [];
+  function place(item: TimedSpan, col: number) {
+    while (lanes.length <= col) lanes.push([]);
+    lanes[col].push(item);
+    columns.set(item.id, col);
   }
 
-  const laneCount = Math.max(1, laneSpans.length);
-  return spans.map((span) => ({
-    id: span.id,
-    lane: byId.get(span.id) ?? 0,
-    laneCount,
-  }));
+  for (const item of items) {
+    if (item.fixedLane != null && item.fixedLane >= 0) place(item, item.fixedLane);
+  }
+  const end = (s: TimedSpan) => Math.max(s.startMinutes, s.endMinutes);
+  free.sort((a, b) => priority(a) - priority(b) || a.startMinutes - b.startMinutes || end(a) - end(b));
+  for (const item of free) {
+    const col = lanes.findIndex((lane) =>
+      lane.every((other) => !spansOverlap(other.startMinutes, end(other), item.startMinutes, end(item))),
+    );
+    place(item, col < 0 ? lanes.length : col);
+  }
+  return columns;
 }

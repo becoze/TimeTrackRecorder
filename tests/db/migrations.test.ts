@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { exportSqlite, resetSqlite } from "../support/sqlPlugin";
+import { execSqlite, exportSqlite, resetSqlite } from "../support/sqlPlugin";
 import { applyMigrations, migrationFiles } from "../support/migrations";
 import initSqlJs from "sql.js";
 
@@ -96,6 +96,18 @@ const counts = (db: Db) =>
 
 describe("one schema (T35)", () => {
   const preT35 = () => new Uint8Array(readFileSync("tests/fixtures/pre-t35.db"));
+
+  test("the test database rejects broken plan links before and after export and on reopen", async () => {
+    const invalidLink = () =>
+      execSqlite("INSERT INTO plan_instance_members (instance_id, activity_id, sort_order) VALUES (-1, -1, 0)");
+    await resetSqlite();
+    applyMigrations();
+    expect(invalidLink).toThrow(/FOREIGN KEY constraint failed/);
+    const bytes = exportSqlite();
+    expect(invalidLink).toThrow(/FOREIGN KEY constraint failed/);
+    await resetSqlite(bytes);
+    expect(invalidLink).toThrow(/FOREIGN KEY constraint failed/);
+  });
 
   test("a fresh DB and a DB from the pre-T35 app end with the same schema", async () => {
     await resetSqlite();

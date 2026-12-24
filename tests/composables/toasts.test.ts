@@ -235,11 +235,15 @@ describe("Settings' export and import toasts (Q7, CHK-3)", () => {
 
   test("export: cancelled is info, done is success with the counts and path", () => {
     expect(exportToast(null)).toEqual({ id: TRANSFER_TOAST, kind: "info", title: "Export cancelled" });
-    expect(exportToast({ path: "C:/out.json", activityCount: 5, categoryCount: 1, templateCount: 2, groupCount: 3 })).toEqual({
+    const file = { path: "C:/out.json", activityCount: 5, categoryCount: 1, templateCount: 2, groupCount: 3, limitedMembers: 0 };
+    expect(exportToast(file)).toEqual({
       id: TRANSFER_TOAST,
       kind: "success",
       title: "Export done",
       description: "5 activities, 3 groups to C:/out.json",
+    });
+    expect(exportToast({ ...file, limitedMembers: 2 })).toMatchObject({
+      kind: "info", description: expect.stringContaining("2 adjusted in the file only"),
     });
   });
 

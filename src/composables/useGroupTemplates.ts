@@ -5,6 +5,7 @@ import {
   reorderGroups,
   softDeleteGroup,
   updateGroupName,
+  type GroupDeleteMode,
 } from "../lib/db/groups";
 import type { GroupTemplate } from "../lib/models/types";
 import { groupSpanMinutes } from "../lib/timeline/planMath";
@@ -43,11 +44,12 @@ export function useGroupTemplates() {
     return row;
   }
 
-  async function remove(id: number): Promise<void> {
+  async function remove(id: number, mode?: GroupDeleteMode): Promise<boolean> {
     await endSession(); // a member's held moves save before their group goes (V3.4 T68 check CHK-1)
-    await softDeleteGroup(id);
+    if (!(await softDeleteGroup(id, mode))) return false;
     groups.value = groups.value.filter((g) => g.id !== id);
     clearHistory(groupHistory(id)); // its sandbox's undo history goes with it (V3.4 T63 Q7)
+    return true;
   }
 
   /** The Library's new order (V3.4 T55): one write, mirrored without a reload. */

@@ -93,9 +93,11 @@ function mirror(key: string, ops: HistoryOp[], stamp: string) {
     mirrorPlans(written.plans, stamp);
     return;
   }
+  const owner = groupIdOf(key);
+  if (owner == null || written.rows.length === 0) return;
   const members = useGroupMembers();
   const rows = laid<GroupTemplateMember>(written.rows.filter((m) => m.table === "member"), members.rows.value, stamp);
-  if (rows.upserts.length + rows.drops.length > 0) members.mirror(rows.upserts, rows.drops, stamp);
+  members.mirror(owner, rows.upserts, rows.drops, stamp);
 }
 
 function report(key: string, message: string | null) {
@@ -113,8 +115,10 @@ async function moveTo(key: string, target: number | ((cursor: number) => number)
   if (applying.value) return;
   applying.value = true;
   try {
-    if (sessionPending()) await endSession(); // held moves save first, as the step this undoes (V3.4 T68 Q10)
+    // A failed move removes its own step. Continuing would target an earlier edit.
+    if (sessionPending() && !(await endSession())) return;
     await whenIdle();
+    if (sessionPending()) return; // A new drag began while waiting. Leave the new selection's history alone.
     await play(key, typeof target === "number" ? target : target(historyOf(key).cursor));
   } finally {
     releaseSteps(key);
@@ -141,7 +145,8 @@ async function play(key: string, target: number) {
   setHistory(key, moveCursor(historyOf(key), target));
   path.entries.forEach((e, i) => (plan.skipped[i] > 0 ? skipped.set(e.id, plan.skipped[i]) : skipped.delete(e.id)));
   if (plan.skipped.some((n) => n > 0) && !panelOpen.has(key)) unseen.add(key);
-  revision.value++;
+  // A late Undo in a previous group must not reset the open member editor.
+  if (key === HOME_HISTORY || groupIdOf(key) === useGroupMembers().groupId.value) revision.value++;
   const steps = path.entries.map((e) => e.value.step);
   const ids: AppliedIds = {
     activity: [...new Set(steps.flatMap((s) => touchedIds(s, "activity")))],

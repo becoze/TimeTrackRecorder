@@ -23,6 +23,7 @@ import { useGroupSandboxCamera } from "../composables/useGroupSandboxCamera";
 import { useTemplates } from "../composables/useTemplates";
 import { useGroupTemplates } from "../composables/useGroupTemplates";
 import { useGroupMembers } from "../composables/useGroupMembers";
+import { errorText } from "../composables/listStore";
 import { CREATE_METHOD_OPTIONS, type CreateMethod } from "../composables/useCreateMethod";
 import { useRightClickExit } from "../composables/useRightClickExit";
 import { vGridBlock } from "../composables/gridPlacement";
@@ -54,6 +55,7 @@ const railSlots = computed(() => dayRailSlots(focusedDay.value, GROUP_SPAN_DAYS)
 const { templates, load: loadTemplates } = useTemplates();
 const {
   groups,
+  error: groupsError,
   load: loadGroups,
   rename: renameGroup,
   remove: removeGroup,
@@ -62,6 +64,7 @@ const {
   rows: members,
   end: appendAt,
   load: loadMembers,
+  pruneIfEmpty: pruneGroupIfEmpty,
   insert: insertMember,
   addPomodoro,
 } = useGroupMembers();
@@ -100,23 +103,39 @@ function groupIdFromRoute(): number | null {
   return Number.isFinite(id) && id > 0 ? id : null;
 }
 
-async function loadGroup() {
-  const id = groupIdFromRoute();
+watch(groupIdFromRoute, async (id, _previous, onCleanup) => {
+  if (route.name !== "library-group-sandbox") return;
+  pruned = false;
+  group.value = null;
+  loadError.value = null;
   if (id == null) {
     await router.replace({ name: "library-groups" });
     return;
   }
+  let active = true;
+  onCleanup(() => { active = false; });
   await loadGroups();
+  if (!active) return;
+  if (groupsError.value) {
+    loadError.value = groupsError.value;
+    return;
+  }
   const row = groups.value.find((g) => g.id === id);
   if (!row) {
     await router.replace({ name: "library-groups" });
     return;
   }
+  try {
+    await loadMembers(row.id);
+  } catch (e) {
+    if (active) loadError.value = errorText(e);
+    return;
+  }
+  if (!active) return;
   group.value = row;
   nameDraft.value = row.name;
-  await loadMembers(row.id);
   if (route.query.pomodoro === "1") builderOpen.value = true;
-}
+}, { immediate: true });
 
 async function flushName() {
   if (nameTimer) {
@@ -139,10 +158,8 @@ function onNameInput() {
 
 async function pruneIfEmpty(): Promise<boolean> {
   if (!group.value || pruned) return false;
-  if (members.value.length > 0) return false;
-  pruned = true;
-  await removeGroup(group.value.id);
-  return true;
+  pruned = await pruneGroupIfEmpty(group.value.id);
+  return pruned;
 }
 
 /**
@@ -171,10 +188,8 @@ async function deleteGroup() {
   await router.push({ name: "library-groups" });
 }
 
-async function goBack() {
-  await flushName();
-  await pruneIfEmpty();
-  await router.push({ name: "library-groups" });
+function goBack() {
+  return router.push({ name: "library-groups" });
 }
 
 onBeforeRouteLeave(async (to, from) => {
@@ -277,27 +292,13 @@ async function onImportPick(templateId: number) {
 
 async function onMemberDeleted() {
   selectedId.value = null;
-  if (members.value.length === 0) {
-    const gone = await pruneIfEmpty();
-    if (gone) await router.push({ name: "library-groups" });
-  }
+  if (await pruneIfEmpty()) await goBack();
 }
 
 onMounted(() => {
   registerCalBack(peelDayPick);
   void loadTemplates();
-  void loadGroup().catch((e) => {
-    loadError.value = e instanceof Error ? e.message : String(e);
-  });
 });
-
-watch(
-  () => route.params.id,
-  () => {
-    pruned = false;
-    void loadGroup();
-  },
-);
 
 onUnmounted(() => {
   registerCalBack(null);
@@ -307,74 +308,75 @@ onUnmounted(() => {
 
 <template>
   <section
-    v-if="group"
     class="sandbox"
     @contextmenu="onContextMenu"
   >
     <!-- The band wraps at narrow widths; it stretches to whole squares so the split starts on a line (T25 CHK-7). -->
     <header v-grid-block class="sandbox-head">
       <button type="button" class="btn back" @click="goBack"><Chevron dir="left" />Groups</button>
-      <input
-        v-model="nameDraft"
-        class="name"
-        :class="{ 'name--yield': nameYields }"
-        :style="yieldMotion"
-        type="text"
-        aria-label="Group name"
-        @input="onNameInput"
-        @blur="flushName"
-      />
-      <DeleteButton label="Delete group" align="end" @confirm="deleteGroup" @open="onDeleteOpen" />
-      <StyleButton kind="sort" :history-key="groupHistory(group.id)" />
-      <StyleButton kind="curve" :history-key="groupHistory(group.id)" />
-      <HistoryControls :history-key="groupHistory(group.id)" />
-      <SegmentControl
-        :model-value="createMethod"
-        :options="CREATE_METHOD_OPTIONS"
-        label="Create method"
-        @update:model-value="onPick"
-      />
-      <div class="import-wrap" data-pomodoro-builder>
-        <button
-          type="button"
-          class="btn import-btn"
-          data-pomodoro-builder
-          :aria-expanded="builderOpen"
-          @click="builderOpen = !builderOpen"
-        >
-          Pomodoro Builder
-        </button>
-        <PomodoroBuilderOverlay
-          v-if="builderOpen"
-          :append-at="appendAt"
-          :fail="builderFail"
-          @close="closeBuilder"
-          @create="onPomodoroCreate"
+      <template v-if="group">
+        <input
+          v-model="nameDraft"
+          class="name"
+          :class="{ 'name--yield': nameYields }"
+          :style="yieldMotion"
+          type="text"
+          aria-label="Group name"
+          @input="onNameInput"
+          @blur="flushName"
         />
-      </div>
-      <div class="import-wrap">
-        <button
-          type="button"
-          class="btn import-btn"
-          :disabled="!importEnabled"
-          :aria-expanded="importOpen"
-          aria-haspopup="listbox"
-          data-group-import
-          @click="toggleImport"
-        >
-          Import
-        </button>
-        <GroupImportOverlay
-          v-if="importOpen"
-          :templates="templates"
-          @pick="onImportPick"
-          @close="importOpen = false"
+        <DeleteButton label="Delete group" align="end" @confirm="deleteGroup" @open="onDeleteOpen" />
+        <StyleButton kind="sort" :history-key="groupHistory(group.id)" />
+        <StyleButton kind="curve" :history-key="groupHistory(group.id)" />
+        <HistoryControls :history-key="groupHistory(group.id)" />
+        <SegmentControl
+          :model-value="createMethod"
+          :options="CREATE_METHOD_OPTIONS"
+          label="Create method"
+          @update:model-value="onPick"
         />
-      </div>
-      <p v-if="stampError" class="stamp-err error-line">{{ stampError }}</p>
+        <div class="import-wrap" data-pomodoro-builder>
+          <button
+            type="button"
+            class="btn import-btn"
+            data-pomodoro-builder
+            :aria-expanded="builderOpen"
+            @click="builderOpen = !builderOpen"
+          >
+            Pomodoro Builder
+          </button>
+          <PomodoroBuilderOverlay
+            v-if="builderOpen"
+            :append-at="appendAt"
+            :fail="builderFail"
+            @close="closeBuilder"
+            @create="onPomodoroCreate"
+          />
+        </div>
+        <div class="import-wrap">
+          <button
+            type="button"
+            class="btn import-btn"
+            :disabled="!importEnabled"
+            :aria-expanded="importOpen"
+            aria-haspopup="listbox"
+            data-group-import
+            @click="toggleImport"
+          >
+            Import
+          </button>
+          <GroupImportOverlay
+            v-if="importOpen"
+            :templates="templates"
+            @pick="onImportPick"
+            @close="importOpen = false"
+          />
+        </div>
+        <p v-if="stampError" class="stamp-err error-line">{{ stampError }}</p>
+      </template>
     </header>
 
-    <SplitPane class="sandbox-split" gutter-label="Resize canvas and member pane">
+    <SplitPane v-if="group" class="sandbox-split" gutter-label="Resize canvas and member pane">
       <template #main>
         <CanvasRailRow>
           <template #canvas>
@@ -417,8 +419,8 @@ onUnmounted(() => {
         />
       </template>
     </SplitPane>
+    <p v-else-if="loadError" class="err error-line" role="alert">Couldn't load this group. {{ loadError }}</p>
   </section>
-  <p v-else-if="loadError" class="err error-line">{{ loadError }}</p>
 </template>
 
 <style scoped src="../styles/shared/buttons.css"></style>

@@ -16,7 +16,6 @@ import type {
   KitHitZone,
   ManipMode,
   ManipState,
-  PersistReason,
   PointerOrigin,
   PrecisionState,
 } from "../lib/timeline/canvasKit/types";
@@ -31,38 +30,25 @@ export type GestureHost = {
   createMethod: Ref<CreateMethod>;
   precisionBusy: Ref<boolean>;
   getScrollEl: () => HTMLElement | null;
-  hitTest: (contentX: number, contentY: number) => HitResult | { id: number; zone: "menu" } | null;
-  getSpan: (
-    id: number,
-  ) => (RowFacts & {
-    startAbs: number;
-    endAbs: number;
-    originLane: number;
-  }) | null;
-  /** Home: drop another AO's in-flight Y settle before grab. */
-  onBeginManip?: (id: number) => void;
+  hitTest: (contentX: number, contentY: number) => HitResult | null;
+  getSpan: (id: number) => (RowFacts & { startAbs: number; endAbs: number }) | null;
   /** Home: keep lane springs ticking while the preview moves. */
   onManipPreview?: () => void;
-  /** Home: drop Y settle without persisting (pointer cancel). */
-  onCancel?: () => void;
-  persist: (
+  persistCreate: (
     startAbs: number,
     endAbs: number,
-    reason: PersistReason,
     /** A new row's two points' X, `startAbs`'s then `endAbs`'s, for its stations' columns (V3.4 T62, T73). */
     xs: { fromX: number; toX: number },
   ) => Promise<{ id: number } | void>;
   onInvalidate: () => void;
   /** A press on an activity, with the zone it hit (a station, the body), V3.4 T65 Q2. */
-  onSelect: (id: number, zone: KitHitZone | "menu") => void;
+  onSelect: (id: number, zone: KitHitZone) => void;
   onEmptyDown: () => void;
   /** Sandbox spacer above 0h: no draw / precision. */
   rejectCreateAt?: (contentY: number) => boolean;
   /** A new row was saved (the sandbox selects it). */
   onCreated?: (id: number) => void;
   onCommitManip: (manip: ManipState) => Promise<void>;
-  /** Return true if Home handled (the selected activity's mini menu button). */
-  onSpecialHit?: (id: number, zone: string) => boolean;
   /** The gap ghost at a place where nothing else is hit (Home, V3.4 T80 Q11): a click on it makes its Line, a drag from it draws. */
   gapAt?: (contentX: number, contentY: number) => GapGhost | null;
   onGapClick?: (ghost: GapGhost) => Promise<void>;
@@ -84,7 +70,6 @@ function contentPoint(
   return {
     x: clientX - rect.left,
     y: clientY - rect.top + el.scrollTop,
-    viewY: clientY - rect.top,
   };
 }
 
@@ -92,7 +77,7 @@ export function useCanvasGestures(host: GestureHost) {
   const pointerOrigin = ref<PointerOrigin | null>(null);
   const preview = ref<DrawPreview | null>(null);
   const manip = ref<ManipState | null>(null);
-  const hoverHit = ref<HitResult | { id: number; zone: "menu" } | null>(null);
+  const hoverHit = ref<HitResult | null>(null);
   /** The gap ghost under the pointer, while nothing else is (V3.4 T80). */
   const hoverGap = ref<string | null>(null);
   const precision = ref<PrecisionState>({
@@ -209,7 +194,6 @@ export function useCanvasGestures(host: GestureHost) {
   }
 
   function beginManip(aoId: number, zone: KitHitZone, pointerAbs: number) {
-    host.onBeginManip?.(aoId);
     const span = host.getSpan(aoId);
     if (!span) return;
     const isDot = Math.abs(span.endAbs - span.startAbs) < 0.01;
@@ -224,8 +208,6 @@ export function useCanvasGestures(host: GestureHost) {
       pointerOriginAbs: pointerAbs,
       previewStartAbs: span.startAbs,
       previewEndAbs: span.endAbs,
-      originLane: span.originLane,
-      previewLane: span.originLane,
       previewSpineX: null,
       moved: false,
       laneMoved: false,
@@ -279,7 +261,7 @@ export function useCanvasGestures(host: GestureHost) {
       host.clock,
     );
     try {
-      const created = await host.persist(span.startAbs, span.endAbs, "create", xs);
+      const created = await host.persistCreate(span.startAbs, span.endAbs, xs);
       if (created) host.onCreated?.(created.id);
     } catch (err) {
       console.error("Draw create failed", err);
@@ -321,7 +303,7 @@ export function useCanvasGestures(host: GestureHost) {
       const startAbs = precision.value.startAbs;
       const fromX = precision.value.startSpineX ?? spineX; // each click's column is its station's (V3.4 T73)
       try {
-        const created = await host.persist(startAbs, snapped, "create", { fromX, toX: spineX });
+        const created = await host.persistCreate(startAbs, snapped, { fromX, toX: spineX });
         if (created) host.onCreated?.(created.id);
       } catch (err) {
         console.error("Precision create failed", err);
@@ -330,65 +312,42 @@ export function useCanvasGestures(host: GestureHost) {
     }
   }
 
-  /** A new gesture's origin: where it began, what it hit, and which kind it is. */
-  function newOrigin(
+  /** Remember the press, capture its pointer and mark the canvas busy. */
+  function holdPointer(
+    el: HTMLElement,
     e: PointerEvent,
-    pt: { x: number; y: number },
+    contentX: number,
     absMinutes: number,
-    kind: Pick<PointerOrigin, "hitId" | "hitZone" | "drawing" | "precisionHold" | "manipulating" | "pendingEndClick" | "gap">,
-  ): PointerOrigin {
-    return {
+    kind: Partial<Pick<PointerOrigin, "hitId" | "hitZone" | "drawing" | "precisionHold" | "manipulating" | "pendingEndClick" | "gap">>,
+  ) {
+    pointerOrigin.value = {
       pointerId: e.pointerId,
       clientX: e.clientX,
       clientY: e.clientY,
-      contentX: pt.x,
-      contentY: pt.y,
+      contentX,
       absMinutes,
+      hitId: null,
+      hitZone: null,
+      drawing: false,
+      precisionHold: false,
+      manipulating: false,
+      pendingEndClick: false,
       ...kind,
     };
-  }
-
-  /** Start tracking a gesture: keep its origin and the pointer, capture it, mark the canvas busy. */
-  function holdPointer(el: HTMLElement, e: PointerEvent, origin: PointerOrigin) {
-    pointerOrigin.value = origin;
     lastPointerClientY = e.clientY;
     lastPointerClientX = e.clientX;
     el.setPointerCapture(e.pointerId);
     el.classList.add("is-drawing");
   }
 
-  /** Press on an activity: select it; the mini menu acts at once, a body / start drag begins, an end or Dot waits for a click or drag. */
-  function downOnHit(
-    e: PointerEvent,
-    el: HTMLElement,
-    pt: { x: number; y: number },
-    absMinutes: number,
-    hit: HitResult | { id: number; zone: "menu" },
-  ) {
+  /** A body or start drag begins at once. An end or Dot waits for a click or drag. */
+  function downOnHit(e: PointerEvent, el: HTMLElement, x: number, absMinutes: number, hit: HitResult) {
     if (precision.value.phase !== "idle") abortPrecision();
-    host.onSelect(hit.id, hit.zone);
-    if (hit.zone === "menu") {
-      host.onSpecialHit?.(hit.id, "menu");
-      host.onInvalidate();
-      return;
-    }
-    const zone = hit.zone as KitHitZone;
+    const { id, zone } = hit;
+    host.onSelect(id, zone);
     const pendingEnd = zone === "endpoint-end" || zone === "dot";
-    if (!pendingEnd) {
-      beginManip(hit.id, zone, absMinutes);
-    }
-    holdPointer(
-      el,
-      e,
-      newOrigin(e, pt, absMinutes, {
-        hitId: hit.id,
-        hitZone: zone,
-        drawing: false,
-        precisionHold: false,
-        manipulating: !pendingEnd,
-        pendingEndClick: pendingEnd,
-      }),
-    );
+    if (!pendingEnd) beginManip(id, zone, absMinutes);
+    holdPointer(el, e, x, absMinutes, { hitId: id, hitZone: zone, manipulating: !pendingEnd, pendingEndClick: pendingEnd });
     host.setHoverCursor(zone);
     edgeScrollRaf = requestAnimationFrame(tickEdgeScroll);
     host.onInvalidate();
@@ -427,58 +386,18 @@ export function useCanvasGestures(host: GestureHost) {
   }
 
   /** Precision on empty space; ignored while holding. */
-  function downPrecision(e: PointerEvent, el: HTMLElement, pt: { x: number; y: number }, absMinutes: number) {
+  function downPrecision(e: PointerEvent, el: HTMLElement, x: number, absMinutes: number) {
     const phase = precision.value.phase;
     if (phase !== "idle" && phase !== "start_committed") return;
-    holdPointer(
-      el,
-      e,
-      newOrigin(e, pt, absMinutes, {
-        hitId: null,
-        hitZone: null,
-        drawing: false,
-        precisionHold: true,
-        manipulating: false,
-        pendingEndClick: false,
-      }),
-    );
-    beginPrecisionHold(pt.x, absMinutes);
+    holdPointer(el, e, x, absMinutes, { precisionHold: true });
+    beginPrecisionHold(x, absMinutes);
   }
 
   /** Draw on empty space. */
-  function downDraw(e: PointerEvent, el: HTMLElement, pt: { x: number; y: number }, absMinutes: number) {
+  function downDraw(e: PointerEvent, el: HTMLElement, x: number, absMinutes: number) {
     if (precision.value.phase !== "idle") abortPrecision();
-    holdPointer(
-      el,
-      e,
-      newOrigin(e, pt, absMinutes, {
-        hitId: null,
-        hitZone: null,
-        drawing: true,
-        precisionHold: false,
-        manipulating: false,
-        pendingEndClick: false,
-      }),
-    );
-    beginDraw(el, pt.x, absMinutes);
-  }
-
-  /** A press on a gap ghost waits for a click or a drag (V3.4 T80 Q11). */
-  function downOnGap(e: PointerEvent, el: HTMLElement, pt: { x: number; y: number }, absMinutes: number, gap: GapGhost) {
-    holdPointer(
-      el,
-      e,
-      newOrigin(e, pt, absMinutes, {
-        hitId: null,
-        hitZone: null,
-        drawing: false,
-        precisionHold: false,
-        manipulating: false,
-        pendingEndClick: false,
-        gap,
-      }),
-    );
-    host.onInvalidate();
+    holdPointer(el, e, x, absMinutes, { drawing: true });
+    beginDraw(el, x, absMinutes);
   }
 
   function onPointerDown(e: PointerEvent) {
@@ -500,7 +419,7 @@ export function useCanvasGestures(host: GestureHost) {
       return;
     }
     if (hit != null) {
-      downOnHit(e, el, pt, absMinutes, hit);
+      downOnHit(e, el, pt.x, absMinutes, hit);
       return;
     }
 
@@ -512,14 +431,15 @@ export function useCanvasGestures(host: GestureHost) {
       return;
     }
     if (gap != null) {
-      downOnGap(e, el, pt, absMinutes, gap);
+      holdPointer(el, e, pt.x, absMinutes, { gap });
+      host.onInvalidate();
       return;
     }
     if (host.createMethod.value === "precision") {
-      downPrecision(e, el, pt, absMinutes);
+      downPrecision(e, el, pt.x, absMinutes);
       return;
     }
-    downDraw(e, el, pt, absMinutes);
+    downDraw(e, el, pt.x, absMinutes);
   }
 
   /** A press on an end or Dot that moved past the threshold becomes a drag; any station may move (V3.4 T74 Q2). */
@@ -677,7 +597,6 @@ export function useCanvasGestures(host: GestureHost) {
     stopEdgeScroll();
     host.getScrollEl()?.classList.remove("is-drawing");
     if (wasPrecision) abortPrecision();
-    host.onCancel?.();
     host.setHoverCursor(null);
     host.onInvalidate();
   }
@@ -705,7 +624,6 @@ export function useCanvasGestures(host: GestureHost) {
     ghostPointerContentX,
     abortPrecision,
     abortIncompleteCreate,
-    beginManip,
     onPointerDown,
     onPointerMove,
     onPointerUp,

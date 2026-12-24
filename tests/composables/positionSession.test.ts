@@ -119,6 +119,37 @@ describe("one session, one write, one step (Q1, Q10)", () => {
     await homeMatchesDb();
   });
 
+  test("the last move wins when one update touches a row twice, then a later drag continues it", async () => {
+    const { id } = await seed();
+    const store = useActivities();
+    store.holdMany([
+      { id, patch: { start_col: 1, end_col: 1 } },
+      { id: 999, patch: { end_col: 4 } },
+      { id, patch: { start_col: 2, end_col: 2 } },
+    ], id);
+    store.hold(id, { start_col: 3, end_col: 3 });
+    expect(await callsOf(endSession)).toEqual(["db_batch"]);
+    expect(names()).toHaveLength(1);
+    await homeMatchesDb();
+    await H.undo(HOME_HISTORY);
+    expect(store.activities.value[0].start_col).toBe(0);
+    await homeMatchesDb();
+    await H.redo(HOME_HISTORY);
+    expect(store.activities.value[0].start_col).toBe(3);
+    await homeMatchesDb();
+  });
+
+  test("moving a just-drawn untitled Line keeps it when selection leaves", async () => {
+    const store = useActivities();
+    await Promise.all([store.refresh(), usePlans().refresh()]);
+    const row = await store.create({ start_at: S, end_at: E, topic: "untitled" });
+    store.hold(row.id, { start_col: 1, end_col: 1 });
+    await store.dismiss();
+    await endSession();
+    expect(await listActivities()).toMatchObject([{ id: row.id, start_col: 1, end_col: 1 }]);
+    await homeMatchesDb();
+  });
+
   test("a new hold while the save is in flight keeps the newer value", async () => {
     const a = await seed();
     nudge(a.id, 5);
@@ -192,6 +223,142 @@ describe("a failed save is put back (Q8)", () => {
     expect(useToasts().toasts.value[0]).toMatchObject({ kind: "error", title: "Moves not saved" });
   });
 
+  test.each(["save", "undo", "jump"])("a failed move during %s leaves the earlier rename available for a later Undo", async (action) => {
+    const a = await seed("Original");
+    await useActivities().update(a.id, { topic: "Saved" });
+    nudge(a.id, 10);
+    failNextBatchAt(0);
+    if (action === "save") expect(await endSession()).toBe(false);
+    else if (action === "undo") await H.undo(HOME_HISTORY);
+    else await H.moveTo(HOME_HISTORY, 0);
+    expect(H.applying.value).toBe(false);
+    expect(H.historyOf(HOME_HISTORY).cursor).toBe(1);
+    expect(names()).toEqual(['Rename to "Saved" for "Original"']);
+    expect(await listActivities()).toMatchObject([{ topic: "Saved", start_at: S, end_at: E }]);
+    await homeMatchesDb();
+
+    await H.undo(HOME_HISTORY);
+    expect(await listActivities()).toMatchObject([{ topic: "Original", start_at: S, end_at: E }]);
+    await homeMatchesDb();
+  });
+
+  test("one move with two changes rolls back to the saved column, skipping the intermediate column", async () => {
+    const { id } = await seed();
+    useActivities().holdMany([1, 2].map((col) => ({ id, patch: { start_col: col, end_col: col } })), id);
+    failNextBatchAt(0);
+    expect(await endSession()).toBe(false);
+    expect(names()).toEqual([]);
+    await homeMatchesDb();
+  });
+
+  test.each(["open", "queued"])("a failed save followed by a newer %s move undoes to the saved position", async (mode) => {
+    const { id } = await seed();
+    nudge(id, 5);
+    failNextBatchAt(0);
+    const first = endSession();
+    nudge(id, 10);
+    const queued = mode === "queued" ? endSession() : null;
+    expect(await first).toBe(false);
+    if (queued) await queued;
+    else expect(await endSession()).toBe(true);
+    expect((await listActivities())[0].start_at).toBe(by(S, 15));
+    expect(names()).toEqual(['Move +15 min for "R"']);
+    await H.undo(HOME_HISTORY);
+    expect((await listActivities())[0].start_at).toBe(S);
+    await homeMatchesDb();
+    await H.redo(HOME_HISTORY);
+    expect((await listActivities())[0].start_at).toBe(by(S, 15));
+    await homeMatchesDb();
+  });
+
+  test("a resize after a failed move keeps the newer valid Line with its start before its end", async () => {
+    const { id } = await seed();
+    nudge(id, -120);
+    failNextBatchAt(0);
+    const first = endSession();
+    useActivities().hold(id, { end_at: by(E, -135) });
+    expect(await first).toBe(false);
+    expect(await endSession()).toBe(true);
+    expect(await listActivities()).toMatchObject([{ start_at: by(S, -120), end_at: by(E, -135) }]);
+    await homeMatchesDb();
+    await H.undo(HOME_HISTORY);
+    expect(await listActivities()).toMatchObject([{ start_at: S, end_at: E }]);
+    await homeMatchesDb();
+  });
+
+  test("a drag begun while Undo waits never leaves storage ahead of the screen", async () => {
+    const { id } = await seed();
+    nudge(id, 5);
+    const undo = H.undo(HOME_HISTORY);
+    nudge(id, 10);
+    await undo;
+    await endSession();
+    expect((await listActivities())[0].start_at).toBe(by(S, 15));
+    await homeMatchesDb();
+  });
+
+  test("a third drag may deliberately return to the first failed minute", async () => {
+    const { id } = await seed();
+    nudge(id, 5);
+    failNextBatchAt(0);
+    const first = endSession();
+    nudge(id, 10);
+    const second = endSession();
+    nudge(id, -10);
+    expect(await first).toBe(false);
+    await second;
+    expect(await endSession()).toBe(true);
+    expect((await listActivities())[0].start_at).toBe(by(S, 5));
+    await homeMatchesDb();
+    await H.undo(HOME_HISTORY);
+    expect((await listActivities())[0].start_at).toBe(by(S, 15));
+    await H.undo(HOME_HISTORY);
+    expect((await listActivities())[0].start_at).toBe(S);
+    await homeMatchesDb();
+  });
+
+  test("a second drag of a different field keeps its change and discards inherited time", async () => {
+    const { id } = await seed();
+    nudge(id, 5);
+    failNextBatchAt(0);
+    const first = endSession();
+    useActivities().hold(id, { start_col: 3, end_col: 3 });
+    expect(await first).toBe(false);
+    expect(await endSession()).toBe(true);
+    expect(await listActivities()).toMatchObject([{ start_at: S, end_at: E, start_col: 3, end_col: 3 }]);
+    await homeMatchesDb();
+    await H.undo(HOME_HISTORY);
+    expect(await listActivities()).toMatchObject([{ start_at: S, end_at: E, start_col: 0, end_col: 0 }]);
+    await homeMatchesDb();
+  });
+
+  test("failure restores inherited fields without discarding the latest drag", async () => {
+    const { id } = await seed();
+    const store = useActivities();
+    store.hold(id, { start_col: 1, end_col: 1 });
+    failNextBatchAt(0);
+    const first = endSession();
+    store.hold(id, { end_col: 3 });
+    expect(await first).toBe(false);
+    expect(store.activities.value[0]).toMatchObject({ start_col: 0, end_col: 3 });
+    failNextBatchAt(0);
+    expect(await endSession()).toBe(false);
+    expect(names()).toEqual([]);
+    await homeMatchesDb();
+  });
+
+  test("an overlapping move back to the last saved minute leaves no extra step", async () => {
+    const { id } = await seed();
+    nudge(id, 5);
+    failNextBatchAt(0);
+    const first = endSession();
+    nudge(id, -5);
+    expect(await first).toBe(false);
+    expect(await callsOf(endSession)).toEqual([]);
+    expect(names()).toEqual([]);
+    await homeMatchesDb();
+  });
+
   test("a close waits for the save; a failed one keeps the window open once (Q6)", async () => {
     const a = await seed();
     nudge(a.id, 10);
@@ -248,6 +415,92 @@ describe("plans and the sandbox", () => {
     await homeMatchesDb();
   });
 
+  test("a failed plan shift leaves a different activity's newer move alone", async () => {
+    const member = await seed();
+    const plan = await createPlan("Morning", S, [member.id]);
+    const other = await seed("Independent");
+    usePlans().holdShift(plan.id, 10 * 60_000, member.id);
+    failNextBatchAt(0);
+    const first = endSession();
+    nudge(other.id, 5);
+    expect(await first).toBe(false);
+    expect(await endSession()).toBe(true);
+    expect(names()).toEqual(['Move +5 min for "Independent"']);
+    expect((await listLivePlans())[0].origin_at).toBe(S);
+    await homeMatchesDb();
+    await H.undo(HOME_HISTORY);
+    expect((await listActivities()).map((a) => a.start_at)).toEqual([S, S]);
+    await homeMatchesDb();
+  });
+
+  test("a failed first shift never becomes the origin restored by Undo", async () => {
+    const a = await seed();
+    const plan = await createPlan("Morning", S, [a.id]);
+    await usePlans().refresh();
+    usePlans().holdShift(plan.id, 10 * 60_000, a.id);
+    failNextBatchAt(0);
+    const first = endSession();
+    usePlans().holdShift(plan.id, 5 * 60_000, a.id);
+    expect(await first).toBe(false);
+    expect(await endSession()).toBe(true);
+    expect((await listLivePlans())[0].origin_at).toBe(by(S, 15));
+    await H.undo(HOME_HISTORY);
+    expect((await listLivePlans())[0].origin_at).toBe(S);
+    expect((await listActivities())[0].start_at).toBe(S);
+    await homeMatchesDb();
+  });
+
+  test("an overlapping plan shift that cancels itself cannot bring the failed shift back", async () => {
+    const a = await seed();
+    const p = await createPlan("Morning", S, [a.id]);
+    await usePlans().refresh();
+    const shift = (minutes: number) => usePlans().holdShift(p.id, minutes * 60_000, a.id);
+    shift(10);
+    failNextBatchAt(0);
+    const first = endSession();
+    shift(5);
+    shift(-5);
+    expect(await first).toBe(false);
+    expect(await callsOf(endSession)).toEqual([]);
+    expect(names()).toEqual([]);
+    expect((await listLivePlans())[0].origin_at).toBe(S);
+    await homeMatchesDb();
+  });
+
+  test.each(["open", "queued"])("a newer %s resize stays inside Day 7 after a failed Group move", async (mode) => {
+    const { g, m } = await openGroupWithMember();
+    const store = useGroupMembers();
+    await store.update(m.id, { offset_min: 10050 });
+    clearAllHistories();
+    store.hold(m.id, { offset_min: 10000 });
+    failNextBatchAt(0);
+    const first = endSession();
+    store.hold(m.id, { duration_min: 60 });
+    const queued = mode === "queued" ? endSession() : null;
+    expect(await first).toBe(false);
+    if (queued) await queued;
+    else expect(await endSession()).toBe(true);
+    expect(await listLiveMembers(g.id)).toMatchObject([{ offset_min: 10000, duration_min: 60 }]);
+    expect(store.rows.value).toEqual(await listLiveMembers(g.id));
+    await H.undo(groupHistory(g.id));
+    expect(await listLiveMembers(g.id)).toMatchObject([{ offset_min: 10050, duration_min: 30 }]);
+    expect(store.rows.value).toEqual(await listLiveMembers(g.id));
+  });
+
+  test("two failed Group saves return the member to its original offset", async () => {
+    const { g, m } = await openGroupWithMember();
+    const store = useGroupMembers();
+    store.hold(m.id, { offset_min: 10 });
+    failNextBatchAt(0);
+    const first = endSession();
+    store.hold(m.id, { offset_min: 15 });
+    expect(await first).toBe(false);
+    failNextBatchAt(0);
+    expect(await endSession()).toBe(false);
+    expect(names(groupHistory(g.id))).toEqual([]);
+    expect(store.rows.value).toEqual(await listLiveMembers(g.id));
+  });
+
   test("a failed plan save puts the plan and its members back; a zero shift holds nothing", async () => {
     const a = await createActivity({ start_at: S, end_at: E, topic: "A", start_col: 0, end_col: 0 });
     const p = await createPlan("Morning", S, [a.id]);
@@ -275,6 +528,28 @@ describe("plans and the sandbox", () => {
     expect(calls).toEqual(["db_batch"]);
     expect(names(groupHistory(g.id))).toEqual(['Junction "Run" / "Rest" −5 min']);
     expect(useGroupMembers().rows.value).toEqual(await listLiveMembers(g.id));
+  });
+
+  test("a Group member moved away and back in one update has no saved change or Undo step", async () => {
+    const { g, m } = await openGroupWithMember();
+    const store = useGroupMembers();
+    store.holdMany([
+      { id: m.id, patch: { offset_min: 15 } },
+      { id: m.id, patch: { offset_min: m.offset_min } },
+    ], m.id);
+    expect(await callsOf(endSession)).toEqual([]);
+    expect(names(groupHistory(g.id))).toEqual([]);
+    expect(store.rows.value).toEqual(await listLiveMembers(g.id));
+  });
+
+  test("a failed Group write restores the original offset when a member moved twice", async () => {
+    const { g, m } = await openGroupWithMember();
+    const store = useGroupMembers();
+    store.holdMany([15, 30].map((offset_min) => ({ id: m.id, patch: { offset_min } })), m.id);
+    failNextBatchAt(0);
+    expect(await endSession()).toBe(false);
+    expect(names(groupHistory(g.id))).toEqual([]);
+    expect(store.rows.value).toEqual(await listLiveMembers(g.id));
   });
 
   test("a sandbox member: one batch, the group stamped, its own history", async () => {

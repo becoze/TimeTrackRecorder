@@ -330,15 +330,17 @@ export function useListReorder<S>(opts: ReorderOptions<S>) {
  * A flat list on the shared drag (V3.4 T55; the Library's Templates and Groups): rows carry
  * `data-row-id`; the order shown follows the preview; ↑ / ↓ on a grip moves it one place. `save` writes a whole new order.
  */
-export function useFlatListReorder(opts: {
+export function useFlatListReorder<T extends { id: number }>(opts: {
   root: Ref<HTMLElement | null>;
   area: Ref<HTMLElement | null>;
-  ids: () => number[];
+  items: Ref<T[]>;
   save: (ids: number[]) => Promise<void>;
   /** Redraw what else follows the rows (a side panel). */
   onFrame?: () => void;
 }) {
   const SELECTOR = "[data-row-id]";
+  const ids = computed(() => opts.items.value.map((row) => row.id));
+  const byId = computed(() => new Map(opts.items.value.map((row) => [row.id, row])));
 
   const rowEl = (id: number) => opts.root.value?.querySelector<HTMLElement>(`[data-row-id="${id}"]`) ?? null;
 
@@ -355,19 +357,24 @@ export function useFlatListReorder(opts: {
     area: opts.area,
     rowSelector: SELECTOR,
     rowId: (el) => Number(el.dataset.rowId),
-    current: (id) => flatSlotOf(opts.ids(), id),
+    current: (id) => flatSlotOf(ids.value, id),
     slotAt: (e, id) => flatSlotAt(bands(), id, e.clientY),
     eq: flatSlotEq,
-    commit: (id, slot) => void opts.save(moveInOrder(opts.ids(), id, slot.beforeId)),
+    commit: (id, slot) => void opts.save(moveInOrder(ids.value, id, slot.beforeId)),
     landing: (id) => rowEl(id)?.getBoundingClientRect() ?? null,
     onFrame: () => opts.onFrame?.(),
   });
 
-  /** The ids in the order shown: the preview while a row is dragged. */
-  const order = computed(() => {
+  /** Only a drag needs a preview. Otherwise the store already has the right order. */
+  const shown = computed(() => {
     const mid = reorder.movingId.value;
     const slot = reorder.previewSlot.value;
-    return mid == null || slot == null ? opts.ids() : moveInOrder(opts.ids(), mid, slot.beforeId);
+    if (mid == null || slot == null) return opts.items.value;
+    return moveInOrder(ids.value, mid, slot.beforeId).flatMap((id) => byId.value.get(id) ?? []);
+  });
+  const ghostItem = computed(() => {
+    const ghost = reorder.ghost.value;
+    return ghost ? byId.value.get(ghost.id) ?? null : null;
   });
 
   function pressRow(id: number, e: PointerEvent) {
@@ -378,11 +385,11 @@ export function useFlatListReorder(opts: {
 
   /** ↑ / ↓ on a grip: one place, the rows springing; focus stays on the grip. */
   async function nudge(id: number, dir: 1 | -1) {
-    const next = nudgeOrder(opts.ids(), id, dir);
+    const next = nudgeOrder(ids.value, id, dir);
     if (!next || reorder.movingId.value != null) return;
     await reorder.animate(() => opts.save(next));
     rowEl(id)?.querySelector<HTMLElement>("[data-row-grip]")?.focus();
   }
 
-  return { ...reorder, order, pressRow, nudge };
+  return { ...reorder, shown, ghostItem, pressRow, nudge };
 }

@@ -32,6 +32,7 @@ import {
   type PlanInstance,
 } from "../db/planInstances";
 import { backupDb, runBatch, type Statement } from "../db/batch";
+import { fitMemberSpan } from "../timeline/group";
 import {
   buildCategoryTree,
   flattenTree,
@@ -75,8 +76,6 @@ function emptyStats(): ImportStats {
   };
 }
 
-type CategoryRows = Awaited<ReturnType<typeof listAllCategories>>;
-
 /** Tag ids → uuids, keeping pick order. */
 function categoryUuidsOf(ids: number[], uuidOf: Map<number, string>): string[] {
   return ids
@@ -84,9 +83,74 @@ function categoryUuidsOf(ids: number[], uuidOf: Map<number, string>): string[] {
     .filter((u): u is string => u != null);
 }
 
-/** Parent-first, siblings in their order, so an import gives siblings the same order back. */
-function inTreeOrder(categories: CategoryRows): CategoryRows {
-  return flattenTree(buildCategoryTree(categories)).map((n) => n.category);
+type CategoryNode = Pick<ExportCategory, "uuid" | "name" | "parent_uuid" | "deleted_at">;
+
+function parentUuid(c: Category, uuidOf: Map<number, string>): string | null {
+  if (c.parent_id == null) return null;
+  const parent = uuidOf.get(c.parent_id);
+  if (parent == null) throw new Error(`Category "${c.name}" has no matching parent`);
+  return parent;
+}
+
+function categoryNode(c: Category, uuidOf: Map<number, string>): CategoryNode {
+  return {
+    uuid: c.uuid,
+    name: c.name,
+    parent_uuid: parentUuid(c, uuidOf),
+    deleted_at: c.deleted_at,
+  };
+}
+
+/** A surviving branch starts at the first live category below a deletion. */
+function lostParent(node: CategoryNode, nodes: Map<string, CategoryNode>): boolean {
+  return node.deleted_at == null && node.parent_uuid != null && nodes.get(node.parent_uuid)?.deleted_at != null;
+}
+
+function categoryPathIssue(node: CategoryNode, nodes: Map<string, CategoryNode>): string | null {
+  const path = new Set([node.uuid]);
+  let current = node;
+  let aboveRoot = false;
+  while (current.parent_uuid != null) {
+    if (path.has(current.parent_uuid)) return "become its own ancestor";
+    // Stop counting levels at the live root, but still check the original links for loops.
+    aboveRoot ||= lostParent(current, nodes);
+    if (!aboveRoot && path.size > MAX_CATEGORY_DEPTH) return "nest deeper than grandchild";
+    const ancestor = nodes.get(current.parent_uuid);
+    if (!ancestor) throw new Error(`Invalid bundle: category "${node.name}" has no matching parent`);
+    path.add(ancestor.uuid);
+    current = ancestor;
+  }
+  return null;
+}
+
+/**
+ * Moves can leave a deletion too deep, and two valid files can merge into a loop of deletions.
+ * Check every original path before detaching obsolete parents and surviving branches.
+ */
+function obsoleteParentLinks(nodes: Map<string, CategoryNode>): Set<string> {
+  const detach = new Set<string>();
+  for (const node of nodes.values()) {
+    const issue = categoryPathIssue(node, nodes);
+    if (issue && node.deleted_at == null) {
+      throw new Error(`Invalid bundle: category "${node.name}" would ${issue}`);
+    }
+    if (issue || lostParent(node, nodes)) detach.add(node.uuid);
+  }
+  return detach;
+}
+
+function exportCategories(rows: Category[], uuidOf: Map<number, string>): ExportCategory[] {
+  const detach = obsoleteParentLinks(byUuid(rows.map((c) => categoryNode(c, uuidOf))));
+  // A tree walk starts at the roots, so disconnect old loops before ordering the file.
+  const categories = rows.map((c) => detach.has(c.uuid) ? { ...c, parent_id: null } : c);
+  return flattenTree(buildCategoryTree(categories)).map(({ category: c }) => ({
+    uuid: c.uuid,
+    name: c.name,
+    colour: c.colour,
+    parent_uuid: parentUuid(c, uuidOf),
+    updated_at: c.updated_at,
+    deleted_at: c.deleted_at,
+  }));
 }
 
 function exportGroupRow(
@@ -118,7 +182,7 @@ function exportGroupRow(
   };
 }
 
-export async function buildExportBundle(): Promise<ExportBundle> {
+export async function buildExportBundle(onLimitedMember?: () => void): Promise<ExportBundle> {
   const [activities, categories, templates, groups, members, plans] = await Promise.all([
     listAllActivities(),
     listAllCategories(),
@@ -128,6 +192,13 @@ export async function buildExportBundle(): Promise<ExportBundle> {
     exportPlanInstances(),
   ]);
   const uuidOf = new Map(categories.map((c) => [c.id, c.uuid]));
+  // Older versions could extend a Dot past Day 7. Limit only the copy read for the file.
+  for (const m of members) {
+    const span = fitMemberSpan(m.offset_min, m.duration_min);
+    if (span.offset_min === m.offset_min && span.duration_min === m.duration_min) continue;
+    Object.assign(m, span);
+    onLimitedMember?.();
+  }
 
   return {
     format_version: EXPORT_FORMAT_VERSION,
@@ -150,16 +221,7 @@ export async function buildExportBundle(): Promise<ExportBundle> {
         deleted_at: a.deleted_at,
       }),
     ),
-    categories: inTreeOrder(categories).map(
-      (c): ExportCategory => ({
-        uuid: c.uuid,
-        name: c.name,
-        colour: c.colour,
-        parent_uuid: c.parent_id ? (uuidOf.get(c.parent_id) ?? null) : null,
-        updated_at: c.updated_at,
-        deleted_at: c.deleted_at,
-      }),
-    ),
+    categories: exportCategories(categories, uuidOf),
     templates: templates.map(
       (t): ExportTemplate => ({
         uuid: t.uuid,
@@ -263,35 +325,6 @@ function lastSortOrder(
   return last;
 }
 
-interface CategoryNode {
-  name: string;
-  parent: string | null;
-  deleted: boolean;
-}
-
-/** The merged tree must stay legal: no loop, nothing deeper than grandchild. */
-function assertCategoryTree(nodes: Map<string, CategoryNode>): void {
-  for (const node of nodes.values()) {
-    if (node.deleted) continue;
-    let depth = 0;
-    const seen = new Set<string>();
-    for (let p = node.parent; p != null; p = nodes.get(p)?.parent ?? null) {
-      if (seen.has(p)) {
-        throw new Error(
-          `Invalid bundle: category "${node.name}" would become its own ancestor`,
-        );
-      }
-      seen.add(p);
-      depth += 1;
-    }
-    if (depth > MAX_CATEGORY_DEPTH) {
-      throw new Error(
-        `Invalid bundle: category "${node.name}" would nest deeper than grandchild`,
-      );
-    }
-  }
-}
-
 /** Next position under each parent (uuid; null = root), after the live local children. */
 function siblingPositions(
   local: Category[],
@@ -321,15 +354,8 @@ function planCategories(
   stats: ImportStats,
 ): { statements: Statement[]; deleted: Set<string> } {
   const uuidById = new Map(local.map((c) => [c.id, c.uuid]));
-  const parentOf = (c: Category) =>
-    c.parent_id == null ? null : (uuidById.get(c.parent_id) ?? null);
   const localByUuid = byUuid(local);
-  const merged = new Map<string, CategoryNode>(
-    local.map((c) => [
-      c.uuid,
-      { name: c.name, parent: parentOf(c), deleted: c.deleted_at != null },
-    ]),
-  );
+  const merged = byUuid(local.map((c) => categoryNode(c, uuidById)));
   const winners: { row: ExportCategory; before: Category | undefined }[] = [];
   for (const row of rows) {
     const before = localByUuid.get(row.uuid);
@@ -337,25 +363,26 @@ function planCategories(
     count(stats, "categories", decision);
     if (decision === "skip") continue;
     winners.push({ row, before });
-    merged.set(row.uuid, {
-      name: row.name,
-      parent: row.parent_uuid,
-      deleted: row.deleted_at != null,
-    });
+    merged.set(row.uuid, row);
   }
-  assertCategoryTree(merged);
+  const detach = obsoleteParentLinks(merged);
+  const parentOf = (c: Category) => {
+    const before = categoryNode(c, uuidById);
+    return lostParent(before, merged) ? null : before.parent_uuid;
+  };
   const nextPosition = siblingPositions(local, parentOf);
   const statements = winners.map(({ row, before }) => {
-    const stays = before !== undefined && parentOf(before) === row.parent_uuid;
+    const parent = detach.has(row.uuid) ? null : row.parent_uuid;
+    const stays = before !== undefined && parentOf(before) === parent;
     const sort_order =
       stays && before.sort_order != null
         ? before.sort_order
-        : nextPosition(row.parent_uuid);
+        : nextPosition(parent);
     const input = {
       uuid: row.uuid,
       name: row.name,
       colour: row.colour,
-      parent: row.parent_uuid,
+      parent,
       sort_order,
       updated_at: row.updated_at,
       deleted_at: row.deleted_at,
@@ -363,7 +390,7 @@ function planCategories(
     return before === undefined ? insertCategoryStatement(input) : replaceCategoryStatement(input);
   });
   const deleted = new Set(
-    [...merged].filter(([, node]) => node.deleted).map(([uuid]) => uuid),
+    [...merged].filter(([, node]) => node.deleted_at != null).map(([uuid]) => uuid),
   );
   return { statements, deleted };
 }

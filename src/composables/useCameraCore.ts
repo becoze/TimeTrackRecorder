@@ -51,6 +51,9 @@ export interface CameraAxis<P, T> {
   land: (target: T, minutes: number) => void;
 }
 
+/** The public controls shared by Home and the group sandbox. */
+export type CameraControls = ReturnType<typeof createCameraCore>["controls"];
+
 export function createCameraCore<P, T>(axis: CameraAxis<P, T>) {
   const zoomPercent = ref(axis.defaultZoom);
   const scrollTop = ref(0);
@@ -457,7 +460,7 @@ export function createCameraCore<P, T>(axis: CameraAxis<P, T>) {
     scrollTop.value = 0;
   }
 
-  return {
+  const controls = {
     zoomPercent,
     zoomTarget,
     zoomPresets: zoomPresets(axis.defaultZoom),
@@ -471,25 +474,30 @@ export function createCameraCore<P, T>(axis: CameraAxis<P, T>) {
     requestScrollTo,
     setScrollTop,
     takePendingScroll,
-    /** Stops the camera: a scroll's spring, and a zoom step at its target (V3.4 T77). */
+    /** Stop scrolling and finish a zoom step at its target. */
     stopScrollAnim: finishCameraMotion,
-    finishZoom,
     scrollBy,
-    currentScrollTop,
-    animateScrollTo: cameraScroll.animateTo,
     setViewportHeight,
-    syncFocusedFromScroll,
     setZoom,
     setZoomUnclamped,
     nudgeZoom,
-    holdBrowseAt,
     syncDayBrowseFromFocus,
     recenterFocusedDay,
-    nudgeDayBrowse,
     settleDayBrowse,
     enterDayPick,
-    exitDayPick,
     exitDayPickAtCentreHour,
+  };
+
+  // The two screens adapt these helpers to dates or numbered days.
+  return {
+    controls,
+    finishZoom,
+    currentScrollTop,
+    animateScrollTo: cameraScroll.animateTo,
+    syncFocusedFromScroll,
+    holdBrowseAt,
+    nudgeDayBrowse,
+    exitDayPick,
     abortDayPick,
     resetCamera,
   };

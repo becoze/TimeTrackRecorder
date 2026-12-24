@@ -9,6 +9,13 @@ import { snapAbsMinutes } from "./canvasKit/clock";
 /** Floor length of the group sandbox (workspace, not stored). */
 export const GROUP_SPAN_DAYS = 7;
 export const GROUP_MAX_ABS_MIN = GROUP_SPAN_DAYS * MINUTES_PER_DAY;
+
+/** Keep the start when possible and stop a Line at the end of Day 7. */
+export function fitMemberSpan(offset: number, duration: number) {
+  const offset_min = Math.min(GROUP_MAX_ABS_MIN, Math.max(0, offset));
+  return { offset_min, duration_min: Math.min(GROUP_MAX_ABS_MIN - offset_min, Math.max(0, duration)) };
+}
+
 export const GROUP_DAY_NOON = MINUTES_PER_DAY / 2;
 /** GroupDayRail ± neighbours; day-pick empty pads on each end of the canvas. */
 export const GROUP_DAY_RAIL_RADIUS = 3;

@@ -98,7 +98,6 @@ describe("paintGrid", () => {
 
 const entry = (id: number, startAbs: number, endAbs: number, patch: Partial<CanvasEntry<null>> = {}): CanvasEntry<null> => ({
   id,
-  uuid: `u${id}`,
   row: null,
   colour: "#4670F6",
   topic: `T${id}`,
@@ -169,6 +168,59 @@ describe("paintBandBodies", () => {
     const calls: string[] = [];
     paintBandBodies(frameOf(ctx), bandOf(entries, (m) => m !== 540), bodyContext(lanes, calls));
     expect(calls.filter((c) => c.startsWith("node:"))).toEqual([]);
+  });
+
+  test("a junction, its Lines and their labels follow the same stations afresh each frame", () => {
+    const first = entry(1, 480, 540, { startCol: 0, endCol: 0 });
+    const second = entry(2, 540, 600, { startCol: 2, endCol: 2 });
+    const band = bandOf([first, second, entry(3, 480, 510), entry(4, 560, 580)]);
+    const reads: number[] = [];
+    const looks: (number | undefined)[][] = [];
+    let x = 110;
+    const bc = bodyContext(new Map([[1, 0], [2, 0], [3, 1]]), [], {
+      columnsOf: (en) => (en === second ? first : en), // second has a pending drop beside first
+      presence: (id) => (id === 3 ? 0 : null),
+      displayedX(id) {
+        reads.push(id);
+        if (id === 3) return null; // entering in the packed column
+        const at = id === 4 ? 210 : x; // no lane for 4, but it still limits the second label
+        return { startX: at, endX: at, labelX: id === 1 ? 4 : 0 };
+      },
+      onLook: ({ id, pts, label }) => looks.push([id, pts[0].x, label?.x, label?.room]),
+    });
+    const paint = (position: number) => {
+      x = position;
+      const { ctx, log } = recordingCtx();
+      paintBandBodies(frameOf(ctx), band, bc);
+      expect(log).toContain("clip(evenodd)"); // the joined ring
+      expect(log.some((op) => op.startsWith(`arc(${x},540,`))).toBe(true);
+      return looks.splice(0);
+    };
+    expect(paint(110)).toEqual([[1, 110, 130, 34], [2, 110, 126, 74], [3, 174, 190, 198]]);
+    expect(paint(120)).toEqual([[1, 120, 140, 24], [2, 120, 136, 64], [3, 174, 190, 198]]);
+    expect(reads).toEqual([1, 2, 3, 4, 1, 2, 3, 4]);
+  });
+
+  test("a Dot shows its topic once, a Line shows its topic from 18 px and its times from 34 px", () => {
+    const { ctx, log } = recordingCtx();
+    // This band draws one pixel per minute.
+    const rows = [entry(1, 20, 20), entry(2, 60, 77), entry(3, 110, 128), entry(4, 160, 193), entry(5, 220, 254)];
+    paintBandBodies(frameOf(ctx), bandOf(rows), bodyContext(new Map(rows.map((row) => [row.id, 0])), []));
+    expect(texts(log)).toEqual(["T1", "T3", "T4", "T5", "t220 – t254"]);
+  });
+
+  test("a narrow column wraps the topic above the time range", () => {
+    const { ctx, log } = recordingCtx();
+    const line = entry(1, 60, 180, { topic: "Morning review" });
+    paintBandBodies(frameOf(ctx, { cssW: 210 }), bandOf([line]), bodyContext(new Map([[1, 0]]), []));
+    expect(texts(log)).toEqual(["Morning", "review", "t60 – t180"]);
+  });
+
+  test("a Line without a colour uses the accent for its rail and both station rings", () => {
+    const { ctx, log } = recordingCtx();
+    const line = entry(1, 60, 180, { colour: "" });
+    paintBandBodies(frameOf(ctx), bandOf([line]), bodyContext(new Map([[1, 0]]), []));
+    expect(log.filter((op) => op === "strokeStyle=accent")).toHaveLength(3);
   });
 
   test("an unlabelled segment gets no topic; an entry without a lane is skipped", () => {
@@ -250,7 +302,8 @@ describe("paintBandBodies: sub-lanes (V3.4 T69)", () => {
     const topic = open.indexOf("fillText(A long topic that runs far to the right,126,494)");
     expect(topic).toBeGreaterThan(-1);
     expect(open.slice(topic).some((l) => l.startsWith("arc("))).toBe(false); // nothing drawn over it
-    expect(texts(run({})).find((t) => t.startsWith("A"))).toMatch(/…$/);
+    expect(texts(run({}))).toEqual([expect.stringMatching(/^A.*…$/), "Next", "t480 – t600"]);
+    expect(texts(open)).toEqual(["Next", "t480 – t600", two[0].topic, "t480 – t720", "4 Hr."]);
   });
 
   test("a ring another Line's bend runs over gets a mark on that Line, and is drawn again on top, its Red ring too (Q28, Q32, Q48)", () => {
@@ -277,8 +330,6 @@ const manip = (patch: Partial<ManipState>): ManipState => ({
   pointerOriginAbs: 620,
   previewStartAbs: 600,
   previewEndAbs: 660,
-  originLane: 0,
-  previewLane: 0,
   previewSpineX: null,
   moved: true,
   laneMoved: false,

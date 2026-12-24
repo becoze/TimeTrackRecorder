@@ -5,7 +5,8 @@ import type { ActivityObject, GroupTemplateMember } from "../models/types";
 import type { LivePlan } from "../db/planInstances";
 import type { StyleId } from "../timeline/canvasStyles";
 
-export type RowTable = "activity" | "member";
+type RowsByTable = { activity: ActivityObject; member: GroupTemplateMember };
+export type RowTable = keyof RowsByTable;
 
 export type RowChange =
   | { table: "activity"; id: number; before: ActivityObject | null; after: ActivityObject | null }
@@ -79,21 +80,45 @@ export function trimStep(step: Step): Step | null {
   return rows.length + plans.length === 0 ? null : { ...step, rows, plans };
 }
 
-/** Two steps as one (a burst, or writes grouped into one step): the first before, the last after. */
+/** Apply a canvas move in order. Each row has one original and one final position for Undo. */
+export function moveRows<T extends RowTable>(
+  table: T,
+  rows: RowsByTable[T][],
+  moves: { id: number; patch: Partial<RowsByTable[T]> }[],
+  finish?: (row: RowsByTable[T]) => RowsByTable[T],
+) {
+  type Row = RowsByTable[T];
+  const next = new Map<number, Row>();
+  for (const row of rows) next.set(row.id, row);
+  const changes = new Map<number, { table: T; id: number; before: Row; after: Row }>();
+  for (const { id, patch } of moves) {
+    const current = next.get(id);
+    if (!current) continue;
+    const moved = { ...current, ...patch };
+    const after = finish ? finish(moved) : moved;
+    next.set(id, after);
+    changes.set(id, { table, id, before: changes.get(id)?.before ?? current, after });
+  }
+  return { next: [...next.values()], changes: [...changes.values()] };
+}
+
+/** Keep first-seen order, the first before and the last after. Row ids are local to their table. */
+function mergeChanges<T extends RowChange | PlanChange>(older: T[], newer: T[]): T[] {
+  const changes = new Map<string | number, T>();
+  for (const change of [...older, ...newer]) {
+    const key = "table" in change ? `${change.table}:${change.id}` : change.id;
+    const first = changes.get(key);
+    changes.set(key, first ? { ...first, after: change.after } : change);
+  }
+  return [...changes.values()];
+}
+
 export function mergeSteps(older: Step, newer: Step): Step {
-  const rows = [...older.rows];
-  for (const c of newer.rows) {
-    const at = rows.findIndex((r) => r.table === c.table && r.id === c.id);
-    if (at < 0) rows.push(c);
-    else rows[at] = { ...rows[at], after: c.after } as RowChange;
-  }
-  const plans = [...older.plans];
-  for (const p of newer.plans) {
-    const at = plans.findIndex((q) => q.id === p.id);
-    if (at < 0) plans.push(p);
-    else plans[at] = { ...plans[at], after: p.after };
-  }
-  return { rows, plans, hint: newer.hint ?? older.hint };
+  return {
+    rows: mergeChanges(older.rows, newer.rows),
+    plans: mergeChanges(older.plans, newer.plans),
+    hint: newer.hint ?? older.hint,
+  };
 }
 
 /** The live rows and plans one canvas's stores hold; a missing id is not live. */

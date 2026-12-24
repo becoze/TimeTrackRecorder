@@ -5,11 +5,13 @@
 // (contract CP-28). The open session shows in its history as a live entry that grows (Q10).
 // This module imports no store, so the stores can import it; each store hands in its mirror.
 import { runBatch } from "../lib/db/batch";
+import { GROUP_MAX_ABS_MIN } from "../lib/timeline/group";
+import { isDoingEnd } from "../lib/timeline/doing";
 import type { LivePlan } from "../lib/db/planInstances";
-import { heldOps, mergeSteps, revertFields, trimStep, type RowChange, type RowTable, type Step } from "../lib/history/step";
+import { changedFields, heldOps, mergeSteps, revertFields, trimStep, type PlanChange, type RowChange, type RowTable, type Step } from "../lib/history/step";
 import { historyStatements } from "../lib/history/writes";
 import type { ActivityObject, GroupTemplateMember } from "../lib/models/types";
-import { closeHistoryBurst, forgetBurst, recordStep } from "./canvasHistory";
+import { closeHistoryBurst, forgetBurst, recordStep, reviseBurst } from "./canvasHistory";
 import { errorText } from "./listStore";
 import { useToasts } from "./useToasts";
 
@@ -18,7 +20,7 @@ type AnyRow = ActivityObject | GroupTemplateMember;
 /** How a store shows a row it holds, and lays fields onto it (a stamp, or a revert). */
 interface Mirror<R> {
   get(id: number): R | undefined;
-  lay(id: number, fields: Record<string, unknown>): void;
+  lay(id: number, fields: Record<string, unknown>, saved?: R): void;
   /** Its rows the changes left beside an empty centre, moved in (V3.4 T75); the store holds the changes. */
   promote?(changes: RowChange[]): RowChange[];
 }
@@ -34,7 +36,7 @@ interface OpenSession {
 const rowMirrors = new Map<RowTable, Mirror<AnyRow>>();
 let planMirror: Mirror<LivePlan> | null = null;
 let open: OpenSession | null = null;
-const saving = new Set<Promise<boolean>>();
+const saving = new Map<OpenSession, Promise<boolean>>();
 let sessions = 0;
 /** A save on close failed once: the next close quits without it (Q6). */
 let closeRefused = false;
@@ -78,11 +80,13 @@ export function endSession(): Promise<boolean> {
     open = null;
     addPromotions(s);
     closeHistoryBurst(s.key);
-    const save = saveSession(s);
-    saving.add(save);
-    void save.finally(() => saving.delete(save));
+    // A failed write must correct the following moves before their statements are built.
+    const previous = [...saving.values()].pop();
+    const save = previous ? previous.then(() => saveSession(s)) : saveSession(s);
+    saving.set(s, save);
+    void save.finally(() => saving.delete(s));
   }
-  return Promise.all([...saving]).then((done) => done.every(Boolean));
+  return Promise.all(saving.values()).then((done) => done.every(Boolean));
 }
 
 /**
@@ -113,29 +117,65 @@ async function saveSession(s: OpenSession): Promise<boolean> {
     await runBatch(historyStatements(heldOps(step), stamp));
   } catch (e) {
     console.error("Position save failed", e);
-    putBack(step);
+    const later = [...saving.keys()].filter((next) => next !== s && next.key === s.key);
+    if (open?.key === s.key) later.push(open);
+    putBack(step, later);
     forgetBurst(s.key, s.mergeKey);
     useToasts().show({ id: SAVE_TOAST, kind: "error", title: "Moves not saved", description: errorText(e) });
     return false;
   }
   // The stores already hold the values: only the stamp is new, so a newer hold on the row is kept.
-  for (const c of step.rows) rowMirrors.get(c.table)?.lay(c.id, { updated_at: stamp });
+  for (const c of step.rows) rowMirrors.get(c.table)?.lay(c.id, { updated_at: stamp }, c.after ?? undefined);
   for (const p of step.plans) planMirror?.lay(p.id, { updated_at: stamp });
   return true;
 }
 
-/** A failed save: each field back where it was, unless it changed again since (Q8). */
-function putBack(step: Step) {
-  for (const c of step.rows) {
-    const mirror = rowMirrors.get(c.table);
-    const fields = revertFields(c, mirror?.get(c.id));
-    if (Object.keys(fields).length > 0) mirror?.lay(c.id, fields);
+/** A correction must not split a valid resize into an invalid start and end. */
+function invalidTimePair(row: AnyRow): string[] {
+  if ("offset_min" in row) {
+    return row.offset_min + row.duration_min > GROUP_MAX_ABS_MIN ? ["offset_min", "duration_min"] : [];
   }
-  for (const p of step.plans) {
-    if (p.before && p.after && planMirror?.get(p.id)?.origin_at === p.after.origin_at) {
-      planMirror.lay(p.id, { origin_at: p.before.origin_at });
-    }
+  if (!isDoingEnd(row.end_at) && Date.parse(row.start_at) > Date.parse(row.end_at)) return ["start_at", "end_at"];
+  return [];
+}
+
+/** Carry each correction forward until a newer move changes that field. */
+function putBackRow(c: RowChange, later: OpenSession[]) {
+  const mirror = rowMirrors.get(c.table);
+  const live = revertFields(c, mirror?.get(c.id));
+  const restore = revertFields(c, c.after ?? undefined);
+  for (const session of later) {
+    const next = session.step.rows.find((r) => r.table === c.table && r.id === c.id);
+    if (!next?.before || !next.after) continue;
+    const edited = changedFields(next.table, next.before, next.after);
+    next.before = { ...next.before, ...restore };
+    for (const field of edited) delete restore[field];
+    for (const field of invalidTimePair({ ...next.after, ...restore })) delete restore[field];
+    next.after = { ...next.after, ...restore };
   }
+  for (const field of Object.keys(live)) if (!(field in restore)) delete live[field];
+  if (Object.keys(live).length) mirror?.lay(c.id, live);
+}
+
+/** A later shift keeps its chosen origin. Its Undo must lead back to the saved origin. */
+function putBackPlan(p: PlanChange, later: OpenSession[]) {
+  if (!p.before || !p.after) return;
+  const origin_at = p.before.origin_at;
+  for (const session of later) {
+    const next = session.step.plans.find((plan) => plan.id === p.id);
+    if (!next?.before || !next.after) continue;
+    const shifted = next.before.origin_at !== next.after.origin_at;
+    next.before = { ...next.before, origin_at };
+    if (shifted) return;
+    next.after = { ...next.after, origin_at };
+  }
+  if (planMirror?.get(p.id)?.origin_at === p.after.origin_at) planMirror.lay(p.id, { origin_at });
+}
+
+function putBack(step: Step, later: OpenSession[]) {
+  for (const c of step.rows) putBackRow(c, later);
+  for (const p of step.plans) putBackPlan(p, later);
+  for (const session of later) reviseBurst(session.key, session.mergeKey, session.step);
 }
 
 /**

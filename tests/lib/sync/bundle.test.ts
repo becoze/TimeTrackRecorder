@@ -187,7 +187,9 @@ describe("duplicate uuids are rejected with both positions named (T45, QA-N12)",
 });
 
 describe("category tree (T33)", () => {
-  const cat = (uuid: string, parent_uuid: string | null) => ({ uuid, name: uuid.toUpperCase(), colour: null, parent_uuid, updated_at: T, deleted_at: null });
+  const cat = (uuid: string, parent_uuid: string | null, deleted_at: string | null = null) => ({
+    uuid, name: uuid.toUpperCase(), colour: null, parent_uuid, updated_at: T, deleted_at,
+  });
   const withCats = (categories: ReturnType<typeof cat>[]) => ({ ...valid(), categories });
 
   test("parents come first; siblings keep file order", () => {
@@ -198,6 +200,7 @@ describe("category tree (T33)", () => {
   test.each([
     ["missing parent", [cat("c1", null), cat("c2", "zz")], "categories[1].parent_uuid does not match any category"],
     ["loop", [cat("c1", "c2"), cat("c2", "c1")], "categories[0] is its own ancestor"],
+    ["loop of deletions", [cat("c1", "c2", T), cat("c2", "c1", T)], "categories[0] is its own ancestor"],
     ["fourth tier", [cat("c1", null), cat("c2", "c1"), cat("c3", "c2"), cat("c4", "c3")], 'categories[3] ("C4") nests deeper than grandchild'],
   ])("rejects: %s", (_name, categories, message) => {
     expect(() => parse(withCats(categories))).toThrow(message);

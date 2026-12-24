@@ -59,7 +59,6 @@ function entry(id: number, startAbs: number, endAbs: number, cols: [number, numb
   const endMinutes = Math.min(1440, endAbs - dayStart);
   return {
     id,
-    uuid: `u${id}`,
     row: null,
     colour: "#4670F6",
     topic: `T${id}`,

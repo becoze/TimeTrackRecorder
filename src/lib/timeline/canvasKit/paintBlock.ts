@@ -1,14 +1,6 @@
 import { DOT_RADIUS, LINE_STROKE_W, SPINE_X } from "./metrics";
-import { truncate } from "./draw";
-import { canvasFont } from "./font";
 import { paintStationRing } from "./paintStation";
 import { strokeRailBetween, xAtY, type Pt } from "../linePath";
-
-export type AoPaintColors = {
-  select: string;
-  text: string;
-  muted: string;
-};
 
 export type PaintAoBlockOpts = {
   x: number;
@@ -16,9 +8,7 @@ export type PaintAoBlockOpts = {
   y1: number;
   isDot: boolean;
   fill: string;
-  topic: string;
-  startLabel: string;
-  endLabel: string;
+  selectionColour: string;
   selected: boolean;
   /** Which station of the selected row wears the Red ring (V3.4 T65 Q2); null or absent = both. */
   selectedStation?: "start" | "end" | "dot" | null;
@@ -29,16 +19,12 @@ export type PaintAoBlockOpts = {
   /** Span continues past this end (cross-midnight) — no disc, no selection ring. */
   openStart?: boolean;
   openEnd?: boolean;
-  labelMaxW: number;
-  c: AoPaintColors;
   /**
    * A turned Line's whole path, start station to end station, in paint coordinates (V3.4 T62).
    * The rail is its slice between y0 and y1, and each ring sits where the path is at its Y.
    * Absent: a straight rail at `x` (as before).
    */
   rail?: Pt[];
-  /** A turned Line's label anchor, clear of its path (B5); absent = beside `x`'s spine. */
-  labelSpineX?: number;
   /**
    * Home Doing chrome. When set (and not a Dot), replaces the Line
    * rail. Sandbox omits this so `doingPaint` is never imported there.
@@ -54,27 +40,19 @@ export type PaintAoBlockOpts = {
   }) => void;
 };
 
-/** A Dot: its ring (unless a junction replaces it), the select ring, and its topic. */
+/** A Dot's station ring and selection ring. Labels are drawn after all stations. */
 function paintDotBlock(ctx: CanvasRenderingContext2D, opts: PaintAoBlockOpts, cx: number, alphaMul: number) {
-  const { y0, fill, c } = opts;
+  const { y0, fill } = opts;
   if (!opts.omitStartDisc) {
     paintStationRing(ctx, cx, y0, fill, alphaMul);
   }
 
   if (opts.selected && !opts.hideSelect?.start) {
     ctx.beginPath();
-    ctx.strokeStyle = c.select;
+    ctx.strokeStyle = opts.selectionColour;
     ctx.lineWidth = 2;
     ctx.arc(cx, y0, DOT_RADIUS + 3.5, 0, Math.PI * 2);
     ctx.stroke();
-  }
-
-  if (opts.labelMaxW > 8) {
-    ctx.fillStyle = c.text;
-    ctx.font = canvasFont(13, 700);
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    ctx.fillText(truncate(ctx, opts.topic, opts.labelMaxW), (opts.labelSpineX ?? cx) + DOT_RADIUS + 8, y0);
   }
 }
 
@@ -111,7 +89,7 @@ function paintLineRail(
   }
 
   if (opts.selected) {
-    ctx.strokeStyle = opts.c.select;
+    ctx.strokeStyle = opts.selectionColour;
     ctx.lineWidth = 2;
     const only = opts.selectedStation;
     const rings = [
@@ -124,31 +102,6 @@ function paintLineRail(
       ctx.arc(xAt(yy), yy, DOT_RADIUS + 3.5, 0, Math.PI * 2);
       ctx.stroke();
     }
-  }
-}
-
-/** A Line's topic (from 18 px tall) and its time range (from 34 px tall). */
-function paintLineLabels(ctx: CanvasRenderingContext2D, opts: PaintAoBlockOpts, cx: number, top: number, h: number) {
-  const { labelMaxW, c } = opts;
-  const labelX = (opts.labelSpineX ?? cx) + DOT_RADIUS + 8;
-  if (h >= 18 && labelMaxW > 8) {
-    ctx.fillStyle = c.text;
-    ctx.font = canvasFont(13, 700);
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    ctx.fillText(
-      truncate(ctx, opts.topic, labelMaxW),
-      labelX,
-      top + Math.min(14, h / 2),
-    );
-  }
-  if (h >= 34 && labelMaxW > 40) {
-    ctx.fillStyle = c.muted;
-    ctx.font = canvasFont(11);
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    const range = `${opts.startLabel.slice(0, 5)} – ${opts.endLabel.slice(0, 5)}`;
-    ctx.fillText(range, labelX, top + Math.min(28, h / 2 + 14));
   }
 }
 
@@ -168,8 +121,6 @@ export function paintAoBlock(
     return;
   }
 
-  const top = Math.min(y0, y1);
-  const h = Math.max(6, Math.max(y0, y1) - top);
   const paintStart = !opts.omitStartDisc && !opts.openStart;
   const paintEnd = !opts.omitEndDisc && !opts.openEnd;
 
@@ -178,5 +129,4 @@ export function paintAoBlock(
   } else {
     paintLineRail(ctx, opts, cx, alphaMul, paintStart, paintEnd);
   }
-  paintLineLabels(ctx, opts, cx, top, h);
 }

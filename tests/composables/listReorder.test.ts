@@ -327,7 +327,7 @@ describe("a flat list (Templates, Groups)", () => {
     spring.setSettingsReduceMotion(true);
     const { useFlatListReorder } = await import("../../src/composables/useListReorder");
     Object.assign(tops, { 1: 0, 2: 32, 3: 64 });
-    const ids = ref([1, 2, 3]);
+    const items = ref([1, 2, 3].map((id) => ({ id, name: "Row " + id })));
     const focus = vi.fn();
     const row = (id: number) => ({
       dataset: { rowId: String(id) },
@@ -336,10 +336,10 @@ describe("a flat list (Templates, Groups)", () => {
     });
     const root = ref({
       scrollTop: 0,
-      querySelectorAll: () => ids.value.map(row),
+      querySelectorAll: () => items.value.map((item) => row(item.id)),
       querySelector: (sel: string) => {
         const id = Number(/"(\d+)"/.exec(sel)?.[1]);
-        return ids.value.includes(id) ? row(id) : null;
+        return items.value.some((item) => item.id === id) ? row(id) : null;
       },
       getBoundingClientRect: () => rect(0, 0, 300, 200),
     } as unknown as HTMLElement);
@@ -348,26 +348,48 @@ describe("a flat list (Templates, Groups)", () => {
       toggleAttribute: vi.fn(),
     } as unknown as HTMLElement);
     const save = vi.fn(async (next: number[]) => {
-      ids.value = next;
+      items.value = next.map((id) => items.value.find((item) => item.id === id)!);
     });
     const onFrame = vi.fn();
-    const f = useFlatListReorder({ root, area, ids: () => ids.value, save, onFrame });
+    const f = useFlatListReorder({ root, area, items, save, onFrame });
     f.listen(true);
-    return { f, ids, save, focus, onFrame };
+    return { f, items, save, focus, onFrame };
   }
 
   test("a drag shows the previewed order and an insert line, then saves the new order", async () => {
-    const { f, save, onFrame } = await flat();
+    const { f, items, save, onFrame } = await flat();
+    expect(f.shown.value).toBe(items.value);
     f.pressRow(3, pointer(30, 70));
     handlers.pointermove(pointer(30, 10));
     await settleAll();
-    expect(f.order.value).toEqual([3, 1, 2]);
+    expect(f.shown.value.map((item) => item.id)).toEqual([3, 1, 2]);
+    expect(f.ghostItem.value).toBe(items.value[2]);
     expect(f.insertLine.value).toEqual({ top: 80, left: 8, width: 200 });
     expect(onFrame).toHaveBeenCalled();
     handlers.pointerup(pointer(30, 10));
     expect(save).toHaveBeenCalledWith([3, 1, 2]);
     await settleAll();
     expect(f.insertLine.value).toBeNull();
+    expect(f.shown.value).toBe(items.value);
+    expect(f.ghostItem.value).toBeNull();
+  });
+
+  test("the dragged item follows a refreshed list and Escape restores that list without saving", async () => {
+    const { f, items, save } = await flat();
+    f.pressRow(3, pointer(30, 70));
+    handlers.pointermove(pointer(30, 10));
+    await settleAll();
+    items.value = [items.value[0], { id: 3, name: "Renamed" }];
+    expect(f.shown.value.map((item) => item.name)).toEqual(["Renamed", "Row 1"]);
+    expect(f.ghostItem.value).toBe(items.value[1]);
+    items.value = [items.value[0]];
+    expect(f.shown.value).toEqual(items.value);
+    expect(f.ghostItem.value).toBeNull();
+    handlers.keydown({ key: "Escape", preventDefault: vi.fn() });
+    await settleAll();
+    expect(f.shown.value).toBe(items.value);
+    expect(f.ghostItem.value).toBeNull();
+    expect(save).not.toHaveBeenCalled();
   });
 
   test("↑ / ↓ saves one place and keeps focus on the grip; at an edge, nothing", async () => {

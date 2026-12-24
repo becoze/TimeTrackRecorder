@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { pendingFieldSave } from "../../composables/pendingFieldSave";
 import DeleteButton from "../ui/DeleteButton.vue";
 import TagPicker from "../ui/TagPicker.vue";
 import Icon from "../ui/Icon.vue";
@@ -7,6 +8,7 @@ import AoNoteEditor from "./AoNoteEditor.vue";
 import { useCategories } from "../../composables/useCategories";
 import { COLOUR_CYCLE } from "../../lib/timeline/colourCycle";
 import { formatRelStamp } from "../../lib/timeline/relAxis";
+import { GROUP_MAX_ABS_MIN } from "../../lib/timeline/group";
 import { useGroupMembers } from "../../composables/useGroupMembers";
 import { deleteMember } from "../../composables/deleteActivity";
 import { closeHistoryBurst, groupHistory } from "../../composables/canvasHistory";
@@ -36,21 +38,15 @@ const note = ref("");
 const colour = ref("");
 const categoryIds = ref<number[]>([]);
 const tagPicker = ref<InstanceType<typeof TagPicker> | null>(null);
-let topicTimer: ReturnType<typeof setTimeout> | null = null;
-let noteTimer: ReturnType<typeof setTimeout> | null = null;
+const topicSave = pendingFieldSave(saveTopic);
+const noteSave = pendingFieldSave(saveNote);
 let syncing = false;
 
 const isDot = computed(() => props.member.duration_min < 0.01);
 
 function clearTimers() {
-  if (topicTimer) {
-    clearTimeout(topicTimer);
-    topicTimer = null;
-  }
-  if (noteTimer) {
-    clearTimeout(noteTimer);
-    noteTimer = null;
-  }
+  topicSave.cancel();
+  noteSave.cancel();
 }
 
 function hydrate() {
@@ -85,28 +81,21 @@ watch(
 );
 
 async function flushPending() {
-  if (topicTimer) {
-    clearTimeout(topicTimer);
-    topicTimer = null;
-    await persist({ topic: topic.value.trim() || "untitled" }, `topic:${props.member.id}`);
-  }
-  if (noteTimer) {
-    clearTimeout(noteTimer);
-    noteTimer = null;
-    const md = note.value;
-    await persist({ note: md.trim() ? md : null }, `note:${props.member.id}`);
-  }
+  const topicWrite = topicSave.flush();
+  if (topicWrite) await topicWrite;
+  const noteWrite = noteSave.flush();
+  if (noteWrite) await noteWrite;
 }
 
 /** The last save in flight, so a field's burst closes after it lands (V3.4 T63 Q5). */
 let lastSave: Promise<unknown> = Promise.resolve();
 
-/** Focus left the pane: save what waits, then end the typing burst (V3.4 T63 Q5). */
 /** The first press or focus in the pane ends the canvas's position session (V3.4 T68 rule 5). */
 function leaveCanvas() {
   void endSession();
 }
 
+/** Save pending fields before closing this member's typing burst. */
 async function onFocusOut() {
   const group = props.member.group_id;
   await Promise.all([lastSave, flushPending()]);
@@ -149,23 +138,21 @@ async function persist(
   await write;
 }
 
+function saveTopic() {
+  return persist({ topic: topic.value.trim() || "untitled" }, `topic:${props.member.id}`);
+}
+
+function saveNote(md = note.value) {
+  return persist({ note: md.trim() ? md : null }, `note:${props.member.id}`);
+}
+
 function onTopicInput() {
-  if (syncing) return;
-  if (topicTimer) clearTimeout(topicTimer);
-  topicTimer = setTimeout(() => {
-    topicTimer = null;
-    void persist({ topic: topic.value.trim() || "untitled" }, `topic:${props.member.id}`);
-  }, 200);
+  if (!syncing) topicSave.schedule();
 }
 
 function onNoteMarkdown(md: string) {
   note.value = md;
-  if (syncing) return;
-  if (noteTimer) clearTimeout(noteTimer);
-  noteTimer = setTimeout(() => {
-    noteTimer = null;
-    void persist({ note: md.trim() ? md : null }, `note:${props.member.id}`);
-  }, 200);
+  if (!syncing) noteSave.schedule(() => saveNote(md));
 }
 
 function onColourPick(hex: string) {
@@ -185,6 +172,10 @@ function onDot() {
 
 function onLine() {
   if (!isDot.value) return;
+  if (props.member.offset_min >= GROUP_MAX_ABS_MIN) {
+    saveError.value = "Move the Dot earlier to leave room for a Line.";
+    return;
+  }
   void persist({ duration_min: 30 });
 }
 

@@ -1,12 +1,7 @@
 // Characterization: pins today's behaviour (V3.3 T31).
 import { describe, expect, test } from "vitest";
-import {
-  assignLanes,
-  spansOverlap,
-} from "../../../src/lib/timeline/laneLayout";
-
-const lanes = (items: Parameters<typeof assignLanes>[0]) =>
-  Object.fromEntries(assignLanes(items).map((l) => [l.id, [l.lane, l.laneCount]]));
+import { assignLanes, spansOverlap } from "../../../src/lib/timeline/laneLayout";
+import { parseTimeToMinutes } from "../../../src/lib/timeline/timeMath";
 
 describe("spansOverlap", () => {
   test("touching endpoints share a spine (junction), overlaps don't", () => {
@@ -23,41 +18,49 @@ describe("spansOverlap", () => {
 });
 
 describe("assignLanes", () => {
-  test("leftmost free column; non-overlapping spans reuse lane 0", () => {
-    expect(
-      lanes([
-        { id: "a", startMinutes: 0, endMinutes: 60 },
-        { id: "b", startMinutes: 30, endMinutes: 90 },
-        { id: "c", startMinutes: 60, endMinutes: 120 },
-        { id: "d", startMinutes: 200, endMinutes: 260 },
-      ]),
-    ).toEqual({ a: [0, 2], b: [1, 2], c: [0, 2], d: [0, 2] });
+  test("leftmost free column and reuse when endpoints touch", () => {
+    const lanes = assignLanes([
+      { id: 1, startMinutes: 0, endMinutes: 60 },
+      { id: 2, startMinutes: 30, endMinutes: 90 },
+      { id: 3, startMinutes: 60, endMinutes: 120 },
+      { id: 4, startMinutes: 200, endMinutes: 260 },
+    ]);
+    expect([...lanes.values()]).toEqual([0, 1, 0, 0]);
   });
 
   test("preferredLane changes who is placed first, never leaves a gap", () => {
-    expect(
-      lanes([
-        { id: "a", startMinutes: 0, endMinutes: 60 },
-        { id: "b", startMinutes: 30, endMinutes: 90, preferredLane: 0 },
-      ]),
-    ).toEqual({ a: [1, 2], b: [0, 2] });
-    expect(lanes([{ id: "solo", startMinutes: 0, endMinutes: 60, preferredLane: 3 }])).toEqual({ solo: [0, 1] });
+    const first = { id: 1, startMinutes: 0, endMinutes: 60 };
+    const other = { id: 2, startMinutes: 30, endMinutes: 90, preferredLane: 3 };
+    expect([...assignLanes([first, other])]).toEqual([[1, 1], [2, 0]]);
+    expect(assignLanes([other]).get(2)).toBe(0);
   });
 
-  test("fixedLane is placed before packing (overnight continuation keeps its column)", () => {
-    expect(
-      lanes([
-        { id: "carry", startMinutes: 0, endMinutes: 120, fixedLane: 1 },
-        { id: "new", startMinutes: 30, endMinutes: 60 },
-      ]),
-    ).toEqual({ carry: [1, 2], new: [0, 2] });
+  test("fixedLane is placed before packing, even after an unplaced row", () => {
+    const lanes = assignLanes([
+      { id: 2, startMinutes: 30, endMinutes: 60 },
+      { id: 1, startMinutes: 0, endMinutes: 120, fixedLane: 1 },
+      { id: 3, startMinutes: 0, endMinutes: 120, fixedLane: 0 },
+    ]);
+    expect([...lanes]).toEqual([[2, 2], [1, 1], [3, 0]]);
   });
 
-  test("HH:MM strings are accepted; reversed end collapses to start", () => {
-    expect(assignLanes([{ id: 1, start_time: "09:00", end_time: "08:00" }])).toEqual([{ id: 1, lane: 0, laneCount: 1 }]);
+  test("fully placed rows keep their order and columns, even when overlapping", () => {
+    const lanes = assignLanes([
+      { id: 3, startMinutes: 30, endMinutes: 90, fixedLane: 4 },
+      { id: 1, startMinutes: 0, endMinutes: 60, fixedLane: 4 },
+    ]);
+    expect([...lanes]).toEqual([[3, 4], [1, 4]]);
+  });
+
+  test("a reversed end collapses to a Dot at the start", () => {
+    const lanes = assignLanes([
+      { id: 1, startMinutes: parseTimeToMinutes("09:00"), endMinutes: parseTimeToMinutes("08:00") },
+      { id: 2, startMinutes: 510, endMinutes: 570 },
+    ]);
+    expect([...lanes]).toEqual([[1, 1], [2, 0]]);
   });
 
   test("empty input has no lanes", () => {
-    expect(assignLanes([])).toEqual([]);
+    expect(assignLanes([]).size).toBe(0);
   });
 });

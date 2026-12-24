@@ -120,6 +120,16 @@ export function forgetBurst(key: string, mergeKey: string) {
   if (h) setHistory(key, forget(h, (_item, entry) => entry.mergeKey === mergeKey));
 }
 
+/** A previous move failed. Keep the later entry's place and name it from its corrected start. */
+export function reviseBurst(key: string, mergeKey: string, step: Step) {
+  const h = histories.get(key);
+  if (!h) return;
+  const net = trimStep(step);
+  if (!net) return forgetBurst(key, mergeKey);
+  const entries = h.entries.map((e) => e.mergeKey === mergeKey ? { ...e, value: named(net) } : e);
+  setHistory(key, { ...h, entries });
+}
+
 /** A history no longer valid: its group deleted, or everything after an import (Q7). */
 export function clearHistory(key: string) {
   histories.delete(key);

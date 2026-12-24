@@ -5,6 +5,7 @@
 // note opens as a sheet over the line while the band folds to a strip. This file keeps every value
 // and write; the two parts only draw.
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { pendingFieldSave } from "../../composables/pendingFieldSave";
 import { useActivities } from "../../composables/useActivities";
 import { useCreateMethod } from "../../composables/useCreateMethod";
 import { useTimelineViewport } from "../../composables/useTimelineViewport";
@@ -13,7 +14,9 @@ import {
   aoLocalStartDate,
   aoDurationMinutes,
   aoLocalTimeLabels,
+  editorEndpoint,
   encodeLocalEndpoints,
+  type EditorEndpoint,
   isDotUtc,
   localDateMinutesToUtcIso,
   utcIsoToLocalParts,
@@ -99,16 +102,10 @@ watch(
   },
   { immediate: true },
 );
-const confirmSwap = ref(false);
-const pendingSwap = ref<{
-  startDate: string;
-  startTime: string;
-  endDate: string;
-  endTime: string;
-} | null>(null);
+const pendingSwap = ref<{ start: EditorEndpoint; end: EditorEndpoint } | null>(null);
 
-let topicTimer: ReturnType<typeof setTimeout> | null = null;
-let noteTimer: ReturnType<typeof setTimeout> | null = null;
+const topicSave = pendingFieldSave(saveTopic);
+const noteSave = pendingFieldSave(saveNote);
 let syncing = false;
 
 const isOpen = computed(() => selected.value != null);
@@ -170,14 +167,8 @@ const endPlus = computed(() => {
 const notePreviewText = computed(() => notePreview(note.value));
 
 function clearTimers() {
-  if (topicTimer) {
-    clearTimeout(topicTimer);
-    topicTimer = null;
-  }
-  if (noteTimer) {
-    clearTimeout(noteTimer);
-    noteTimer = null;
-  }
+  topicSave.cancel();
+  noteSave.cancel();
 }
 
 function hydrateTime(raw: string): string {
@@ -187,6 +178,7 @@ function hydrateTime(raw: string): string {
 
 async function hydrateFromSelected() {
   const ao = selected.value;
+  pendingSwap.value = null;
   if (!ao) {
     topic.value = "";
     note.value = "";
@@ -198,8 +190,6 @@ async function hydrateFromSelected() {
     categoryIds.value = [];
     tagPicker.value?.close();
     saveError.value = null;
-    confirmSwap.value = false;
-    pendingSwap.value = null;
     return;
   }
   syncing = true;
@@ -213,8 +203,6 @@ async function hydrateFromSelected() {
   colour.value = ao.colour;
   categoryIds.value = [...ao.category_ids];
   saveError.value = null;
-  confirmSwap.value = false;
-  pendingSwap.value = null;
   syncing = false;
 }
 
@@ -280,11 +268,7 @@ function saveNote() {
  * next edit of that field is a new step (V3.4 T63 Q5).
  */
 async function endBurst() {
-  const pending: Promise<unknown>[] = [lastSave];
-  if (topicTimer) pending.push(saveTopic());
-  if (noteTimer) pending.push(saveNote());
-  clearTimers();
-  await Promise.all(pending);
+  await Promise.all([lastSave, topicSave.flush(), noteSave.flush()]);
   closeHistoryBurst(HOME_HISTORY);
 }
 
@@ -410,29 +394,14 @@ function jumpMember(ao: ActivityObject) {
   void select(ao.id);
 }
 
-function onTopicInput() {
-  if (syncing || !selected.value || plan.value) return;
-  if (topicTimer) clearTimeout(topicTimer);
-  topicTimer = setTimeout(() => {
-    topicTimer = null;
-    void saveTopic();
-  }, 200);
-}
-
-/** The band's topic: typed, then saved as before (a short pause). */
 function onTopic(value: string) {
   topic.value = value;
-  onTopicInput();
+  if (!syncing && selected.value && !plan.value) topicSave.schedule();
 }
 
 function onNoteMarkdown(md: string) {
   note.value = md;
-  if (syncing || !selected.value) return;
-  if (noteTimer) clearTimeout(noteTimer);
-  noteTimer = setTimeout(() => {
-    noteTimer = null;
-    void saveNote();
-  }, 200);
+  if (!syncing && selected.value) noteSave.schedule();
 }
 
 function onColourPick(hex: string) {
@@ -482,23 +451,6 @@ async function onTemplateApply(key: string) {
   await applyNamed(patch, key === BLANK_KEY ? { verb: "blank" } : { verb: "template", name });
 }
 
-function normalizeTime(raw: string): string | null {
-  const m = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(raw.trim());
-  if (!m) return null;
-  const h = Number(m[1]);
-  const min = Number(m[2]);
-  if (h < 0 || h > 24 || min < 0 || min > 59) return null;
-  if (h === 24 && min !== 0) return null;
-  return `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
-}
-
-function normalizeDate(raw: string): string | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) return null;
-  const t = Date.parse(`${raw.trim()}T00:00:00`);
-  if (Number.isNaN(t)) return null;
-  return raw.trim();
-}
-
 function stopDoingNow() {
   if (!selected.value || !isDoingEnd(selected.value.end_at)) return;
   void saving(stopDoing(selected.value.id));
@@ -522,106 +474,53 @@ function onEventSwitch() {
   void persist({ end_at: ao.start_at });
 }
 
-function persistEndpoints(
-  sDate: string,
-  sTime: string,
-  eDate: string,
-  eTime: string,
-) {
-  const encoded = encodeLocalEndpoints(
-    sDate,
-    parseTimeToMinutes(sTime),
-    eDate,
-    parseTimeToMinutes(eTime),
-  );
-  void persist({ start_at: encoded.start_at, end_at: encoded.end_at });
-}
-
-function onScheduleCommit() {
-  if (plan.value) return;
-  if (syncing || !selected.value || confirmSwap.value) return;
-  if (isDoingEnd(selected.value.end_at)) {
-    const sDate = normalizeDate(startDate.value);
-    const sTime = normalizeTime(startTime.value);
-    if (!sDate || !sTime) {
-      saveError.value = "Use a valid date and HH:MM";
-      hydrateFromSelected();
-      return;
-    }
-    startDate.value = sDate;
-    startTime.value = sTime;
-    void persist({
-      start_at: localDateMinutesToUtcIso(sDate, parseTimeToMinutes(sTime)),
-      end_at: DOING_END,
-    });
-    return;
-  }
-  const sDate = normalizeDate(startDate.value);
-  const eDate = normalizeDate(endDate.value);
-  const sTime = normalizeTime(startTime.value);
-  const eTime = normalizeTime(endTime.value);
-  if (!sDate || !eDate || !sTime || !eTime) {
-    saveError.value = "Use a valid date and HH:MM";
-    hydrateFromSelected();
-    return;
-  }
-  startDate.value = sDate;
-  endDate.value = eDate;
-  startTime.value = sTime;
-  endTime.value = eTime;
-
-  const startMs = Date.parse(`${sDate}T${sTime}:00`);
-  const endMs = Date.parse(`${eDate}T${eTime}:00`);
-  if (Number.isNaN(startMs) || Number.isNaN(endMs)) {
-    saveError.value = "Use a valid date and HH:MM";
-    hydrateFromSelected();
-    return;
-  }
-
-  if (endMs < startMs) {
-    pendingSwap.value = {
-      startDate: sDate,
-      startTime: sTime,
-      endDate: eDate,
-      endTime: eTime,
-    };
-    confirmSwap.value = true;
+function applyEndpoints(start: EditorEndpoint, end: EditorEndpoint) {
+  startDate.value = start.date;
+  startTime.value = start.time;
+  endDate.value = end.date;
+  endTime.value = end.time;
+  if (end.instant < start.instant) {
+    pendingSwap.value = { start, end };
     saveError.value = null;
     return;
   }
+  void persist(encodeLocalEndpoints(start.date, parseTimeToMinutes(start.time), end.date, parseTimeToMinutes(end.time)));
+}
 
-  persistEndpoints(sDate, sTime, eDate, eTime);
+function onScheduleCommit() {
+  if (plan.value || syncing || !selected.value || pendingSwap.value) return;
+  const start = editorEndpoint(startDate.value, startTime.value);
+  const end = isDoing.value ? null : editorEndpoint(endDate.value, endTime.value);
+  if (!start || (!end && !isDoing.value)) {
+    saveError.value = "Use a valid date and HH:MM";
+    void hydrateFromSelected();
+    return;
+  }
+  if (end) {
+    applyEndpoints(start, end);
+    return;
+  }
+  startDate.value = start.date;
+  startTime.value = start.time;
+  void persist({
+    start_at: localDateMinutesToUtcIso(start.date, parseTimeToMinutes(start.time)),
+    end_at: DOING_END,
+  });
 }
 
 function cancelSwap() {
-  confirmSwap.value = false;
-  pendingSwap.value = null;
-  hydrateFromSelected();
+  void hydrateFromSelected();
 }
 
 function confirmSwapAction() {
   const pending = pendingSwap.value;
-  if (!pending) {
-    cancelSwap();
-    return;
-  }
-  startDate.value = pending.endDate;
-  startTime.value = pending.endTime;
-  endDate.value = pending.startDate;
-  endTime.value = pending.startTime;
-  confirmSwap.value = false;
+  if (!pending) return cancelSwap();
   pendingSwap.value = null;
-  persistEndpoints(
-    startDate.value,
-    startTime.value,
-    endDate.value,
-    endTime.value,
-  );
+  applyEndpoints(pending.end, pending.start);
 }
 
 async function onClose() {
   clearTimers();
-  confirmSwap.value = false;
   pendingSwap.value = null;
   const ao = selected.value;
   if (ao) {
@@ -918,7 +817,7 @@ onUnmounted(() => {
         </div>
       </section>
 
-    <DialogShell v-if="confirmSwap" title="End is before start" @cancel="cancelSwap">
+    <DialogShell v-if="pendingSwap" title="End is before start" @cancel="cancelSwap">
       <p>
         Swap start and end so the activity is chronological?
       </p>

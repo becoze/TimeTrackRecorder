@@ -7,7 +7,7 @@ import type { CreateMethod } from "../../src/composables/useCreateMethod";
 import { snapAbsMinutes } from "../../src/lib/timeline/canvasKit/clock";
 import type { HitResult } from "../../src/lib/timeline/canvasKit/types";
 
-type Hit = HitResult | { id: number; zone: "menu" } | null;
+type Hit = HitResult | null;
 
 /** Content y = minutes (1 px per minute), canvas starts at client (0, 0), 400 × 1000 view. */
 function setup(opts: { method?: CreateMethod; hit?: (x: number, y: number) => Hit; noEl?: boolean; reject?: boolean; running?: boolean; gapAt?: GestureHost["gapAt"] } = {}) {
@@ -37,20 +37,15 @@ function setup(opts: { method?: CreateMethod; hit?: (x: number, y: number) => Hi
     precisionBusy: ref(false),
     getScrollEl: () => (opts.noEl ? null : (el as unknown as HTMLElement)),
     hitTest: (x, y) => (opts.hit ? opts.hit(x, y) : null),
-    getSpan: (id) => (id === 404 ? null : { startAbs: 300, endAbs: id === 2 ? 300 : 400, originLane: 0, running: !!opts.running, inPlan: false }),
-    onBeginManip: (id) => log.push(`beginManip ${id}`),
+    getSpan: (id) => (id === 404 ? null : { startAbs: 300, endAbs: id === 2 ? 300 : 400, running: !!opts.running, inPlan: false }),
     onManipPreview: () => log.push("manipPreview"),
-    persist: async (start, end) => void (opts.gapAt && log.push(`persist ${start} ${end}`)),
+    persistCreate: async (start, end) => void (opts.gapAt && log.push(`persist ${start} ${end}`)),
     onInvalidate: () => log.push("invalidate"),
     onSelect: (id) => log.push(`select ${id}`),
     onEmptyDown: () => log.push("emptyDown"),
     rejectCreateAt: opts.reject ? () => true : undefined,
     onCreated: () => log.push("created"),
     onCommitManip: async () => undefined,
-    onSpecialHit: (id, zone) => {
-      log.push(`special ${id} ${zone}`);
-      return true;
-    },
     setHoverCursor: (zone) => log.push(`cursor ${zone}`),
     gapAt: opts.gapAt,
     onGapClick: async ({ key }) => void log.push(`gap ${key}`),
@@ -111,15 +106,13 @@ describe("onPointerDown: T43 gap cases", () => {
     ])).toMatchSnapshot();
   });
 
-  test("on an activity: mini menu, body, end handle; a hit aborts a precision placement", async () => {
+  test("on an activity: body and end handle; a hit aborts a precision placement", async () => {
     const zoneAt = (y: number): Hit => {
-      if (y < 250) return { id: 7, zone: "menu" };
       if (y < 350) return { id: 1, zone: "body" };
       return { id: 1, zone: "endpoint-end" };
     };
     const s = setup({ method: "precision", hit: (x, y) => (x > 300 ? null : zoneAt(y)) });
     expect(await seq([
-      () => s.step("menu", () => s.g.onPointerDown(s.ev(200, 200))),
       () => s.step("empty precision down", () => s.g.onPointerDown(s.ev(350, 300))),
       () => s.step("empty precision up", () => s.g.onPointerUp(s.ev(350, 300))),
       () => s.step("body while start committed", () => s.g.onPointerDown(s.ev(200, 300))),

@@ -18,6 +18,7 @@ import {
 } from "./tags";
 import type { GroupTemplate, GroupTemplateMember } from "../models/types";
 import { nextColour } from "../timeline/colourCycle";
+import { GROUP_MAX_ABS_MIN, fitMemberSpan } from "../timeline/group";
 
 const GROUP_COLS = `id, uuid, name, sort_order, updated_at, deleted_at`;
 const MEMBER_COLS = `id, uuid, group_id, topic, colour, note, offset_min, duration_min, start_col, end_col, turn_min, start_slot, end_slot, sort_order, updated_at, deleted_at,
@@ -95,14 +96,24 @@ export async function reorderGroups(ids: number[]): Promise<string> {
   return stamp;
 }
 
-export async function softDeleteGroup(id: number): Promise<void> {
-  await runBatch([
-    {
-      sql: `UPDATE group_templates SET deleted_at = $1, updated_at = $1
-     WHERE id = $2 AND deleted_at IS NULL`,
-      args: [new Date().toISOString(), id],
-    },
-  ]);
+export type GroupDeleteMode = "confirmed" | "ifEmpty";
+
+export async function softDeleteGroup(id: number, mode: GroupDeleteMode = "confirmed"): Promise<boolean> {
+  const sql = `UPDATE group_templates SET deleted_at = $1, updated_at = $1
+     WHERE id = $2 AND deleted_at IS NULL`;
+  const args = [new Date().toISOString(), id];
+  if (mode === "ifEmpty") {
+    // A member may have been saved since the sandbox last read the group.
+    const removed = await getDb().select<{ id: number }[]>(
+      `${sql} AND NOT EXISTS (
+         SELECT 1 FROM group_template_members WHERE group_id = $2 AND deleted_at IS NULL
+       ) RETURNING id`,
+      args,
+    );
+    return removed.length > 0;
+  }
+  await runBatch([{ sql, args }]);
+  return true;
 }
 
 export async function listLiveMembers(
@@ -192,7 +203,7 @@ export interface MemberFields {
 
 /**
  * The one member insert: the row under `group` (id, or uuid in the same batch), then its tags.
- * Topic blank → "untitled"; offset and duration at least 0.
+ * Topic blank → "untitled". The span stays within the seven-day canvas.
  */
 function memberInsertStatements(
   group: RowRef,
@@ -200,20 +211,26 @@ function memberInsertStatements(
   sortOrder: number,
   stamp: string,
 ): Statement[] {
+  const span = fitMemberSpan(member.offset_min, member.duration_min);
+  // Interactive writes require a live group. A missing id fails the batch via group_id NOT NULL.
+  // Import uses a uuid and must also restore the members of deleted groups.
+  const parent = typeof group === "number"
+    ? "(SELECT id FROM group_templates WHERE id = $2 AND deleted_at IS NULL)"
+    : idOf("group_templates", group, "$2");
   return [
     {
       sql: `INSERT INTO group_template_members
         (uuid, group_id, topic, colour, note, offset_min, duration_min, start_col, end_col, turn_min,
          start_slot, end_slot, sort_order, updated_at, deleted_at)
-       VALUES ($1, ${idOf("group_templates", group, "$2")}, $3, $4, $5, $6, $7, $10, $11, $12, $13, $14, $8, $9, NULL)`,
+       VALUES ($1, ${parent}, $3, $4, $5, $6, $7, $10, $11, $12, $13, $14, $8, $9, NULL)`,
       args: [
         member.uuid,
         group,
         member.topic.trim() || "untitled",
         member.colour,
         member.note,
-        Math.max(0, member.offset_min),
-        Math.max(0, member.duration_min),
+        span.offset_min,
+        span.duration_min,
         sortOrder,
         stamp,
         member.start_col ?? null,
@@ -347,6 +364,19 @@ export function replaceGroupStatements(input: UpsertGroupInput): Statement[] {
 
 const MEMBER_PATCHABLE = ["topic", "colour", "note", "offset_min", "duration_min", "start_col", "end_col", "turn_min", "start_slot", "end_slot"] as const;
 
+/** A partial edit must fit beside the stored time. Read it inside the same transaction. */
+function memberTimePatch(id: number, { offset_min, duration_min }: Partial<MemberFields>): Statement[] {
+  if (offset_min === undefined && duration_min === undefined) return [];
+  const duration = duration_min !== undefined;
+  const column = duration ? "duration_min" : "offset_min";
+  const other = duration ? "offset_min" : "duration_min";
+  return [{
+    sql: `UPDATE group_template_members SET ${column} = MAX(0, $2 - ${other})
+          WHERE id = $1 AND deleted_at IS NULL AND offset_min + duration_min > $2`,
+    args: [id, GROUP_MAX_ABS_MIN],
+  }];
+}
+
 /** Patch only the given fields; row, tags and group stamp change in one transaction. */
 export async function updateMember(
   id: number,
@@ -367,12 +397,11 @@ export async function updateMember(
   more: (stamp: string) => Statement[] = () => [],
 ): Promise<GroupTemplateMember> {
   const now = new Date().toISOString();
-  const atLeast0 = (n: number | undefined) => (n === undefined ? undefined : Math.max(0, n));
   const fields = {
     ...patch,
     topic: patch.topic === undefined ? undefined : patch.topic.trim() || "untitled",
-    offset_min: atLeast0(patch.offset_min),
-    duration_min: atLeast0(patch.duration_min),
+    offset_min: patch.offset_min === undefined ? undefined : Math.min(GROUP_MAX_ABS_MIN, Math.max(0, patch.offset_min)),
+    duration_min: patch.duration_min === undefined ? undefined : Math.max(0, patch.duration_min),
   };
   const row = await updateReturning<MemberRow>(
     "member",
@@ -381,6 +410,7 @@ export async function updateMember(
     id,
     patchStatement("group_template_members", MEMBER_PATCHABLE, id, fields, now),
     [
+      ...memberTimePatch(id, patch),
       ...(patch.category_ids === undefined
         ? []
         : tagStatements(MEMBER_TAGS, id, patch.category_ids, now)),

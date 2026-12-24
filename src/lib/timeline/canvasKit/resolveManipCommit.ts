@@ -43,11 +43,11 @@ function pullOntoPartner(
   return { startAbs: snapAbs < startAbs ? snapAbs : startAbs, endAbs: snapAbs };
 }
 
-/** The activity a drop's soft join pulls onto, if any (its history step is a Join, V3.4 T63 Q24). */
-export function softJoinPartner(m: ManipState, spans: JunctionSpanInput[], aim?: SoftJoinContext["aim"], aimSlot?: number): number | null {
-  const soft = softJoinContextFromManip(m, aim, aimSlot);
-  return soft ? (findJoinSnapTarget(spans, soft)?.partnerId ?? null) : null;
-}
+export type SoftJoinResult = {
+  span: { startAbs: number; endAbs: number };
+  /** The same station that pulled the span names the Join in history (V3.4 T63 Q24). */
+  partnerId: number | null;
+};
 
 /**
  * Soft-join pull + a snap to `step` minutes (the zoom's unit, T60). `spans` are minutes relative
@@ -58,23 +58,16 @@ export function applySoftJoinSnap(
   joinDayStartAbs: number,
   spans: JunctionSpanInput[],
   step: number,
-  aim?: SoftJoinContext["aim"],
-  aimSlot?: number,
-): { startAbs: number; endAbs: number } {
-  const snapAbs = (abs: number) => snapAbsMinutes(abs, step);
-  let raw = { startAbs: m.previewStartAbs, endAbs: m.previewEndAbs };
-  const soft = softJoinContextFromManip(m, aim, aimSlot);
+  soft: SoftJoinContext | null = softJoinContextFromManip(m),
+): SoftJoinResult {
   const snap = soft ? findJoinSnapTarget(spans, soft) : null;
-  if (snap) {
-    raw = pullOntoPartner(m.mode, snap.applyTo, joinDayStartAbs + snap.snapTo, raw.startAbs, raw.endAbs);
-  }
-  if (m.mode === "move") {
-    const duration = Math.abs(raw.endAbs - raw.startAbs);
-    const startAbs = snapAbs(Math.min(raw.startAbs, raw.endAbs));
-    return { startAbs, endAbs: startAbs + duration };
-  }
-  return {
-    startAbs: Math.min(snapAbs(raw.startAbs), snapAbs(raw.endAbs)),
-    endAbs: Math.max(snapAbs(raw.startAbs), snapAbs(raw.endAbs)),
-  };
+  const raw = snap
+    ? pullOntoPartner(m.mode, snap.applyTo, joinDayStartAbs + snap.snapTo, m.previewStartAbs, m.previewEndAbs)
+    : { startAbs: m.previewStartAbs, endAbs: m.previewEndAbs };
+  const startAbs = snapAbsMinutes(Math.min(raw.startAbs, raw.endAbs), step);
+  // A body move keeps the original duration, including fractional minutes.
+  const endAbs = m.mode === "move"
+    ? startAbs + Math.abs(raw.endAbs - raw.startAbs)
+    : snapAbsMinutes(Math.max(raw.startAbs, raw.endAbs), step);
+  return { span: { startAbs, endAbs }, partnerId: snap?.partnerId ?? null };
 }

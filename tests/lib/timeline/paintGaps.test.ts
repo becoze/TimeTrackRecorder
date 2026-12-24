@@ -28,12 +28,8 @@ describe("paintAoBlock: T43 gap cases", () => {
     y1: 200,
     isDot: false,
     fill: "#2b6cb0",
-    topic: "Deep work",
-    startLabel: "08:00",
-    endLabel: "10:30",
+    selectionColour: "#da291c",
     selected: false,
-    labelMaxW: 120,
-    c: { select: "#da291c", text: "#1d1c19", muted: "#6b675e" },
   };
   const paint = (patch: Partial<PaintAoBlockOpts>) => {
     const { ctx, log } = recordingCtx();

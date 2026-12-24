@@ -112,6 +112,16 @@ describe("steps", () => {
     expect(merged.rows).toEqual([{ table: "activity", id: 1, before: a, after: row({ topic: "Re" }) }]);
   });
 
+  test("merging respects first-seen order and keeps matching activity and member ids separate", () => {
+    const start = row({});
+    const end = row({ topic: "Last" });
+    const other = { table: "member" as const, id: start.id, before: null, after: null };
+    const first = edit(start, row({ topic: "First" }));
+    const last = edit(row({ topic: "First" }), end);
+    const merged = mergeSteps({ ...first, rows: [other, ...first.rows] }, last);
+    expect(merged.rows).toEqual([other, { table: "activity", id: start.id, before: start, after: end }]);
+  });
+
   test("a row changed since is skipped (Q2): a move, undone, then Doing, can't be redone", () => {
     const at9 = row({});
     const moved = row({ start_at: "2026-01-01T09:15:00.000Z", end_at: "2026-01-01T10:15:00.000Z" });

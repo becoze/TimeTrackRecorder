@@ -9,6 +9,7 @@ import {
   aoLocalTimeLabels,
   aoKind,
   aoTouchesDate,
+  editorEndpoint,
   encodeChronologicalSpan,
   encodeLocalEndpoints,
   fromAbsoluteMinutes,
@@ -32,6 +33,28 @@ const at = (date: string, hhmm: string) => {
   const [h, m] = hhmm.split(":").map(Number);
   return localDateMinutesToUtcIso(date, h * 60 + m);
 };
+
+describe("editor date and time fields", () => {
+  test("pads one-digit hours, ignores optional seconds and accepts the following midnight", () => {
+    const day = "2026-09-15";
+    expect(editorEndpoint(" 2026-09-15 ", " 9:03:55 ")).toEqual({
+      date: day, time: "09:03", instant: Date.parse(at(day, "09:03")),
+    });
+    expect(editorEndpoint(day, "24:00")?.instant).toBe(Date.parse(at("2026-09-16", "00:00")));
+  });
+
+  test.each(["24:01", "12:60", "25:00", "1:9", "09", "9:00:1", ""])("rejects %j", (time) => {
+    expect(editorEndpoint("2026-09-15", time)).toBeNull();
+  });
+
+  test("checks the calendar format and compares actual local times on a daylight saving change", () => {
+    expect(editorEndpoint("15/09/2026", "01:30")).toBeNull();
+    expect(editorEndpoint("2026-14-15", "01:30")).toBeNull();
+    const first = editorEndpoint("2026-10-04", "01:30")!;
+    const last = editorEndpoint("2026-10-04", "03:30")!;
+    expect(last.instant - first.instant).toBe(3_600_000);
+  });
+});
 
 describe("UTC storage ↔ local parts", () => {
   test("summer (AEDT +11) and winter (AEST +10)", () => {

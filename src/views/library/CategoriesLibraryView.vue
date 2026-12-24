@@ -17,7 +17,7 @@ import Icon from "../../components/ui/Icon.vue";
 import { useCategories } from "../../composables/useCategories";
 import { useActivities } from "../../composables/useActivities";
 import { useListReorder } from "../../composables/useListReorder";
-import { gridOrigin, vGridAnchor, vGridBlock } from "../../composables/gridPlacement";
+import { libraryPanelTop, vGridAnchor, vGridBlock } from "../../composables/gridPlacement";
 import {
   applyMoveInMemory,
   currentSlot,
@@ -30,7 +30,6 @@ import { buildCategoryTree, descendantIds } from "../../lib/categories/nest";
 import { tagUsage } from "../../lib/categories/usage";
 import { tagDeletedText, tagDeleteReach } from "../../lib/categories/deleteReach";
 import { showDeleted } from "../../composables/deleteToast";
-import { lineAtOrBefore } from "../../lib/layout/grid";
 import type { RowBand } from "../../lib/layout/listOrder";
 import {
   applyUsageFilter,
@@ -438,31 +437,12 @@ function panelMaxHeight(): number {
 
 function syncPanelFollow() {
   const id = openId.value;
-  const body = cardBodyRef.value;
-  const scroll = treeScrollRef.value;
-  if (id == null || movingId.value != null || !body || !scroll) {
-    panelTop.value = 2;
-    return;
-  }
-  const bodyBox = body.getBoundingClientRect();
-  const clip = scroll.getBoundingClientRect();
-  const minTop = 2;
-  const maxTop = Math.max(minTop, bodyBox.height - panelMaxHeight());
-  const row = scroll.querySelector<HTMLElement>(
-    `[data-cat-row][data-cat-id="${id}"]`,
+  panelTop.value = libraryPanelTop(
+    cardBodyRef.value,
+    treeScrollRef.value,
+    id == null || movingId.value != null ? null : `[data-cat-row][data-cat-id="${id}"]`,
+    panelMaxHeight,
   );
-  if (!row) {
-    panelTop.value = minTop;
-    return;
-  }
-  const r = row.getBoundingClientRect();
-  let next: number;
-  if (r.bottom < clip.top) next = minTop;
-  else if (r.top > clip.bottom) next = maxTop;
-  else next = r.top - bodyBox.top;
-  // Its top rounds down to a grid line; the clamp stays as it was (V3.2 T25 CHK-3).
-  const top = Math.min(maxTop, Math.max(minTop, next));
-  panelTop.value = lineAtOrBefore(bodyBox.top + top, gridOrigin(body).y) - bodyBox.top;
 }
 
 function syncChrome() {

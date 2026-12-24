@@ -31,9 +31,13 @@ function getMarkdownFromEditor(): string {
   return storage.markdown?.getMarkdown?.() ?? "";
 }
 
+// Two input events can arrive before Vue echoes the first edit back through the prop.
+let lastMarkdown = props.modelValue;
+
 function emitMarkdown(md: string) {
   if (syncing.value) return;
-  if (md === props.modelValue) return;
+  if (md === props.modelValue && md === lastMarkdown) return;
+  lastMarkdown = md;
   emit("update:modelValue", md);
 }
 
@@ -83,6 +87,7 @@ watch(
   () => props.modelValue,
   (v) => {
     const next = v ?? "";
+    lastMarkdown = next;
     if (next === sourceText.value) return;
     syncing.value = true;
     sourceText.value = next;

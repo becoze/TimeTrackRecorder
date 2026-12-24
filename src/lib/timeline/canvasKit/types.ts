@@ -1,8 +1,6 @@
 import type { GapGhost } from "../gapGhosts";
 import type { StationTime } from "../stationTraits";
 
-export type PersistReason = "create" | "move" | "resize" | "dot";
-
 export type KitHitZone =
   | "body"
   | "dot"
@@ -30,7 +28,6 @@ export type PointerOrigin = {
   clientX: number;
   clientY: number;
   contentX: number;
-  contentY: number;
   absMinutes: number;
   hitId: number | null;
   hitZone: KitHitZone | null;
@@ -57,8 +54,6 @@ export type ManipState = {
   pointerOriginAbs: number;
   previewStartAbs: number;
   previewEndAbs: number;
-  originLane: number;
-  previewLane: number;
   previewSpineX: number | null;
   moved: boolean;
   laneMoved: boolean;

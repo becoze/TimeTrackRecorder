@@ -138,6 +138,16 @@ describe("templates", () => {
 });
 
 describe("groups", () => {
+  test("a group member fits in seven days, including single-field edits and the final Dot", async () => {
+    const group = await createGroup();
+    const last = await createMember(group.id, { offset_min: 10075, duration_min: 30 });
+    expect(last).toMatchObject({ offset_min: 10075, duration_min: 5 });
+    expect(await updateMember(last.id, { offset_min: 10079 })).toMatchObject({ offset_min: 10075, duration_min: 5 });
+    expect(await updateMember(last.id, { offset_min: 10065, duration_min: 25 })).toMatchObject({ offset_min: 10065, duration_min: 15 });
+    expect(await updateMember(last.id, { offset_min: 10081, duration_min: 0 })).toMatchObject({ offset_min: 10080, duration_min: 0 });
+    expect(await updateMember(last.id, { duration_min: 30 })).toMatchObject({ offset_min: 10080, duration_min: 0 });
+  });
+
   test("group + members: blank, from bank, update, delete, count", async () => {
     const g = await createGroup();
     expect(await updateGroupName(g.id, " Morning ")).toMatchObject({ name: "Morning" });

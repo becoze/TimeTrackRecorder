@@ -328,7 +328,6 @@ exports[`manip preview and commit > preview per mode: move keeps duration within
   {
     "cur": 700,
     "end": 740,
-    "lane": 3,
     "laneMoved": true,
     "mode": "move",
     "moved": true,
@@ -338,7 +337,6 @@ exports[`manip preview and commit > preview per mode: move keeps duration within
   {
     "cur": -500,
     "end": 60,
-    "lane": 3,
     "laneMoved": true,
     "mode": "move",
     "moved": true,
@@ -348,7 +346,6 @@ exports[`manip preview and commit > preview per mode: move keeps duration within
   {
     "cur": 99999,
     "end": 10000,
-    "lane": 3,
     "laneMoved": true,
     "mode": "move",
     "moved": true,
@@ -358,7 +355,6 @@ exports[`manip preview and commit > preview per mode: move keeps duration within
   {
     "cur": 700,
     "end": 660,
-    "lane": 3,
     "laneMoved": true,
     "mode": "resize-start",
     "moved": true,
@@ -368,7 +364,6 @@ exports[`manip preview and commit > preview per mode: move keeps duration within
   {
     "cur": 500,
     "end": 600,
-    "lane": 3,
     "laneMoved": true,
     "mode": "resize-end",
     "moved": true,
@@ -378,7 +373,6 @@ exports[`manip preview and commit > preview per mode: move keeps duration within
   {
     "cur": 333,
     "end": 333,
-    "lane": 3,
     "laneMoved": true,
     "mode": "dot",
     "moved": true,

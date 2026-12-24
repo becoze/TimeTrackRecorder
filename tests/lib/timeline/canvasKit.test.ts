@@ -7,7 +7,7 @@ import { finishDrawSpan, manipModeFromZone } from "../../../src/lib/timeline/can
 import { hitTestSpans } from "../../../src/lib/timeline/canvasKit/hitTest";
 import { columnAtSpineX } from "../../../src/lib/timeline/canvasKit/laneSnap";
 import { railOf, stationsOf } from "../../../src/lib/timeline/canvasKit/stations";
-import { applySoftJoinSnap, softJoinContextFromManip, softJoinPartner } from "../../../src/lib/timeline/canvasKit/resolveManipCommit";
+import { applySoftJoinSnap, softJoinContextFromManip } from "../../../src/lib/timeline/canvasKit/resolveManipCommit";
 import { applyManipPreview } from "../../../src/lib/timeline/canvasKit/manipPreview";
 import type { Clock, HitSpan, ManipState } from "../../../src/lib/timeline/canvasKit/types";
 
@@ -28,8 +28,6 @@ const manip = (patch: Partial<ManipState>): ManipState => ({
   pointerOriginAbs: 620,
   previewStartAbs: 600,
   previewEndAbs: 660,
-  originLane: 0,
-  previewLane: 0,
   previewSpineX: null,
   moved: true,
   laneMoved: false,
@@ -191,39 +189,62 @@ describe("manip preview and commit", () => {
     const out = cases.map(([mode, cur]) => {
       const m = manip({ mode, moved: false });
       applyManipPreview(m, clock, cur, 300, 50, 0, 0, 40, 800);
-      return { mode, cur, start: m.previewStartAbs, end: m.previewEndAbs, moved: m.moved, laneMoved: m.laneMoved, lane: m.previewLane, spineX: m.previewSpineX };
+      return { mode, cur, start: m.previewStartAbs, end: m.previewEndAbs, moved: m.moved, laneMoved: m.laneMoved, spineX: m.previewSpineX };
     });
     expect(out).toMatchSnapshot();
+  });
+
+  test("a sideways drag starts past 6 px and keeps the guide at the pointer when the spine reaches the edge", () => {
+    const m = manip({ moved: false });
+    const move = (x: number) => applyManipPreview(m, clock, 620, x, x, 200, 0, 0, 400);
+    move(206);
+    expect(m).toMatchObject({ moved: false, laneMoved: false });
+    move(207);
+    expect(m).toMatchObject({ moved: true, laneMoved: true, previewSpineX: 207 });
+    move(420);
+    expect(m).toMatchObject({ pointerX: 420, pointerAbs: 620, previewSpineX: 382 });
+    move(200);
+    expect(m.laneMoved).toBe(true);
   });
 
   test("commit: soft join pulls the moving end onto a partner within 5 min, then snaps", () => {
     const partner = { id: 2, start: 662, end: 720, colour: "#2", lane: 0 };
     const self = { id: 1, start: 600, end: 660, colour: "#1", lane: 0 };
-    expect(applySoftJoinSnap(manip({ mode: "resize-end", previewEndAbs: 660 }), 0, [self, partner], 5)).toEqual({ startAbs: 600, endAbs: 660 });
-    expect(applySoftJoinSnap(manip({ mode: "move", previewStartAbs: 603, previewEndAbs: 663 }), 0, [{ ...self, start: 603, end: 663 }, partner], 5)).toEqual({
-      startAbs: 600,
-      endAbs: 660,
-    });
+    const joined = { span: { startAbs: 600, endAbs: 660 }, partnerId: 2 };
+    expect(applySoftJoinSnap(manip({ mode: "resize-end", previewEndAbs: 660 }), 0, [self, partner], 5)).toEqual(joined);
+    expect(applySoftJoinSnap(manip({ mode: "move", previewStartAbs: 603, previewEndAbs: 663 }), 0, [{ ...self, start: 603, end: 663 }, partner], 5)).toEqual(joined);
     expect(applySoftJoinSnap(manip({ mode: "resize-start", previewStartAbs: 707, previewEndAbs: 660 }), 0, [self], 5)).toEqual({
-      startAbs: 660,
-      endAbs: 705,
+      span: { startAbs: 660, endAbs: 705 },
+      partnerId: null,
     });
+    expect(applySoftJoinSnap(manip({ mode: "resize-end" }), 0, [self], 5).partnerId).toBeNull();
+    expect(applySoftJoinSnap(manip({ moved: false }), 0, [self, partner], 5).partnerId).toBeNull();
   });
 
-  test("the partner a soft join pulls onto names the history step (V3.4 T63 Q24)", () => {
-    const partner = { id: 2, start: 662, end: 720, colour: "#2", lane: 0 };
+  test("on a later day, the aimed column and slot pick the partner before the time rounds", () => {
+    const day = 1440;
+    const m = manip({ mode: "resize-end", previewStartAbs: day + 600, previewEndAbs: day + 660 });
     const self = { id: 1, start: 600, end: 660, colour: "#1", lane: 0 };
-    expect(softJoinPartner(manip({ mode: "resize-end", previewEndAbs: 660 }), [self, partner])).toBe(2);
-    expect(softJoinPartner(manip({ mode: "resize-end", previewEndAbs: 660 }), [self])).toBeNull();
-    expect(softJoinPartner(manip({ moved: false }), [self, partner])).toBeNull();
+    const left = { id: 2, start: 663, end: 720, colour: "#2", lane: 1, startSlot: -1 };
+    const right = { ...left, id: 3, startSlot: 1 };
+    const spans = [self, left, right];
+    const aim = { start: 0, end: 1 };
+    const drop = (slot: number) => applySoftJoinSnap(m, day, spans, 5, softJoinContextFromManip(m, aim, slot));
+    const span = { startAbs: day + 600, endAbs: day + 665 };
+    expect(drop(-1)).toEqual({ span, partnerId: 2 });
+    expect(drop(1)).toEqual({ span, partnerId: 3 });
+    expect(applySoftJoinSnap(m, day, spans, 5)).toEqual({ span: { startAbs: day + 600, endAbs: day + 660 }, partnerId: null });
   });
 
   test("commit at the fine unit (T60): 1-minute snap; the soft join still pulls within 5 min", () => {
     const self = { id: 1, start: 612.3, end: 672.3, colour: "#1", lane: 0 };
     const partner = { id: 2, start: 676, end: 720, colour: "#2", lane: 0 };
-    expect(applySoftJoinSnap(manip({ previewStartAbs: 612.3, previewEndAbs: 672.3 }), 0, [self], 1)).toEqual({ startAbs: 612, endAbs: 672 });
-    expect(applySoftJoinSnap(manip({ mode: "resize-start", previewStartAbs: 707.4, previewEndAbs: 660 }), 0, [self], 1)).toEqual({ startAbs: 660, endAbs: 707 });
-    expect(applySoftJoinSnap(manip({ mode: "resize-end", previewEndAbs: 672.3 }), 0, [self, partner], 1)).toEqual({ startAbs: 600, endAbs: 676 });
+    expect(applySoftJoinSnap(manip({ previewStartAbs: 612.3, previewEndAbs: 672.3 }), 0, [self], 1).span).toEqual({ startAbs: 612, endAbs: 672 });
+    expect(applySoftJoinSnap(manip({ mode: "resize-start", previewStartAbs: 707.4, previewEndAbs: 660 }), 0, [self], 1).span).toEqual({ startAbs: 660, endAbs: 707 });
+    expect(applySoftJoinSnap(manip({ mode: "resize-end", previewEndAbs: 672.3 }), 0, [self, partner], 1)).toEqual({
+      span: { startAbs: 600, endAbs: 676 },
+      partnerId: 2,
+    });
   });
 
   // V3.3 T43 Step 0: the branches the cases above don't reach, pinned before the refactor.
@@ -233,15 +254,15 @@ describe("manip preview and commit", () => {
     const after = { id: 3, start: 663, end: 720, colour: "#3", lane: 0 };
     const out = {
       // Not moved yet: no soft join, only the snap (5 minutes here).
-      notMoved: applySoftJoinSnap(manip({ moved: false, previewStartAbs: 603, previewEndAbs: 663 }), 0, [self, before], 5),
+      notMoved: applySoftJoinSnap(manip({ moved: false, previewStartAbs: 603, previewEndAbs: 663 }), 0, [self, before], 5).span,
       // Move pulled by its start onto the previous Line's end.
-      moveByStart: applySoftJoinSnap(manip({ mode: "move", previewStartAbs: 600, previewEndAbs: 660 }), 0, [self, before], 5),
+      moveByStart: applySoftJoinSnap(manip({ mode: "move", previewStartAbs: 600, previewEndAbs: 660 }), 0, [self, before], 5).span,
       // A Dot on a Line's end (a Dot's join window is exact) is set onto it.
-      dot: applySoftJoinSnap(manip({ id: 4, mode: "dot", previewStartAbs: 597.004, previewEndAbs: 597.004 }), 0, [{ id: 4, start: 597.004, end: 597.004, colour: "#4", lane: 0 }, before], 5),
+      dot: applySoftJoinSnap(manip({ id: 4, mode: "dot", previewStartAbs: 597.004, previewEndAbs: 597.004 }), 0, [{ id: 4, start: 597.004, end: 597.004, colour: "#4", lane: 0 }, before], 5).span,
       // Resize-start whose pulled start passes the (stale) preview end.
-      startPastEnd: applySoftJoinSnap(manip({ mode: "resize-start", previewStartAbs: 600, previewEndAbs: 590 }), 0, [self, before], 5),
+      startPastEnd: applySoftJoinSnap(manip({ mode: "resize-start", previewStartAbs: 600, previewEndAbs: 590 }), 0, [self, before], 5).span,
       // Resize-end whose pulled end falls before the (stale) preview start.
-      endBeforeStart: applySoftJoinSnap(manip({ mode: "resize-end", previewStartAbs: 670, previewEndAbs: 660 }), 0, [self, after], 5),
+      endBeforeStart: applySoftJoinSnap(manip({ mode: "resize-end", previewStartAbs: 670, previewEndAbs: 660 }), 0, [self, after], 5).span,
     };
     expect(out).toMatchSnapshot();
   });
@@ -250,8 +271,8 @@ describe("manip preview and commit", () => {
     const self = { id: 1, start: 600, end: 660, colour: "#1", lane: 0 };
     const before = { id: 2, start: 540, end: 597, colour: "#2", lane: 0 };
     expect(applySoftJoinSnap(manip({ mode: "resize-start", previewStartAbs: 600, previewEndAbs: 660 }), 0, [self, before], 5)).toEqual({
-      startAbs: 595,
-      endAbs: 660,
+      span: { startAbs: 595, endAbs: 660 },
+      partnerId: 2,
     });
   });
 

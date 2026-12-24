@@ -228,19 +228,12 @@ export interface BodyContext<R> {
  * inset stops, small Dots and capsules (Q23–Q32), so a station always shows (Q28); then the labels.
  */
 export function paintBandBodies<R>(frame: PaintFrame, whole: LaneBand<R>, bc: BodyContext<R>) {
-  // Rows entering are left out of the band (its junctions, marks and stations), drawn by their look (T70).
-  const progress = new Map(whole.entries.map((en) => [en.id, bc.presence?.(en.id) ?? null]));
-  const entering = whole.entries.filter((en) => progress.get(en.id) != null);
-  const band = entering.length === 0 ? whole : { ...whole, entries: whole.entries.filter((en) => progress.get(en.id) == null) };
-  const all = bandJunctions(band, bc, frame.c.accent);
-  const nodes = all.filter((n) => band.ownsJunction(n.minutes));
-  const obstacles = labelObstacles(whole, bc);
-  const places = band.entries.map((en) => placeOf(band, en, bc, nodes)).filter((p): p is EntryPlace<R> => p != null);
+  const { band, places, entering, obstacles, junctions } = layoutBand(whole, bc, frame.c.accent);
   // Every junction groups its stations (no mark between joined ones); a band draws only its own.
   const shapes = stationShapes(
-    places.flatMap((p) => bandStations(frame, band, p, bc)),
-    places.flatMap((p) => bandRuns(band, p)),
-    all,
+    places.flatMap((p) => bandStations(frame, p, bc)),
+    places.flatMap(bandRuns),
+    junctions,
   ).filter((shape) => !shape.node || band.ownsJunction(shape.node.minutes));
   const drawnBy = shapeOwners(shapes);
   const order = paintOrder(places);
@@ -263,18 +256,17 @@ export function paintBandBodies<R>(frame: PaintFrame, whole: LaneBand<R>, bc: Bo
   for (const shape of [...shapes.filter((sh) => !sh.node), ...shapes.filter((sh) => sh.node)]) {
     paintShape(frame, band, bc, shape, covered.has(shape));
   }
-  const comers = entering.map((en) => placeOf(whole, en, bc, nodes)).filter((p): p is EntryPlace<R> => p != null);
-  const labels = paintLabels(frame, [...places, ...comers], bc, obstacles, (id) => progress.get(id) == null);
-  keepLooks(frame, [...places, ...comers], labels, progress, bc);
+  const withEntering = places.concat(entering);
+  const labels = paintLabels(frame, withEntering, bc, obstacles);
+  keepLooks(frame, withEntering, labels, bc);
 }
 
 /** Each row's look kept (T70), and the entering ones drawn by it, over the band. */
-function keepLooks<R>(frame: PaintFrame, places: EntryPlace<R>[], labels: Map<number, LabelPaint>, progress: Map<number, number | null>, bc: BodyContext<R>) {
+function keepLooks<R>(frame: PaintFrame, places: EntryPlace<R>[], labels: Map<number, LabelPaint>, bc: BodyContext<R>) {
   for (const p of places) {
     const look: PresenceLook = { id: p.en.id, pts: p.pts, colour: p.en.colour || frame.c.accent, isDot: p.en.seg.isDot, label: labels.get(p.en.id) ?? null, top: frame.top };
     bc.onLook?.(look);
-    const at = progress.get(p.en.id);
-    if (at != null) paintPresence(frame.ctx, look, at);
+    if (p.progress != null) paintPresence(frame.ctx, look, p.progress);
   }
 }
 
@@ -355,7 +347,6 @@ function paintLabels<R>(
   places: EntryPlace<R>[],
   bc: BodyContext<R>,
   obstacles: LabelObstacle[],
-  painted: (id: number) => boolean,
 ): Map<number, LabelPaint> {
   const { ctx, c } = frame;
   const boldWidth = (text: string) => {
@@ -384,7 +375,7 @@ function paintLabels<R>(
       colours: { text: c.text, muted: c.muted },
     };
     out.set(p.en.id, label);
-    if (!painted(p.en.id)) continue; // an entering row's label fades in with it (T70)
+    if (p.progress != null) continue; // an entering row's label fades in with it (T70)
     if (open > 0) late.push(label);
     else paintLabel(ctx, label);
   }
@@ -392,40 +383,77 @@ function paintLabels<R>(
   return out;
 }
 
-/** One entry's geometry this frame: its stations, path and the ends it draws (as before T69). */
-interface EntryPlace<R> {
+/** The same station positions for junctions, label spacing and painting, read once per band this frame. */
+interface MeasuredEntry<R> {
   en: CanvasEntry<R>;
   st: Stations;
   spine: number;
+  slide: number;
+  /** Full span from this band's midnight, even for an overnight Line. */
+  start: number;
+  end: number;
+  /** Visible segment before stretching to a join. */
+  y0: number;
+  y1: number;
+  progress: number | null;
+}
+
+function measureEntry<R>(band: LaneBand<R>, en: CanvasEntry<R>, bc: BodyContext<R>): MeasuredEntry<R> {
+  const shown = bc.displayedX(en.id);
+  const st = stationsOf(en, bc.lanes.get(en.id) ?? 0, shown, bc.columnsOf?.(en));
+  return {
+    en, st, spine: st.xOf(st.lane), slide: shown?.labelX ?? 0,
+    start: en.startAbs - band.dayStartAbs,
+    end: en.endAbs - band.dayStartAbs,
+    y0: band.yAt(en.seg.startMinutes),
+    y1: band.yAt(en.seg.endMinutes),
+    progress: bc.presence?.(en.id) ?? null,
+  };
+}
+
+/** Entering rows reserve label space but join the band only after their animation (T70). */
+function layoutBand<R>(whole: LaneBand<R>, bc: BodyContext<R>, accent: string) {
+  const rows = whole.entries.map((en) => measureEntry(whole, en, bc));
+  const active = rows.filter((r) => r.progress == null);
+  const band = active.length === rows.length ? whole : { ...whole, entries: active.map((r) => r.en) };
+  const junctions = bandJunctions(active, bc.softJoin, accent);
+  const owned = junctions.filter((n) => band.ownsJunction(n.minutes));
+  const places: EntryPlace<R>[] = [];
+  const entering: EntryPlace<R>[] = [];
+  const obstacles: LabelObstacle[] = [];
+  for (const row of rows) {
+    const { en, spine, y0, y1 } = row;
+    obstacles.push({ id: en.id, x: spine, y0: Math.min(y0, y1) - DOT_RADIUS, y1: Math.max(y0, y1) + DOT_RADIUS });
+    if (!bc.lanes.has(en.id)) continue;
+    const group = row.progress == null ? places : entering;
+    group.push(placeOf(band, row, owned));
+  }
+  return { band, places, entering, obstacles, junctions };
+}
+
+interface EntryPlace<R> extends MeasuredEntry<R> {
   rail?: Pt[];
   omit: { omitStart: boolean; omitEnd: boolean };
   drawY0: number;
   drawY1: number;
   labelSpine: number;
-  slide: number;
   /** Its path in paint coordinates: the turned path, or its spine from top to bottom. */
   pts: Pt[];
 }
 
-function placeOf<R>(band: LaneBand<R>, en: CanvasEntry<R>, bc: BodyContext<R>, nodes: JunctionNode[]): EntryPlace<R> | null {
-  const lane = bc.lanes.get(en.id);
-  if (lane === undefined) return null;
-  const shown = bc.displayedX(en.id);
-  const st = stationsOf(en, lane, shown, bc.columnsOf?.(en));
-  const spine = st.xOf(st.lane);
-  const slide = shown?.labelX ?? 0; // out while its station menus show (V3.4 T65)
-  const full = { start: en.startAbs - band.dayStartAbs, end: en.endAbs - band.dayStartAbs };
+function placeOf<R>(band: LaneBand<R>, row: MeasuredEntry<R>, nodes: JunctionNode[]): EntryPlace<R> {
+  const { en, st, spine, slide, start, end } = row;
   const rail = railOf(band, en, st);
   const omit = rail
-    ? junctionOmitFlags(en.id, full.start, full.end, nodes, rail[0].x, rail[rail.length - 1].x)
-    : junctionOmitFlags(en.id, full.start, full.end, nodes, spine);
-  const { drawY0, drawY1 } = stretchToJoins(band, en, full, omit, nodes);
+    ? junctionOmitFlags(en.id, start, end, nodes, rail[0].x, rail[rail.length - 1].x)
+    : junctionOmitFlags(en.id, start, end, nodes, spine);
+  const { drawY0, drawY1 } = stretchToJoins(band, row, omit, nodes);
   const labelSpine = labelSpineX(rail, spine, Math.min(drawY0, drawY1)) + slide;
   const pts = rail ?? [
     { x: spine, y: Math.min(drawY0, drawY1) },
     { x: spine, y: Math.max(drawY0, drawY1) },
   ];
-  return { en, st, spine, ...(rail ? { rail } : {}), omit, drawY0, drawY1, labelSpine, slide, pts };
+  return { ...row, rail, omit, drawY0, drawY1, labelSpine, pts };
 }
 
 /** Bending Lines first, the later start first; then the rest as they come (Q42). */
@@ -435,26 +463,21 @@ function paintOrder<R>(places: EntryPlace<R>[]): EntryPlace<R>[] {
 }
 
 /** The entry's stations in this band: a Dot one; a Line its start and end, unless it runs past the band (or a Doing's end, its arrowhead). */
-function bandStations<R>(frame: PaintFrame, band: LaneBand<R>, p: EntryPlace<R>, bc: BodyContext<R>): BandStation[] {
-  const { en, st } = p;
+function bandStations<R>(frame: PaintFrame, p: EntryPlace<R>, bc: BodyContext<R>): BandStation[] {
+  const { en, st, y0, y1 } = p;
   const colour = en.colour || frame.c.accent;
-  const y0 = band.yAt(en.seg.startMinutes);
-  const y1 = band.yAt(en.seg.endMinutes);
   const at = (y: number) => (p.rail ? xAtY(p.rail, y) : p.spine);
   const base = { id: en.id, colour };
-  if (en.seg.isDot) return [{ ...base, key: "dot", minutes: en.startAbs - band.dayStartAbs, col: st.startCol, slot: st.startSlot, x: p.spine, y: y0 }];
+  if (en.seg.isDot) return [{ ...base, key: "dot", minutes: p.start, col: st.startCol, slot: st.startSlot, x: p.spine, y: y0 }];
   const out: BandStation[] = [];
-  if (!en.seg.openTop) out.push({ ...base, key: "start", minutes: en.startAbs - band.dayStartAbs, col: st.startCol, slot: st.startSlot, x: at(y0), y: y0 });
+  if (!en.seg.openTop) out.push({ ...base, key: "start", minutes: p.start, col: st.startCol, slot: st.startSlot, x: at(y0), y: y0 });
   const doing = bc.hooks.blockDoing?.(frame, en, false) != null;
-  if (!en.seg.openBottom && !doing) out.push({ ...base, key: "end", minutes: en.endAbs - band.dayStartAbs, col: st.endCol, slot: st.endSlot, x: at(y1), y: y1 });
+  if (!en.seg.openBottom && !doing) out.push({ ...base, key: "end", minutes: p.end, col: st.endCol, slot: st.endSlot, x: at(y1), y: y1 });
   return out;
 }
 
 /** The columns an entry's Line runs in over the band (a turned one: two, split at the bend). */
-function bandRuns<R>(band: LaneBand<R>, p: EntryPlace<R>): BandRun[] {
-  const { en, st } = p;
-  const start = en.startAbs - band.dayStartAbs;
-  const end = en.endAbs - band.dayStartAbs;
+function bandRuns<R>({ en, st, start, end }: EntryPlace<R>): BandRun[] {
   if (en.seg.isDot) return [];
   if (st.startCol === st.endCol) return [{ id: en.id, col: st.startCol, start, end }];
   const bend = bendAbs({ startAbs: start, endAbs: end, turnMin: en.turnMin });
@@ -564,42 +587,19 @@ function paintSelectRingAt(ctx: CanvasRenderingContext2D, x: number, y: number, 
  * never grows a fake endpoint at 00:00; nodes take the animated spine of the activity that
  * lives on their lane.
  */
-function bandJunctions<R>(band: LaneBand<R>, bc: BodyContext<R>, accent: string) {
-  const stations = new Map(band.entries.map((en) => [en.id, stationsOf(en, bc.lanes.get(en.id) ?? 0, bc.displayedX(en.id), bc.columnsOf?.(en))]));
-  const spans = band.entries.map((en) => {
-    const st = stations.get(en.id);
-    return {
-      id: en.id,
-      start: en.startAbs - band.dayStartAbs,
-      end: en.endAbs - band.dayStartAbs,
-      colour: en.colour || accent,
-      lane: st?.startCol ?? 0,
-      endLane: st?.endCol,
-      startSlot: st?.startSlot,
-      endSlot: st?.endSlot,
-    };
-  });
-  const nodes = layoutJunctions(spans, (lane) => laneSpineX(lane), bc.softJoin).nodes;
-  const endMinutes = new Map(spans.map((sp) => [sp.id, sp.end]));
+function bandJunctions<R>(rows: MeasuredEntry<R>[], softJoin: SoftJoinContext | null, accent: string) {
+  const spans = rows.map(({ en, st, start, end }) => ({
+    id: en.id, start, end, colour: en.colour || accent,
+    lane: st.startCol, endLane: st.endCol, startSlot: st.startSlot, endSlot: st.endSlot,
+  }));
+  const { nodes } = layoutJunctions(spans, laneSpineX, softJoin);
+  if (nodes.length === 0) return nodes;
+  const byId = new Map(rows.map((r) => [r.en.id, r]));
   for (const node of nodes) {
-    const atEnd = Math.abs((endMinutes.get(node.ownerId) ?? Number.NaN) - node.minutes) < JUNCTION_EPS;
-    node.cx = stations.get(node.ownerId)?.xOf(node.lane, atEnd) ?? laneSpineX(node.lane);
+    const owner = byId.get(node.ownerId);
+    if (owner) node.cx = owner.st.xOf(node.lane, Math.abs(owner.end - node.minutes) < JUNCTION_EPS);
   }
   return nodes;
-}
-
-function labelObstacles<R>(band: LaneBand<R>, bc: BodyContext<R>): LabelObstacle[] {
-  return band.entries.map((en) => {
-    const y0 = band.yAt(en.seg.startMinutes);
-    const y1 = band.yAt(en.seg.endMinutes);
-    const st = stationsOf(en, bc.lanes.get(en.id) ?? 0, bc.displayedX(en.id), bc.columnsOf?.(en));
-    return {
-      id: en.id,
-      x: st.xOf(st.lane),
-      y0: Math.min(y0, y1) - DOT_RADIUS,
-      y1: Math.max(y0, y1) + DOT_RADIUS,
-    };
-  });
 }
 
 function paintBandEntry<R>(
@@ -617,16 +617,13 @@ function paintBandEntry<R>(
   const isDot = en.seg.isDot;
   const selected = bc.selectedId === en.id;
   const fill = en.colour || frame.c.accent;
-  const { c } = frame;
   paintAoBlock(frame.ctx, {
     x,
     y0: drawY0,
     y1: drawY1,
     isDot,
     fill,
-    topic: en.topic,
-    startLabel: bc.stamp(en.startAbs),
-    endLabel: bc.stamp(en.endAbs),
+    selectionColour: frame.c.select,
     selected,
     selectedStation: selected ? bc.selectedStation : null,
     omitStartDisc: omit.omitStart,
@@ -634,8 +631,6 @@ function paintBandEntry<R>(
     hideSelect: byShape,
     openStart: en.seg.openTop,
     openEnd: en.seg.openBottom,
-    labelMaxW: 0, // labels are their own pass, after the stations (V3.4 T69)
-    c: { select: c.select, text: c.text, muted: c.muted },
     paintDoing: bc.hooks.blockDoing?.(frame, en, selected),
     rail,
   });
@@ -655,19 +650,17 @@ function paintBandEntry<R>(
 /** While soft-joining, stretch the stroke to the join anchor so the line meets the big ring. */
 function stretchToJoins<R>(
   band: LaneBand<R>,
-  en: CanvasEntry<R>,
-  full: { start: number; end: number },
+  row: MeasuredEntry<R>,
   omit: { omitStart: boolean; omitEnd: boolean },
   nodes: JunctionNode[],
 ) {
-  let drawY0 = band.yAt(en.seg.startMinutes);
-  let drawY1 = band.yAt(en.seg.endMinutes);
+  let { y0: drawY0, y1: drawY1 } = row;
   if (!omit.omitStart && !omit.omitEnd) return { drawY0, drawY1 };
   const near = (n: JunctionNode, m: number) => Math.abs(n.minutes - m) <= JOIN_TOLERANCE_MINUTES + 1;
   for (const n of nodes) {
-    if (!n.localIds.has(en.id)) continue;
-    if (omit.omitStart && near(n, full.start)) drawY0 = band.yAt(n.minutes);
-    if (omit.omitEnd && near(n, full.end)) drawY1 = band.yAt(n.minutes);
+    if (!n.localIds.has(row.en.id)) continue;
+    if (omit.omitStart && near(n, row.start)) drawY0 = band.yAt(n.minutes);
+    if (omit.omitEnd && near(n, row.end)) drawY1 = band.yAt(n.minutes);
   }
   return { drawY0, drawY1 };
 }

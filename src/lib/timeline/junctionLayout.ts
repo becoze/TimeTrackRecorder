@@ -23,7 +23,7 @@ const JOIN_OMIT_PROXIMITY_PX = 24;
 /** A slot's weight against minutes when choosing a partner: far below a minute, so time still decides first. */
 const SLOT_TIE = 0.001;
 
-export type JunctionRole = "start" | "end" | "dot";
+type JunctionRole = "start" | "end" | "dot";
 
 export interface JunctionSpanInput {
   id: number;
@@ -194,83 +194,35 @@ function inJoinHitBox(
 }
 
 function isSoftMovingTouch(t: Touch, soft: SoftJoinContext): boolean {
-  if (t.id !== soft.aoId) return false;
-  if (soft.moving === "both") return true;
-  if (soft.moving === "start") {
-    return t.role === "start" || t.role === "dot";
-  }
-  return t.role === "end" || t.role === "dot";
+  return t.id === soft.aoId && (soft.moving === "both" || t.role === "dot" || t.role === soft.moving);
 }
 
-/** Stations of two activities may join, whatever their roles (V3.4 T69 Q36; ignores time). */
-function rolesCanJoin(a: Touch, b: Touch): boolean {
-  return a.id !== b.id;
-}
+type Edge = {
+  a: Touch;
+  b: Touch;
+  soft: boolean;
+  anchorMinutes: number;
+};
 
 /**
- * Whether two touches form a join under exact or soft (manip) rules.
- * Soft: only when the manipulated moving endpoint is one of the pair.
+ * Stations of different activities in one column can join in any role (V3.4 T69 Q36).
+ * Exact joins use the midpoint. A moving station can also join a nearby partner at its minute.
  */
-function touchesMeet(
-  a: Touch,
-  b: Touch,
-  soft: SoftJoinContext | null,
-): { meet: boolean; soft: boolean; anchorMinutes: number } {
-  if (!rolesCanJoin(a, b) || a.lane !== b.lane) {
-    return { meet: false, soft: false, anchorMinutes: a.minutes };
+function joinEdge(a: Touch, b: Touch, soft: SoftJoinContext | null): Edge | null {
+  if (a.id === b.id || a.lane !== b.lane) return null;
+  if (Math.abs(a.minutes - b.minutes) < JUNCTION_EPS) {
+    return { a, b, soft: false, anchorMinutes: (a.minutes + b.minutes) / 2 };
   }
-  const tol = joinToleranceMinutes(a.duration, b.duration);
-  const exact = Math.abs(a.minutes - b.minutes) < JUNCTION_EPS;
-  if (exact) {
-    return {
-      meet: true,
-      soft: false,
-      anchorMinutes: (a.minutes + b.minutes) / 2,
-    };
-  }
+  if (!soft) return null;
 
-  if (!soft) {
-    return { meet: false, soft: false, anchorMinutes: a.minutes };
-  }
-
+  // Only the dragged activity can move, so at most one of the two stations is moving.
   const aMoving = isSoftMovingTouch(a, soft);
-  const bMoving = isSoftMovingTouch(b, soft);
-  if (aMoving === bMoving) {
-    if (!(aMoving && bMoving)) {
-      return { meet: false, soft: false, anchorMinutes: a.minutes };
-    }
-  }
-
-  let moving: Touch;
-  let target: Touch;
-  if (aMoving && !bMoving) {
-    moving = a;
-    target = b;
-  } else if (bMoving && !aMoving) {
-    moving = b;
-    target = a;
-  } else {
-    if (
-      inJoinHitBox(a.minutes, b.minutes, tol) ||
-      inJoinHitBox(b.minutes, a.minutes, tol)
-    ) {
-      return {
-        meet: true,
-        soft: tol > JUNCTION_EPS + 0.001,
-        anchorMinutes: (a.minutes + b.minutes) / 2,
-      };
-    }
-    return { meet: false, soft: false, anchorMinutes: a.minutes };
-  }
-
-  if (!inJoinHitBox(moving.minutes, target.minutes, tol)) {
-    return { meet: false, soft: false, anchorMinutes: a.minutes };
-  }
-  return {
-    meet: true,
-    soft: tol > JUNCTION_EPS + 0.001,
-    anchorMinutes: target.minutes,
-  };
+  if (!aMoving && !isSoftMovingTouch(b, soft)) return null;
+  const moving = aMoving ? a : b;
+  const target = aMoving ? b : a;
+  const tol = joinToleranceMinutes(a.duration, b.duration);
+  if (!inJoinHitBox(moving.minutes, target.minutes, tol)) return null;
+  return { a, b, soft: tol > JUNCTION_EPS + 0.001, anchorMinutes: target.minutes };
 }
 
 /** Union-find on touch keys (not AO ids). */
@@ -305,7 +257,7 @@ function toHalfHalf(segs: JunctionColourSeg[]): JunctionColourSeg[] {
   return uniq;
 }
 
-export interface JoinSnapTarget {
+interface JoinSnapTarget {
   /** Minutes to assign to the moving endpoint. */
   snapTo: number;
   partnerId: number;
@@ -326,8 +278,7 @@ function nearerSnap(
   let best: { dist: number; target: JoinSnapTarget } | null = null;
   let limit = bestDist;
   for (const other of all) {
-    if (other.id === moving.id) continue;
-    if (!touchesMeet(moving, other, soft).meet) continue;
+    if (!joinEdge(moving, other, soft)) continue;
     const bySlot = soft.aimSlot == null ? 0 : Math.abs(other.slot - soft.aimSlot) * SLOT_TIE;
     const dist = Math.abs(moving.minutes - other.minutes) + bySlot;
     if (dist >= limit) continue;
@@ -367,13 +318,6 @@ export function findJoinSnapTarget(
   return best;
 }
 
-type Edge = {
-  a: Touch;
-  b: Touch;
-  soft: boolean;
-  anchorMinutes: number;
-};
-
 /** Every meeting pair of touches, unioned in `parent` (one set per join). */
 function meetingEdges(
   allTouches: Touch[],
@@ -386,10 +330,10 @@ function meetingEdges(
     for (let j = i + 1; j < allTouches.length; j++) {
       const a = allTouches[i];
       const b = allTouches[j];
-      const m = touchesMeet(a, b, soft);
-      if (!m.meet) continue;
+      const edge = joinEdge(a, b, soft);
+      if (!edge) continue;
       union(parent, touchKey(a), touchKey(b));
-      edges.push({ a, b, soft: m.soft, anchorMinutes: m.anchorMinutes });
+      edges.push(edge);
     }
   }
   return edges;
@@ -494,7 +438,6 @@ export function layoutJunctions(
   const edges = meetingEdges(allTouches, soft, parent);
   const nodes: JunctionNode[] = [];
   for (const [root, members] of joinComponents(edges, parent)) {
-    if (new Set(members.map((m) => m.id)).size < 2) continue;
     const memberEdges = edges.filter(
       (e) =>
         find(parent, touchKey(e.a)) === root &&

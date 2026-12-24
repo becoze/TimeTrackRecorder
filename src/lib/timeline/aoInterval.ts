@@ -229,6 +229,22 @@ export function encodeChronologicalSpan(
   };
 }
 
+export interface EditorEndpoint {
+  date: string;
+  time: string;
+  instant: number;
+}
+
+/** The editor accepts local clock text through 24:00 and keeps minute precision. */
+export function editorEndpoint(rawDate: string, rawTime: string): EditorEndpoint | null {
+  const date = rawDate.trim();
+  const clock = /^(\d{1,2}:\d{2})(?::\d{2})?$/.exec(rawTime.trim());
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !clock) return null;
+  const time = clock[1].padStart(5, "0");
+  const instant = Date.parse(`${date}T${time}:00`);
+  return Number.isNaN(instant) ? null : { date, time, instant };
+}
+
 /** Encode local date+minutes as given (no swap, no clamp). */
 export function encodeLocalEndpoints(
   startDate: string,

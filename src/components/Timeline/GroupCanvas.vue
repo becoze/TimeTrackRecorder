@@ -33,6 +33,8 @@ const emit = defineEmits<{
 }>();
 
 const { createMethod, precisionBusy } = useGroupCreateMethod();
+const byId = computed(() => new Map(props.members.map((member) => [member.id, member])));
+const memberById = (id: number) => byId.value.get(id);
 
 const { host, scrollEl, canvasEl } = canvasViewport();
 
@@ -61,7 +63,6 @@ function memberEntry(row: GroupTemplateMember): CanvasEntry<GroupTemplateMember>
   const span = liveSpan(row);
   return {
     id: row.id,
-    uuid: row.uuid,
     row,
     colour: row.colour,
     topic: row.topic,
@@ -144,7 +145,7 @@ const writes = heldWrites({
   hold: holdMember,
   holdMany: holdMembers,
   fields: (_id, a, b) => memberSpan(a, b),
-  partnerOf: (id) => props.members.find((m) => m.id === id),
+  partnerOf: memberById,
 });
 
 const shell = useCanvasShell<GroupTemplateMember>({
@@ -169,12 +170,11 @@ const shell = useCanvasShell<GroupTemplateMember>({
   precisionBusy,
   selectedId: () => props.selectedId,
   storedSpan: (id) => {
-    const row = props.members.find((m) => m.id === id);
+    const row = memberById(id);
     if (!row) return null;
     return {
       startAbs: row.offset_min,
       endAbs: row.offset_min + row.duration_min,
-      uuid: row.uuid,
       keepDoing: false,
       inPlan: false,
       startCol: row.start_col,
@@ -213,7 +213,7 @@ watch(
 
 /** After an undo, redo or jump: when no changed member shows, move to the first one (V3.4 T63 Q20). */
 function revealChanged(ids: number[]) {
-  const rows = ids.flatMap((id) => props.members.find((m) => m.id === id) ?? []);
+  const rows = ids.flatMap((id) => memberById(id) ?? []);
   const el = scrollEl.value;
   if (rows.length === 0 || !el) return;
   const top = el.scrollTop;
@@ -239,7 +239,7 @@ const { onMenuDelete } = useCanvasHost(shell, {
 });
 
 /** The selected member, for its station menus' colour and name (no Now or play / pause here, T65 Q10). */
-const selectedRow = computed(() => props.members.find((m) => m.id === props.selectedId));
+const selectedRow = computed(() => props.selectedId == null ? undefined : memberById(props.selectedId));
 
 defineExpose({ abortIncompleteCreate: shell.abortIncompleteCreate });
 </script>

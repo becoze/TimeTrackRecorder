@@ -16,7 +16,6 @@ export interface BandSegment {
 /** One row as the canvas shell sees it: Home activity or group member (`row`). */
 export interface CanvasEntry<R> {
   id: number;
-  uuid: string;
   row: R;
   /** Row colour as stored ("" = none; passes fall back to the accent). */
   colour: string;

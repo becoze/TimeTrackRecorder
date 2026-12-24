@@ -8,13 +8,14 @@
 // `look="station"` (V3.4 T59 Q2): the property editor's metro stations. The digits stand at 32/40
 // Bold with no field and a Grey pen; Type opens on the number itself, Scroll grows in place with
 // 40px rows. Everything else is the same picker.
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 import Icon from "./Icon.vue";
 import PickerFrame from "./PickerFrame.vue";
 import { clippingArea, usePickerShell, type ShellMode } from "../../composables/usePickerShell";
 import { useTimeWheel } from "../../composables/useTimeWheel";
 import {
   closePicker,
+  FIELD_MAX,
   growShift,
   hoursOf,
   minuteRow,
@@ -36,6 +37,7 @@ import {
 /** A row: the field's 32px, or a station's 40px (T59). */
 const FIELD_ROW = 32;
 const STATION_ROW = 40;
+const FIELDS: readonly PickerField[] = ["hours", "minutes"];
 /** Progress settles within a thousandth (the shell's springs). */
 const REST = 0.001;
 const SHELL: Record<PickerMode, ShellMode> = { rest: "rest", type: "type", scroll: "open" };
@@ -62,10 +64,8 @@ const emit = defineEmits<{ "update:modelValue": [value: string] }>();
 const frame = ref<InstanceType<typeof PickerFrame> | null>(null);
 const root = computed(() => frame.value?.root ?? null);
 const hitEl = ref<HTMLButtonElement | null>(null);
-const hoursEl = ref<HTMLInputElement | null>(null);
-const minutesEl = ref<HTMLInputElement | null>(null);
-const hourWheelEl = ref<HTMLElement | null>(null);
-const minuteWheelEl = ref<HTMLElement | null>(null);
+const inputs: Partial<Record<PickerField, HTMLInputElement | null>> = {};
+const wheelEls: Partial<Record<PickerField, HTMLElement | null>> = {};
 
 const station = props.look === "station";
 const row = station ? STATION_ROW : FIELD_ROW;
@@ -81,38 +81,49 @@ watch(
   },
 );
 
-const shell = usePickerShell({ root, hit: hitEl, fields: ["hours", "minutes"] as const, close });
+const shell = usePickerShell({ root, hit: hitEl, fields: FIELDS, close });
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const empty = computed(() => !isOpen.value && props.modelValue == null);
 const blank = computed(() => empty.value && props.nullable);
-const hh = computed(() => (blank.value ? "--" : pad(hoursOf(state.value.draft))));
-const mm = computed(() => (blank.value ? "--" : pad(minutesOf(state.value.draft))));
+const texts = reactive({ hours: "", minutes: "" });
 
-const hoursText = ref("");
-const minutesText = ref("");
+function restText(field: PickerField): string {
+  return blank.value ? "--" : pad(parts[field].read(state.value.draft));
+}
 
 function setDraft(minutes: number) {
   state.value = { ...state.value, draft: minutes };
 }
 
 function syncTexts() {
-  hoursText.value = pad(hoursOf(state.value.draft));
-  minutesText.value = pad(minutesOf(state.value.draft));
+  for (const field of FIELDS) texts[field] = pad(parts[field].read(state.value.draft));
 }
 
-const hourWheel = useTimeWheel(
-  24,
-  () => hoursOf(state.value.draft),
-  (h) => setDraft(withHours(state.value.draft, h)),
-  row,
-);
-const minuteWheel = useTimeWheel(
-  minuteRows(props.step),
-  () => minuteRow(minutesOf(state.value.draft), props.step),
-  (n) => setDraft(withMinutes(state.value.draft, n * props.step)),
-  row,
-);
+const parts = {
+  hours: {
+    label: "Hours",
+    read: hoursOf,
+    write: withHours,
+    wheel: useTimeWheel(
+      24,
+      () => hoursOf(state.value.draft),
+      (h) => setDraft(withHours(state.value.draft, h)),
+      row,
+    ),
+  },
+  minutes: {
+    label: "Minutes",
+    read: minutesOf,
+    write: withMinutes,
+    wheel: useTimeWheel(
+      minuteRows(props.step),
+      () => minuteRow(minutesOf(state.value.draft), props.step),
+      (n) => setDraft(withMinutes(state.value.draft, n * props.step)),
+      row,
+    ),
+  },
+};
 
 const shift = ref(0);
 const style = computed(() => ({ ...shell.style.value, "--shift": `${shift.value}px` }));
@@ -124,12 +135,12 @@ function measureShift(): number {
 
 function focusField(field: PickerField) {
   if (state.value.mode === "type") {
-    const input = field === "hours" ? hoursEl.value : minutesEl.value;
+    const input = inputs[field];
     input?.focus();
     input?.select();
     return;
   }
-  (field === "hours" ? hourWheelEl.value : minuteWheelEl.value)?.focus();
+  wheelEls[field]?.focus();
 }
 
 function enter(next: PickerState) {
@@ -162,13 +173,8 @@ function onInput(field: PickerField, e: Event) {
   const input = e.target as HTMLInputElement;
   const typed = typeDigits(input.value, field);
   input.value = typed.text;
-  if (field === "hours") {
-    hoursText.value = typed.text;
-    setDraft(withHours(state.value.draft, typed.value));
-  } else {
-    minutesText.value = typed.text;
-    setDraft(withMinutes(state.value.draft, typed.value));
-  }
+  texts[field] = typed.text;
+  setDraft(parts[field].write(state.value.draft, typed.value));
   if (typed.over) shell.shake(field);
   if (field === "hours" && shouldAdvance(typed.text)) focusField("minutes");
 }
@@ -187,19 +193,19 @@ function onTypeKey(e: KeyboardEvent) {
     syncTexts();
     return;
   }
-  if (e.key === "Backspace" && field === "minutes" && minutesText.value === "") {
+  if (e.key === "Backspace" && field === "minutes" && texts.minutes === "") {
     e.preventDefault();
     focusField("hours");
   }
 }
 
 function onWheelKey(e: KeyboardEvent) {
-  const onHours = e.target === hourWheelEl.value;
-  if (!onHours && e.target !== minuteWheelEl.value) return;
+  const onHours = e.target === wheelEls.hours;
+  if (!onHours && e.target !== wheelEls.minutes) return;
   const dir = ARROWS[e.key];
   if (dir) {
     e.preventDefault();
-    (onHours ? hourWheel : minuteWheel).nudge(dir);
+    parts[onHours ? "hours" : "minutes"].wheel.nudge(dir);
     return;
   }
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -223,8 +229,7 @@ function onEndButton() {
 
 onBeforeUnmount(() => {
   shell.stop();
-  hourWheel.stopAnim();
-  minuteWheel.stopAnim();
+  for (const field of FIELDS) parts[field].wheel.stopAnim();
 });
 </script>
 
@@ -239,101 +244,56 @@ onBeforeUnmount(() => {
     :style="style"
     @keydown="onKeydown"
   >
-    <div class="picker__seg picker__seg--num tp__seg--hours">
-      <input
-        v-if="state.mode === 'type'"
-        ref="hoursEl"
-        class="picker__num picker__input"
-        inputmode="numeric"
-        role="spinbutton"
-        aria-label="Hours"
-        aria-valuemin="0"
-        aria-valuemax="23"
-        :aria-valuenow="hoursOf(state.draft)"
-        :value="hoursText"
-        @input="onInput('hours', $event)"
-        @focus="onFieldFocus('hours', $event)"
-      />
-      <span v-else class="picker__num" aria-hidden="true">{{ hh }}</span>
-      <div
-        v-if="state.mode === 'scroll'"
-        ref="hourWheelEl"
-        class="tp__wheel"
-        tabindex="0"
-        role="spinbutton"
-        aria-label="Hours"
-        aria-valuemin="0"
-        aria-valuemax="23"
-        :aria-valuenow="hoursOf(state.draft)"
-        @pointerdown="hourWheel.onDown"
-        @pointermove="hourWheel.onMove"
-        @pointerup="hourWheel.onUp"
-        @pointercancel="hourWheel.onUp"
-        @wheel="hourWheel.onWheel"
-      >
-        <div class="tp__track" :style="{ transform: `translateY(${hourWheel.shift}px)` }">
-          <button
-            v-for="slot in hourWheel.slots"
-            :key="slot.step"
-            type="button"
-            tabindex="-1"
-            class="tp__wheel-num"
-            :class="hourWheel.tone(slot.step)"
-            @click="hourWheel.onClick(slot.step)"
-          >
-            {{ pad(slot.index) }}
-          </button>
+    <template v-for="(part, field) in parts" :key="field">
+      <span v-if="field === 'minutes'" class="picker__sep tp__colon" aria-hidden="true">:</span>
+      <div class="picker__seg picker__seg--num" :class="`tp__seg--${field}`">
+        <input
+          v-if="state.mode === 'type'"
+          :ref="(el) => (inputs[field] = el as HTMLInputElement | null)"
+          class="picker__num picker__input"
+          inputmode="numeric"
+          role="spinbutton"
+          :aria-label="part.label"
+          aria-valuemin="0"
+          :aria-valuemax="FIELD_MAX[field]"
+          :aria-valuenow="part.read(state.draft)"
+          :value="texts[field]"
+          @input="onInput(field, $event)"
+          @focus="onFieldFocus(field, $event)"
+        />
+        <span v-else class="picker__num" aria-hidden="true">{{ restText(field) }}</span>
+        <div
+          v-if="state.mode === 'scroll'"
+          :ref="(el) => (wheelEls[field] = el as HTMLElement | null)"
+          class="tp__wheel"
+          tabindex="0"
+          role="spinbutton"
+          :aria-label="part.label"
+          aria-valuemin="0"
+          :aria-valuemax="FIELD_MAX[field]"
+          :aria-valuenow="part.read(state.draft)"
+          @pointerdown="part.wheel.onDown"
+          @pointermove="part.wheel.onMove"
+          @pointerup="part.wheel.onUp"
+          @pointercancel="part.wheel.onUp"
+          @wheel="part.wheel.onWheel"
+        >
+          <div class="tp__track" :style="{ transform: `translateY(${part.wheel.shift}px)` }">
+            <button
+              v-for="slot in part.wheel.slots"
+              :key="slot.step"
+              type="button"
+              tabindex="-1"
+              class="tp__wheel-num"
+              :class="part.wheel.tone(slot.step)"
+              @click="part.wheel.onClick(slot.step)"
+            >
+              {{ pad(field === "hours" ? slot.index : slot.index * step) }}
+            </button>
+          </div>
         </div>
       </div>
-    </div>
-    <span class="picker__sep tp__colon" aria-hidden="true">:</span>
-    <div class="picker__seg picker__seg--num tp__seg--minutes">
-      <input
-        v-if="state.mode === 'type'"
-        ref="minutesEl"
-        class="picker__num picker__input"
-        inputmode="numeric"
-        role="spinbutton"
-        aria-label="Minutes"
-        aria-valuemin="0"
-        aria-valuemax="59"
-        :aria-valuenow="minutesOf(state.draft)"
-        :value="minutesText"
-        @input="onInput('minutes', $event)"
-        @focus="onFieldFocus('minutes', $event)"
-      />
-      <span v-else class="picker__num" aria-hidden="true">{{ mm }}</span>
-      <div
-        v-if="state.mode === 'scroll'"
-        ref="minuteWheelEl"
-        class="tp__wheel"
-        tabindex="0"
-        role="spinbutton"
-        aria-label="Minutes"
-        aria-valuemin="0"
-        aria-valuemax="59"
-        :aria-valuenow="minutesOf(state.draft)"
-        @pointerdown="minuteWheel.onDown"
-        @pointermove="minuteWheel.onMove"
-        @pointerup="minuteWheel.onUp"
-        @pointercancel="minuteWheel.onUp"
-        @wheel="minuteWheel.onWheel"
-      >
-        <div class="tp__track" :style="{ transform: `translateY(${minuteWheel.shift}px)` }">
-          <button
-            v-for="slot in minuteWheel.slots"
-            :key="slot.step"
-            type="button"
-            tabindex="-1"
-            class="tp__wheel-num"
-            :class="minuteWheel.tone(slot.step)"
-            @click="minuteWheel.onClick(slot.step)"
-          >
-            {{ pad(slot.index * step) }}
-          </button>
-        </div>
-      </div>
-    </div>
+    </template>
     <span class="picker__fill" />
     <span class="picker__gap" />
     <div class="picker__seg picker__seg--mode">
@@ -369,7 +329,7 @@ onBeforeUnmount(() => {
       class="picker__hit"
       :class="{ 'picker__hit--full': disabled }"
       :disabled="disabled"
-      :aria-label="`${label}, ${hh}:${mm}`"
+      :aria-label="`${label}, ${restText('hours')}:${restText('minutes')}`"
       @click="open('type')"
     />
   </PickerFrame>

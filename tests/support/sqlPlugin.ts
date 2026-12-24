@@ -24,11 +24,16 @@ export async function resetSqlite(bytes?: Uint8Array): Promise<void> {
   const SQL = await engine();
   current?.close();
   current = new SQL.Database(bytes);
+  current.exec("PRAGMA foreign_keys = ON");
 }
 
 /** Bytes of the open database (used to write the capture fixture file). */
 export function exportSqlite(): Uint8Array {
-  return open().export();
+  const db = open();
+  const bytes = db.export();
+  // sql.js reopens the connection during export, resetting connection-local options.
+  db.exec("PRAGMA foreign_keys = ON");
+  return bytes;
 }
 
 /** Run a whole SQL script (several statements), as sqlx runs one migration file. */

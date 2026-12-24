@@ -16,7 +16,7 @@ import { activityOccupants, aimAt, epochSpan, joinedLanding, nearestFreeColumn, 
 import { HOME_HISTORY, forgetDraw, recordStep } from "./canvasHistory";
 import { endSession, holdStep, registerRowMirror } from "./positionSession";
 import { announcePresence } from "./rowPresence";
-import type { RowChange, StepHint } from "../lib/history/step";
+import { moveRows, type RowChange, type StepHint } from "../lib/history/step";
 import { movesStation, promotedAfters, promotionWrites } from "./mainLane";
 
 /** The fields a canvas move changes: a station's time or column, the bend (V3.4 T68). */
@@ -230,19 +230,12 @@ function hold(id: number, patch: PositionPatch, hint: StepHint | null = null) {
  * session of `ownerId`, the selected one.
  */
 function holdMany(patches: { id: number; patch: PositionPatch }[], ownerId: number, hint: StepHint | null = null) {
-  const changes: { table: "activity"; id: number; before: ActivityObject; after: ActivityObject }[] = [];
-  let next = activities.value;
-  for (const { id, patch } of patches) {
-    const before = next.find((a) => a.id === id);
-    if (!before) continue;
-    const moved: ActivityObject = { ...before, ...patch };
-    // A running Doing turned by any canvas move keeps its bend (V3.4 T74 Q18): in the step, so redo writes it.
-    const after: ActivityObject = isDoingEnd(moved.end_at) ? { ...moved, ...keptBend(moved, Date.now()) } : moved;
-    next = next.map((a) => (a.id === id ? after : a));
-    changes.push({ table: "activity", id, before, after });
-    if (justCreatedId.value === id) justCreatedId.value = null;
-  }
-  if (changes.length === 0) return;
+  // A running Doing keeps its bend after each move, including when Redo restores it (T74 Q18).
+  const { next, changes } = moveRows("activity", activities.value, patches, (row) =>
+    isDoingEnd(row.end_at) ? { ...row, ...keptBend(row, Date.now()) } : row,
+  );
+  if (!changes.length) return;
+  if (changes.some((change) => change.id === justCreatedId.value)) justCreatedId.value = null;
   activities.value = sortActivities(next);
   holdStep(HOME_HISTORY, `activity:${ownerId}`, { rows: changes, plans: [], hint });
 }

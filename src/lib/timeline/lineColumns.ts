@@ -15,34 +15,8 @@ import { utcIsoToLocalParts } from "./aoInterval";
 import { resolveEndAt } from "./doing";
 import { bendAbs, isStraight, type StationColumns, type StationSpan } from "./stationMoves";
 
-/** One row's part in one lane band (a Home day, or the whole sandbox). */
-export interface BandPart {
-  id: number;
-  uuid: string;
-  startMinutes: number;
-  endMinutes: number;
-  /** The stored column of this part, or null when the row is not placed. */
-  column: number | null;
-  /** An unplaced row continuing from an earlier day keeps the column it got there. */
-  carried?: number;
-}
-
 /** Saved order (old per-device lane preference) by uuid; undefined = none. */
 export type PrefOf = (uuid: string) => number | undefined;
-
-/** Columns for one band: placed parts stay put, the rest pack leftmost-free in saved order. */
-export function packBand(parts: BandPart[], prefOf: PrefOf): Map<number, number> {
-  const lanes = assignLanes(
-    parts.map((p) => ({
-      id: p.id,
-      startMinutes: p.startMinutes,
-      endMinutes: p.endMinutes,
-      preferredLane: p.column == null ? prefOf(p.uuid) : undefined,
-      fixedLane: p.column ?? p.carried,
-    })),
-  );
-  return new Map(lanes.map((l) => [Number(l.id), l.lane]));
-}
 
 /** A placed row's column on one day's part: the start station's where it starts, else the end's. */
 function placedColumn(row: ActivityObject, startsHere: boolean): number | null {
@@ -79,16 +53,14 @@ export function placeActivities(rows: ActivityObject[], prefOf: PrefOf, now: Dat
   const byDay = partsByDay(rows, now);
   for (const day of [...byDay.keys()].sort()) {
     const parts = byDay.get(day) ?? [];
-    const columns = packBand(
-      parts.map((p) => ({
-        id: p.row.id,
-        uuid: p.row.uuid,
-        startMinutes: p.startMinutes,
-        endMinutes: p.endMinutes,
-        column: placedColumn(p.row, p.startsHere),
-        carried: p.startsHere ? undefined : placed.get(p.row.id),
+    const columns = assignLanes(
+      parts.map(({ row, startMinutes, endMinutes, startsHere }) => ({
+        id: row.id,
+        startMinutes,
+        endMinutes,
+        preferredLane: row.start_col == null ? prefOf(row.uuid) : undefined,
+        fixedLane: placedColumn(row, startsHere) ?? placed.get(row.id),
       })),
-      prefOf,
     );
     for (const p of parts) {
       if (p.row.start_col == null && p.startsHere) placed.set(p.row.id, columns.get(p.row.id) ?? 0);
@@ -103,15 +75,14 @@ export function placeMembers(members: GroupTemplateMember[], prefOf: PrefOf): Ma
   const groups = new Map<number, GroupTemplateMember[]>();
   for (const m of members) groups.set(m.group_id, [...(groups.get(m.group_id) ?? []), m]);
   for (const list of groups.values()) {
-    const columns = packBand(
+    const columns = assignLanes(
       list.map((m) => ({
         id: m.id,
-        uuid: m.uuid,
         startMinutes: m.offset_min,
         endMinutes: m.offset_min + m.duration_min,
-        column: m.start_col,
+        preferredLane: m.start_col == null ? prefOf(m.uuid) : undefined,
+        fixedLane: m.start_col,
       })),
-      prefOf,
     );
     for (const m of list) if (m.start_col == null) placed.set(m.id, columns.get(m.id) ?? 0);
   }

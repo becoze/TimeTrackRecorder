@@ -42,6 +42,24 @@ describe("layoutJunctions: named cases", () => {
     expect(layoutJunctions([span(1, 0, 60)], spine)).toEqual({ nodes: [] });
   });
 
+  test("dragging a five-minute Line keeps its two stations separate even within snapping range", () => {
+    const line = span(2, 60, 65);
+    const soft: SoftJoinContext = { aoId: 2, moving: "both" };
+    expect(findJoinSnapTarget([line], soft)).toBeNull();
+
+    const { nodes } = layoutJunctions([span(1, 0, 59), line, span(3, 66, 120)], spine, soft);
+    expect(nodes.map((n) => n.minutes)).toEqual([59, 66]);
+  });
+
+  test("dragging one end leaves exact joins at the other end and ignores nearby stations there", () => {
+    const spans = [span(1, 0, 60), span(2, 60, 120), span(3, 62, 150)];
+    const soft: SoftJoinContext = { aoId: 2, moving: "end" };
+    const { nodes } = plain(layoutJunctions(spans, spine, soft));
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0]).toMatchObject({ minutes: 60, localIds: [1, 2], joiningActive: false });
+    expect(findJoinSnapTarget(spans, soft)).toBeNull();
+  });
+
   test("Orange → Blue → Green stays two separate joins", () => {
     const r = plain(layoutJunctions([span(1, 0, 60), span(2, 60, 120), span(3, 120, 180)], spine));
     expect(r.nodes.map((n) => n.minutes).sort((a, b) => a - b)).toEqual([60, 120]);

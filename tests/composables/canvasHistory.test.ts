@@ -17,6 +17,8 @@ import {
   clearAllHistories,
   closeHistoryBurst,
   groupHistory,
+  holdSteps,
+  releaseSteps,
 } from "../../src/composables/canvasHistory";
 import { useActivities } from "../../src/composables/useActivities";
 import { useCanvasHistory } from "../../src/composables/useCanvasHistory";
@@ -151,6 +153,23 @@ describe("Home: each recorded action undoes and redoes exactly", () => {
     await useActivities().select(null);
     expect(names()).toEqual([]);
     expect(row.id).toBeGreaterThan(0);
+  });
+
+  test("moves recorded while history is busy stay together when released", async () => {
+    const a = await createActivity({ start_at: S, end_at: E, topic: "A", start_col: 0, end_col: 0 });
+    await syncHome();
+    holdSteps(HOME_HISTORY);
+    try {
+      useActivities().hold(a.id, { start_col: 1, end_col: 1 });
+      useActivities().hold(a.id, { start_col: 2, end_col: 2 });
+      expect(names()).toEqual([]);
+    } finally {
+      releaseSteps(HOME_HISTORY);
+    }
+    expect(names()).toHaveLength(1);
+    await H.undo(HOME_HISTORY);
+    expect((await listActivities())[0].start_col).toBe(0);
+    await homeMatchesDb();
   });
 
   test("two writes inside asOneStep are one step (a plan member dropped sideways, MF-73)", async () => {

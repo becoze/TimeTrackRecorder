@@ -7,7 +7,8 @@
 import { formatMinutesToTime } from "../timeline/timeMath";
 
 export type PickerMode = "rest" | "scroll" | "type";
-export type PickerField = "hours" | "minutes";
+export const FIELD_MAX = { hours: 23, minutes: 59 } as const;
+export type PickerField = keyof typeof FIELD_MAX;
 
 export type PickerState = {
   mode: PickerMode;
@@ -17,13 +18,13 @@ export type PickerState = {
   field: PickerField;
 };
 
-const LAST_MINUTE = 23 * 60 + 59;
+const LAST_MINUTE = FIELD_MAX.hours * 60 + FIELD_MAX.minutes;
 
 /** "HH:MM" → minutes of the day; empty or unreadable opens at 00:00 (Q3c). */
 export function toMinutes(value: string | null): number {
   const m = value ? /^(\d{1,2}):(\d{2})$/.exec(value.trim()) : null;
   if (!m) return 0;
-  return Math.min(LAST_MINUTE, Number(m[1]) * 60 + Math.min(59, Number(m[2])));
+  return Math.min(LAST_MINUTE, Number(m[1]) * 60 + Math.min(FIELD_MAX.minutes, Number(m[2])));
 }
 
 export function toHm(minutes: number): string {
@@ -86,7 +87,7 @@ export function withMinutes(minutes: number, mins: number): number {
  */
 export function typeDigits(raw: string, field: PickerField): { text: string; value: number; over: boolean } {
   const text = raw.replace(/\D/g, "").slice(-2);
-  const max = field === "hours" ? 23 : 59;
+  const max = FIELD_MAX[field];
   const n = text === "" ? 0 : Number(text);
   if (n > max) return { text: String(max), value: max, over: true };
   return { text, value: n, over: false };

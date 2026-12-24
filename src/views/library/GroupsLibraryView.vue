@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { onMounted, onUnmounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import LibraryRow from "../../components/Library/LibraryRow.vue";
 import EmptyState from "../../components/ui/EmptyState.vue";
@@ -19,12 +19,10 @@ const sizes = ref<Record<number, string>>({});
 const rows = useFlatListReorder({
   root: listScrollRef,
   area: treeCardRef,
-  ids: () => groups.value.map((g) => g.id),
+  items: groups,
   save: saveOrder,
 });
-const { movingId, ghost, rowStyle, insertLine, pressRow, nudge } = rows;
-const shown = computed(() => rows.order.value.flatMap((id) => groups.value.filter((g) => g.id === id)));
-const ghostGroup = computed(() => groups.value.find((g) => g.id === ghost.value?.id) ?? null);
+const { movingId, shown, ghost, ghostItem: ghostGroup, rowStyle, insertLine, pressRow, nudge } = rows;
 
 onMounted(async () => {
   rows.listen(true);

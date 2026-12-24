@@ -35,10 +35,11 @@ import {
 import { paintPresence, type PresenceLook } from "../lib/timeline/canvasKit/presencePaint";
 import type { PresenceChange } from "./rowPresence";
 import { snapAbsMinutes } from "../lib/timeline/canvasKit/clock";
-import { applySoftJoinSnap, softJoinContextFromManip, softJoinPartner } from "../lib/timeline/canvasKit/resolveManipCommit";
-import type { Clock, HitResult, HitSpan, ManipState } from "../lib/timeline/canvasKit/types";
+import { applySoftJoinSnap, softJoinContextFromManip } from "../lib/timeline/canvasKit/resolveManipCommit";
+import type { Clock, HitResult, HitSpan, KitHitZone, ManipState } from "../lib/timeline/canvasKit/types";
 import { createScrollCoast, isWheelNotch, WHEEL_NOTCH_TRAVEL, wheelDeltaPixels } from "../lib/timeline/inertialCoast";
-import { aimAt, landing, newLineLanding, packBand, partsOf, SLOTS, straightenSpan, type Occupant } from "../lib/timeline/lineColumns";
+import { aimAt, landing, newLineLanding, partsOf, SLOTS, straightenSpan, type Occupant } from "../lib/timeline/lineColumns";
+import { assignLanes } from "../lib/timeline/laneLayout";
 import type { SoftJoinContext } from "../lib/timeline/junctionLayout";
 import type { AoCoords, MotionKind } from "../lib/motion/aoMotion";
 import { clampGhostSpineX, laneSpineX, stationX } from "../lib/timeline/canvasKit/laneGeometry";
@@ -97,7 +98,6 @@ export interface CanvasCamera {
 export interface StoredSpan {
   startAbs: number;
   endAbs: number;
-  uuid: string;
   /** Home Doing: the open end survives a move; its end's time is now (V3.4 T74). */
   keepDoing: boolean;
   /** A plan member: its stations' times are the plan's (V3.4 T65 Q26, T74 Q21). */
@@ -126,8 +126,6 @@ export interface ShellHooks<R> extends BodyHooks<R> {
   afterBand?: (frame: PaintFrame, band: LaneBand<R>) => void;
   afterBodies?: (frame: PaintFrame) => void;
 }
-
-export type MenuHit = { id: number; zone: "menu" };
 
 /** The create ghost's key in the motion core: no row has it (V3.4 T73 Q9). */
 const GHOST_ID = -1;
@@ -180,9 +178,6 @@ export interface CanvasShellOptions<R> {
   onEmptyDown: () => void;
   /** A new row was saved (the sandbox selects it). */
   onCreated?: (id: number) => void;
-  /** Hit tested before the activities (Home's mini menu button). */
-  hitFirst?: (contentX: number, contentY: number) => MenuHit | null;
-  onSpecialHit?: GestureHost["onSpecialHit"];
   rejectCreateAt?: GestureHost["rejectCreateAt"];
   /** Keep painting every frame (Home: a Doing charge is live). */
   keepDrawing?: () => boolean;
@@ -264,14 +259,12 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
    * member's station at the junction or on a member's body picks that member's junction station, so
    * the mode stays and a drag moves the whole junction (Q59; developer video 10); any other press ends it.
    */
-  function onSelectHit(id: number, zone: string) {
-    if (zone !== "menu") {
-      const station = stationOfZone(zone, isDotNow(id));
-      const member = liveJunction()?.members.find((m) => m.id === id);
-      const keeps = member && (zone === "body" || station === member.station);
-      picked.value = { id, station: keeps ? member.station : station };
-      if (!keeps) junctionPoint.value = null;
-    }
+  function onSelectHit(id: number, zone: KitHitZone) {
+    const station = stationOfZone(zone, isDotNow(id));
+    const member = liveJunction()?.members.find((m) => m.id === id);
+    const keeps = member && (zone === "body" || station === member.station);
+    picked.value = { id, station: keeps ? member.station : station };
+    if (!keeps) junctionPoint.value = null;
     opts.onSelect(id);
     invalidate();
   }
@@ -354,7 +347,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     if (!el || manip.value || stylePreview.value) return; // a preview is view-only (T67 CHK-1)
     const rect = el.getBoundingClientRect();
     const hit = hitTest(e.clientX - rect.left, e.clientY - rect.top + el.scrollTop);
-    if (!hit || hit.zone === "menu" || hit.zone === "body") return;
+    if (!hit || hit.zone === "body") return;
     const station = stationOfZone(hit.zone, isDotNow(hit.id));
     const j = junctionOf(hit.id, station);
     if (!j || (!liveJunction() && junctionFacts(j.members, false).locked)) return;
@@ -716,37 +709,30 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   let settleJoin: SoftJoinContext | null = null;
 
   /**
-   * Where a held sideways drag aims the row's stations (V3.4 T65 Q68): the dragged station, or a
-   * moved body's start, in the pointer's column; a body's end keeps its offset. Undefined while the
-   * drag stays in its column: its stations meet only stations in their own columns.
+   * A sideways drag aims at the pointer's column. A body keeps the offset between its ends.
+   * The nearest slot breaks ties between stations at one time (T65 Q68, Q110).
    */
-  function aimOf(m: ManipState): SoftJoinContext["aim"] {
-    if (!m.laneMoved || m.previewSpineX == null) return undefined;
-    const col = columnAtSpineX(m.previewSpineX);
-    const stored = opts.storedSpan(m.id);
-    const startCol = pendingColumns.get(m.id)?.startCol ?? stored?.startCol ?? col;
-    const endCol = pendingColumns.get(m.id)?.endCol ?? stored?.endCol ?? startCol;
-    if (m.mode === "resize-start") return { start: col, end: endCol };
-    if (m.mode === "resize-end") return { start: startCol, end: col };
-    return { start: col, end: Math.max(0, endCol + col - startCol) };
-  }
-
-  /**
-   * The slot nearest the pointer in the column the dragged station aims at (V3.4 T65 Q110): among
-   * stations at one time, its join aims at the one there.
-   */
-  function aimSlotOf(m: ManipState): number | undefined {
-    if (m.previewSpineX == null) return undefined;
+  function heldJoin(m: ManipState): SoftJoinContext | null {
+    if (m.previewSpineX == null) return softJoinContextFromManip(m);
     const own = pendingColumns.get(m.id) ?? opts.storedSpan(m.id);
-    const aim = aimOf(m);
-    const col = m.mode === "resize-end" ? (aim?.end ?? own?.endCol ?? 0) : (aim?.start ?? own?.startCol ?? 0);
-    return slotsByX(m.previewSpineX)(col)[0];
+    const col = columnAtSpineX(m.previewSpineX);
+    let aim: SoftJoinContext["aim"];
+    if (m.laneMoved) {
+      const start = own?.startCol ?? col;
+      const end = own?.endCol ?? start;
+      if (m.mode === "resize-start") aim = { start: col, end };
+      else if (m.mode === "resize-end") aim = { start, end: col };
+      else aim = { start: col, end: Math.max(0, end + col - start) };
+    }
+    const ownCol = m.mode === "resize-end" ? own?.endCol : own?.startCol;
+    const aimedCol = m.laneMoved ? col : (ownCol ?? 0);
+    return softJoinContextFromManip(m, aim, slotsByX(m.previewSpineX)(aimedCol)[0]);
   }
 
   /** The soft join to lay out this frame: the held drag's (aiming), or a settling drop's. */
   function liveSoftJoin(): SoftJoinContext | null {
     const m = manip.value;
-    const held = m && !groupOf(m) && m.stationTime === "free" ? softJoinContextFromManip(m, aimOf(m), aimSlotOf(m)) : null;
+    const held = m && !groupOf(m) && m.stationTime === "free" ? heldJoin(m) : null;
     if (held) return held;
     if (settleJoin && (pendingSpans.has(settleJoin.aoId) || motion.coords.isMoving(settleJoin.aoId))) return settleJoin;
     settleJoin = null;
@@ -798,19 +784,17 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   }
 
   /**
-   * Where a row should be (A13.2): the drag preview while held (its rail on the pointer, G1); a
-   * drop's pending span and columns until the store mirrors them; else its stored row. A running
-   * Doing's end is now itself, never on a spring. A row not placed yet has no column to aim at
-   * (`placed` false): it is drawn in its band's column, as before the upgrade places it.
+   * Aim at the held drag, the pending drop or the stored row, and return what is visible now.
+   * A running Doing ends exactly at now. A row awaiting placement still uses its band's column.
    */
-  function targetOf(id: number): { target: AoCoords; exactEnd: boolean; placed: boolean } | null {
+  function shownOf(id: number) {
     const stored = opts.storedSpan(id);
     const pv = previewSpans?.get(id); // a Sort preview's columns, shown only (T67 Q23, CP-37)
     if (!stored) return null;
     const held = groupHeld(id);
     if (held) {
       const target = { ...held, labelX: menusOn(id) ? MENU_LABEL_SHIFT_PX : 0 };
-      return { target, exactEnd: stored.keepDoing, placed: true };
+      return aimRow(id, target, stored.keepDoing, true);
     }
     const m = manip.value?.id === id ? manip.value : null;
     const span = m ? { startAbs: m.previewStartAbs, endAbs: m.previewEndAbs } : (pendingSpans.get(id) ?? stored);
@@ -821,30 +805,25 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     const startAbs = Math.min(span.startAbs, span.endAbs);
     const endAbs = Math.max(span.startAbs, span.endAbs);
     const bendMin = bendAbs({ startAbs, endAbs, turnMin: pv ? pv.turnMin : stored.turnMin }) - startAbs;
-    return {
-      target: { startX, endX, startAbs, endAbs, labelX, bendMin },
-      exactEnd: stored.keepDoing && !m,
-      placed: cols.startCol != null,
-    };
+    const target = { startX, endX, startAbs, endAbs, labelX, bendMin };
+    return aimRow(id, target, stored.keepDoing && !m, cols.startCol != null);
   }
 
-  /** A row's coordinates as shown now: the one accessor every reader goes through (A13.3). */
-  function shownOf(id: number): AoCoords | null {
-    const t = targetOf(id);
-    if (!t) return null;
-    const shown = motion.coords.aim(id, t.target, kindOf(id), {
-      exact: t.exactEnd ? ["endAbs"] : undefined,
+  function aimRow(id: number, target: AoCoords, exactEnd: boolean, placed: boolean) {
+    const shown = motion.coords.aim(id, target, kindOf(id), {
+      exact: exactEnd ? ["endAbs"] : undefined,
       instant: prefersReducedMotion(),
     });
     if (motion.coords.isMoving(id)) motion.ensureMotionLoop();
-    return shown;
+    return { shown, placed };
   }
 
   /** Where a row's two stations are shown now, and its label's slide; null for a row not placed yet (drawn in its band's column). */
   function displayedX(id: number): { startX: number; endX: number; labelX: number; bendMin: number } | null {
-    const shown = shownOf(id);
-    if (!shown || targetOf(id)?.placed === false) return null;
-    return { startX: shown.startX, endX: shown.endX, labelX: shown.labelX, bendMin: shown.bendMin };
+    const row = shownOf(id);
+    if (!row?.placed) return null;
+    const { startX, endX, labelX, bendMin } = row.shown;
+    return { startX, endX, labelX, bendMin };
   }
 
   /** After a store change: re-aim the rows on screen, so a change grows or slides from where it was; a preview follows the data (T67 Q23). */
@@ -895,20 +874,17 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
    * (placed at the next boot) is packed among the others, keeping its start day's column.
    */
   function lanesOf(entries: CanvasEntry<R>[]): Map<number, number> {
-    return packBand(
+    return assignLanes(
       entries.map((en) => {
         const { startCol, endCol } = columnsOf(en);
         const column = en.seg.openTop ? (endCol ?? startCol) : startCol;
         return {
           id: en.id,
-          uuid: en.uuid,
           startMinutes: en.seg.startMinutes,
           endMinutes: en.seg.endMinutes,
-          column,
-          carried: column == null && en.seg.openTop ? packedLane(en.id, en.startAbs) : undefined,
+          fixedLane: column == null && en.seg.openTop ? packedLane(en.id, en.startAbs) : column,
         };
       }),
-      () => undefined,
     );
   }
 
@@ -946,11 +922,8 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     };
   }
 
-  function hitTest(contentX: number, contentY: number): HitResult | MenuHit | null {
-    if (contentX < AXIS_WIDTH) return null;
-    const first = opts.hitFirst?.(contentX, contentY);
-    if (first) return first;
-    if (!scrollEl.value) return null;
+  function hitTest(contentX: number, contentY: number): HitResult | null {
+    if (contentX < AXIS_WIDTH || !scrollEl.value) return null;
     const dayH = dayHeightPx(camera.zoomPercent.value, Math.max(1, camera.viewportHeight.value));
     const band = opts.bands.bandAtY(contentY, dayH);
     if (!band || band.entries.length === 0) return null;
@@ -965,11 +938,9 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   function getSpan(id: number) {
     const stored = opts.storedSpan(id);
     if (!stored) return null;
-    const lane = lanesOf(opts.bands.bandAtAbs(stored.startAbs).entries).get(id);
     return {
       startAbs: stored.startAbs,
       endAbs: stored.endAbs,
-      originLane: lane ?? 0,
       running: stored.keepDoing,
       inPlan: stored.inPlan,
     };
@@ -1112,7 +1083,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     const timeChanged = committed.startAbs !== m.originStartAbs || committed.endAbs !== m.originEndAbs;
     if (!colsChanged && !bendChanged && !timeChanged) return;
     if (colsChanged) pendingColumns.set(m.id, columns);
-    saveDrop(m, { ...committed, ...(commit === "skip" ? {} : { partnerId: commit.partnerId }) }, colsChanged ? columns : null, bendChanged ? after.turnMin : undefined);
+    saveDrop(m, committed, colsChanged ? columns : null, bendChanged ? after.turnMin : undefined);
   }
 
   /** Default commit: soft-join pull + the zoom's snap against the band of the moved end. */
@@ -1133,10 +1104,8 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
         endSlot: c.endSlot,
       };
     });
-    const aim = aimOf(m);
-    const slot = aimSlotOf(m);
-    const partner = softJoinPartner(m, spans, aim, slot);
-    return { ...applySoftJoinSnap(m, band.dayStartAbs, spans, step, aim, slot), ...(partner == null ? {} : { partnerId: partner }) };
+    const { span, partnerId } = applySoftJoinSnap(m, band.dayStartAbs, spans, step, heldJoin(m));
+    return partnerId == null ? span : { ...span, partnerId };
   }
 
   /** A release: a group's drop (junction mode), a click (a start's opens its join picker, Q98), or a drop. */
@@ -1217,8 +1186,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     getScrollEl: () => scrollEl.value,
     hitTest,
     getSpan,
-    persist: async (startAbs, endAbs, reason, xs) => {
-      if (reason !== "create") return;
+    persistCreate: async (startAbs, endAbs, xs) => {
       const c = createAims({ startAbs, endAbs, ...xs });
       const row = await opts.persistCreate(c.startAbs, c.endAbs, c.aim);
       // The ghost becomes the row: it settles from where the ghost showed, as a drop, while it draws out (V3.4 T73 Q16).
@@ -1239,7 +1207,6 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     gapAt: (x, yy) => (gaps && !gapsHidden() ? gaps.at({ x, y: yy }) : null),
     onGapClick: async (ghost) => { await gaps?.click(ghost); },
     onManipPreview: () => motion.ensureMotionLoop(),
-    onSpecialHit: opts.onSpecialHit,
     viewOnly: () => stylePreview.value != null,
     setHoverCursor,
     onEdgeScroll: () => {
@@ -1342,10 +1309,11 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   function menuAnchors(frame: PaintFrame): MenuAnchors {
     const id = opts.selectedId();
     if (id == null || menusHidden()) return null;
-    const shown = shownOf(id);
-    if (!shown) return null;
-    const x = displayedX(id) ?? { startX: laneSpineX(packedLane(id, shown.startAbs)), endX: laneSpineX(packedLane(id, shown.startAbs)) };
-    return { id, start: { x: x.startX, y: frame.yView(shown.startAbs) }, end: { x: x.endX, y: frame.yView(shown.endAbs) } };
+    const row = shownOf(id);
+    if (!row) return null;
+    const { startAbs, endAbs, startX, endX } = row.shown;
+    const fallback = row.placed ? null : laneSpineX(packedLane(id, startAbs));
+    return { id, start: { x: fallback ?? startX, y: frame.yView(startAbs) }, end: { x: fallback ?? endX, y: frame.yView(endAbs) } };
   }
 
   /** The keys work with focus on the canvas or its menus (Q46): the canvas takes it on a press, no ring. */
@@ -1524,13 +1492,17 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     };
   }
 
-  /** Where a Line being created lands, by the store's rule and slot order (V3.4 T73 Q2, Q4). */
-  function createLanding(p: CreatePoints) {
-    const c = createAims(p);
-    const span = { start: c.startAbs, end: c.endAbs };
-    const others = occupantsOf(opts.bands.bandAtAbs(c.startAbs), -1);
-    const columns = newLineLanding(span, aimAt(c.aim.startCol, c.aim.startSlot), aimAt(c.aim.endCol, c.aim.endSlot), others);
-    return { ...c, columns };
+  type CreateGhost = CreatePoints & { anchored: boolean; anchorX: number; col: number };
+
+  /** The guide and ghost share one landing for this frame, even when drawing backwards. */
+  function createGhost(cssW: number): CreateGhost | null {
+    const points = ghostPoints(cssW);
+    if (!points) return null;
+    const { startAbs, endAbs, aim, pointerIsStart } = createAims(points);
+    const others = occupantsOf(opts.bands.bandAtAbs(startAbs), -1);
+    const c = newLineLanding({ start: startAbs, end: endAbs }, aimAt(aim.startCol, aim.startSlot), aimAt(aim.endCol, aim.endSlot), others);
+    const anchorX = pointerIsStart ? stationX(c.endCol, c.endSlot) : stationX(c.startCol, c.startSlot);
+    return { ...points, anchorX, col: pointerIsStart ? c.startCol : c.endCol };
   }
 
   /**
@@ -1558,13 +1530,10 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
    * follows the pointer, never snapped to a column; the first put eases from where it was put onto its
    * landed station (column and slot) and glides if that landing changes.
    */
-  function aimGhost(g: CreatePoints & { anchored: boolean }): AoCoords {
-    const land = createLanding(g);
-    const c = land.columns;
-    const anchorX = land.pointerIsStart ? stationX(c.endCol, c.endSlot) : stationX(c.startCol, c.startSlot);
+  function aimGhost(g: CreateGhost): AoCoords {
     // Its bend centred, in minutes from its earlier point, as it paints and as a new row keeps it (Q16).
     const bendMin = Math.abs(g.endAbs - g.startAbs) / 2;
-    const target = { startX: g.anchored ? anchorX : g.toX, endX: g.toX, startAbs: g.startAbs, endAbs: g.endAbs, labelX: 0, bendMin };
+    const target = { startX: g.anchored ? g.anchorX : g.toX, endX: g.toX, startAbs: g.startAbs, endAbs: g.endAbs, labelX: 0, bendMin };
     const shown = motion.coords.aim(GHOST_ID, target, "follow", {
       from: { startX: g.fromX },
       kinds: { startX: g.anchored ? "settle" : "follow" },
@@ -1576,7 +1545,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   }
 
   /** The ghost of a Line being created, where its stations are shown, its Line by `railOf`'s formula (V3.4 T73 Q4, Q9). */
-  function paintCreateGhost(frame: PaintFrame, g: CreatePoints & { anchored: boolean }, step: number) {
+  function paintCreateGhost(frame: PaintFrame, g: CreateGhost, step: number) {
     const shown = aimGhost(g);
     const first = { x: shown.startX, y: frame.yView(shown.startAbs) };
     const pointer = { x: shown.endX, y: frame.yView(shown.endAbs) };
@@ -1587,21 +1556,14 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     paintDrawGhost(frame, { pts, startAbs, endAbs }, opts.stamp, step);
   }
 
-  /** The column the pointer's station lands in, for the guide. */
-  function ghostLanding(g: CreatePoints): { col: number } {
-    const l = createLanding(g);
-    return { col: l.pointerIsStart ? l.columns.startCol : l.columns.endCol };
-  }
-
-  /** The guide's place this frame: the pointer, the dragged row's top and the landing while a drag or a create runs (Q14; T73 Q9); null otherwise. */
-  function guideNow(frame: PaintFrame): GuidePlace | null {
+  /** A drag takes priority over creation while the pointer is held. */
+  function guideNow(frame: PaintFrame, g: CreateGhost | null): GuidePlace | null {
     const m = manip.value;
     if (m?.moved && m.pointerAbs != null && m.pointerX != null) {
       const labelTop = frame.yView(Math.min(m.previewStartAbs, m.previewEndAbs));
       return { x: m.pointerX, y: frame.yView(m.pointerAbs), labelTop, land: manipLanding(m) };
     }
-    const g = ghostPoints(frame.cssW);
-    if (g) return { x: g.toX, y: frame.yView(g.endAbs), labelTop: frame.yView(Math.min(g.startAbs, g.endAbs)), land: ghostLanding(g) };
+    if (g) return { x: g.toX, y: frame.yView(g.endAbs), labelTop: frame.yView(Math.min(g.startAbs, g.endAbs)), land: { col: g.col } };
     return null;
   }
 
@@ -1613,11 +1575,10 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   }
 
   /** On while a drag runs, off at release, fading over 150ms (at once with reduce motion; Q14, Q20); its edges, under the activities. */
-  function paintGuide(frame: PaintFrame) {
+  function paintGuide(frame: PaintFrame, at: GuidePlace | null) {
     const now = performance.now();
     const dt = guideAt ? (now - guideAt) / 1000 : 0;
     guideAt = now;
-    const at = guideNow(frame);
     if (at) lastGuide = at;
     const target = at ? 1 : 0;
     if (prefersReducedMotion()) guideAlpha = target;
@@ -1660,17 +1621,16 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   }
 
   /** Draw ghost, manip indicator and precision chrome, over every band. */
-  function paintLiveChrome(frame: PaintFrame) {
+  function paintLiveChrome(frame: PaintFrame, ghost: CreateGhost | null) {
     const step = snapStep();
-    const ghost = ghostPoints(frame.cssW);
     if (ghost) paintCreateGhost(frame, ghost, step);
     const m = manip.value;
     if (m?.moved && m.stationTime === "free") {
       // Column follows the chronological start day; a held station's time doesn't move, so no tag (V3.4 T74 Q2).
-      const lane = lanesOf(opts.bands.bandAtAbs(Math.min(m.previewStartAbs, m.previewEndAbs)).entries).get(m.id);
       const shown = displayedX(m.id);
       const heldX = m.mode === "resize-end" ? shown?.endX : shown?.startX;
-      paintManipIndicator(frame, m, heldX ?? laneSpineX(lane ?? 0), opts.stamp, step);
+      const x = heldX ?? laneSpineX(packedLane(m.id, Math.min(m.previewStartAbs, m.previewEndAbs)));
+      paintManipIndicator(frame, m, x, opts.stamp, step);
     }
     const p = precision.value;
     paintAxisBorder(frame);
@@ -1696,7 +1656,8 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     // (V3.4 T69 Q15: the edges lie on the background, under every activity), then the guide's numbers (T75 F1).
     const bands = opts.bands.paintBands(frame.top, frame.cssH, frame.dayH);
     for (const band of bands) paintGrid(frame, band.days, opts.grid, loadIn.slot);
-    paintGuide(frame);
+    const ghost = createGhost(frame.cssW);
+    paintGuide(frame, guideNow(frame, ghost));
     const sp = stylePreview.value;
     if (sp) paintPreviewWatermark(frame, sp.labelMinute, styleById(sp.id).name);
     gaps?.paint(frame, gapsHidden(), hoverGap.value);
@@ -1712,7 +1673,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     if (sp) paintPreviewFrame(frame, sp.from, sp.to);
     paintGuideNumbers(frame);
     gaps?.paintTimes(frame, hoverGap.value);
-    paintLiveChrome(frame);
+    paintLiveChrome(frame, ghost);
     stationMenus.update(menuAnchors(frame), frame.cssH);
     return true;
   }
@@ -1971,7 +1932,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
    */
   function movingSpan(id: number): { startAbs: number; endAbs: number } | null {
     if (manip.value?.id !== id && !inGroupDrag(id) && !motion.coords.isMoving(id) && !pendingSpans.has(id)) return null;
-    const shown = shownOf(id);
+    const shown = shownOf(id)?.shown;
     return shown ? { startAbs: shown.startAbs, endAbs: shown.endAbs } : null;
   }
 

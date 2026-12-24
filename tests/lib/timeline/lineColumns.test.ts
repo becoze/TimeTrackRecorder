@@ -63,7 +63,7 @@ function oldLayout(rows: ActivityObject[], prefOf: (uuid: string) => number | un
     const hit = memo.get(d);
     if (hit) return hit;
     const parts = byDay.get(d) ?? [];
-    const lanes = assignLanes(
+    const map = assignLanes(
       parts.map((p) => ({
         id: p.row.id,
         startMinutes: p.startMinutes,
@@ -72,7 +72,6 @@ function oldLayout(rows: ActivityObject[], prefOf: (uuid: string) => number | un
         fixedLane: p.openTop ? (lanesOfDay(startDay.get(p.row.id) ?? d).get(p.row.id) ?? 0) : undefined,
       })),
     );
-    const map = new Map(lanes.map((l) => [Number(l.id), l.lane]));
     memo.set(d, map);
     return map;
   };

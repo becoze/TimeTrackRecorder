@@ -4,7 +4,7 @@
 // measure and apply. A size written inside a ResizeObserver callback is a resize loop, so each
 // re-measure is written on the next frame (CHK-6).
 import type { ObjectDirective } from "vue";
-import { GAP_PX, GRID_PX, placePopup, stretchToSlot, unscaled, type Box, type Point } from "../lib/layout/grid";
+import { GAP_PX, GRID_PX, lineAtOrBefore, placePopup, stretchToSlot, unscaled, type Box, type Point } from "../lib/layout/grid";
 
 /** The nearest ancestor that scrolls: its content carries the lines. */
 function scroller(el: HTMLElement): HTMLElement | null {
@@ -21,6 +21,27 @@ export function gridOrigin(el: HTMLElement): Point {
   if (!s) return { x: 0, y: 0 };
   const r = s.getBoundingClientRect();
   return { x: r.left + s.clientLeft - s.scrollLeft, y: r.top + s.clientTop - s.scrollTop };
+}
+
+/** The Library panel follows the selected row, clamped to the card before rounding down to its grid. */
+export function libraryPanelTop(
+  body: HTMLElement | null,
+  scroll: HTMLElement | null,
+  rowSelector: string | null,
+  panelHeight: () => number,
+): number {
+  const minTop = 2;
+  if (!body || !scroll || rowSelector == null) return minTop;
+  const card = body.getBoundingClientRect();
+  const clip = scroll.getBoundingClientRect();
+  const maxTop = Math.max(minTop, card.height - panelHeight());
+  const row = scroll.querySelector(rowSelector)?.getBoundingClientRect();
+  if (!row) return minTop;
+  let top = row.top - card.top;
+  if (row.bottom < clip.top) top = minTop;
+  else if (row.top > clip.bottom) top = maxTop;
+  top = Math.min(maxTop, Math.max(minTop, top));
+  return lineAtOrBefore(card.top + top, gridOrigin(body).y) - card.top;
 }
 
 function boxOf(el: HTMLElement): Box {

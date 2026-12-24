@@ -59,28 +59,8 @@ exports[`onPointerDown: T43 gap cases > ignored: right button, no scroll element
 ]
 `;
 
-exports[`onPointerDown: T43 gap cases > on an activity: mini menu, body, end handle; a hit aborts a precision placement 1`] = `
+exports[`onPointerDown: T43 gap cases > on an activity: body and end handle; a hit aborts a precision placement 1`] = `
 [
-  {
-    "busy": false,
-    "calls": [
-      "select 7",
-      "special 7 menu",
-      "invalidate",
-    ],
-    "drawingClass": false,
-    "event": "menu",
-    "hover": null,
-    "manip": null,
-    "origin": null,
-    "precision": {
-      "ghostAbs": null,
-      "phase": "idle",
-      "startAbs": null,
-      "startSpineX": null,
-    },
-    "preview": null,
-  },
   {
     "busy": true,
     "calls": [
@@ -131,7 +111,6 @@ exports[`onPointerDown: T43 gap cases > on an activity: mini menu, body, end han
     "calls": [
       "invalidate",
       "select 1",
-      "beginManip 1",
       "capture 1",
       "cursor body",
       "invalidate",
@@ -543,7 +522,6 @@ exports[`onPointerMove: T43 gap cases > a pending end click: small moves wait; a
   {
     "busy": false,
     "calls": [
-      "beginManip 1",
       "manipPreview",
       "invalidate",
     ],
@@ -601,7 +579,6 @@ exports[`onPointerMove: T43 gap cases > a pending end click: small moves wait; a
   {
     "busy": false,
     "calls": [
-      "beginManip 1",
       "manipPreview",
       "invalidate",
     ],
@@ -659,7 +636,6 @@ exports[`onPointerMove: T43 gap cases > a pending end click: small moves wait; a
   {
     "busy": false,
     "calls": [
-      "beginManip 2",
       "manipPreview",
       "invalidate",
     ],
@@ -717,7 +693,6 @@ exports[`onPointerMove: T43 gap cases > a pending end click: small moves wait; a
   {
     "busy": false,
     "calls": [
-      "beginManip 404",
       "invalidate",
     ],
     "drawingClass": true,
@@ -885,7 +860,6 @@ exports[`onPointerMove: T43 gap cases > draw, precision hold and manip each foll
     "busy": false,
     "calls": [
       "select 1",
-      "beginManip 1",
       "capture 1",
       "cursor body",
       "invalidate",

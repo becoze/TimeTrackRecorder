@@ -15,14 +15,23 @@ import {
   descendantIds,
 } from "../categories/nest";
 
-const SELECT_COLS = `id, uuid, name, colour, parent_id, sort_order, updated_at, deleted_at`;
+// A branch can survive a deletion on another device. Its first live row is a root
+// for display, edits and sibling order, without a write to the surviving row.
+const LIVE_PARENT = `(SELECT p.id FROM categories p
+    WHERE p.id = categories.parent_id AND p.deleted_at IS NULL)`;
+
+function categoryColumns(parent: string): string {
+  return `id, uuid, name, colour, ${parent} AS parent_id, sort_order, updated_at, deleted_at`;
+}
+
+const LIVE_COLS = categoryColumns(LIVE_PARENT);
 
 const DEFAULT_CATEGORY_COLOUR = COLOUR_CYCLE[0];
 
 export async function listAllCategories(): Promise<Category[]> {
   const db = getDb();
   return db.select<Category[]>(
-    `SELECT ${SELECT_COLS}
+    `SELECT ${categoryColumns("parent_id")}
      FROM categories
      ORDER BY COALESCE(sort_order, id) ASC, id ASC`,
   );
@@ -31,7 +40,7 @@ export async function listAllCategories(): Promise<Category[]> {
 export async function listLiveCategories(): Promise<Category[]> {
   const db = getDb();
   return db.select<Category[]>(
-    `SELECT ${SELECT_COLS}
+    `SELECT ${LIVE_COLS}
      FROM categories
      WHERE deleted_at IS NULL
      ORDER BY COALESCE(sort_order, id) ASC, id ASC`,
@@ -53,7 +62,7 @@ async function nextSortOrder(parentId: number | null): Promise<number> {
   const db = getDb();
   const rows = await db.select<{ m: number | null }[]>(
     `SELECT MAX(sort_order) as m FROM categories
-     WHERE deleted_at IS NULL AND ifnull(parent_id, -1) = ifnull($1, -1)`,
+     WHERE deleted_at IS NULL AND ${LIVE_PARENT} IS $1`,
     [parentId],
   );
   return (rows[0]?.m ?? 0) + 1;
@@ -135,7 +144,7 @@ export async function createCategory(input: {
       updated_at: now,
       deleted_at: null,
     }),
-    SELECT_COLS,
+    LIVE_COLS,
   );
 }
 
@@ -149,14 +158,13 @@ export async function updateCategory(
   return updateReturning<Category>(
     "category",
     "categories",
-    SELECT_COLS,
+    LIVE_COLS,
     id,
     patchStatement("categories", ["name", "colour"], id, { ...patch, name }, now),
     [],
   );
 }
 
-/** Reparent and/or reorder. `beforeId` = insert before that sibling (same new parent). */
 /** Move a category under `parentId`, before `beforeId` (null = last); returns the parent's new child order and the stamp. */
 export async function moveCategory(
   id: number,

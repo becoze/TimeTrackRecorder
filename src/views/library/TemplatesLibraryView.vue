@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { onBeforeRouteLeave } from "vue-router";
 import LibraryRow from "../../components/Library/LibraryRow.vue";
 import TemplatePanel from "../../components/Library/TemplatePanel.vue";
 import { showDeleted } from "../../composables/deleteToast";
@@ -7,9 +8,9 @@ import EmptyState from "../../components/ui/EmptyState.vue";
 import Icon from "../../components/ui/Icon.vue";
 import { useCategories } from "../../composables/useCategories";
 import { useFlatListReorder } from "../../composables/useListReorder";
+import { useTemplateNote } from "../../composables/useTemplateNote";
 import { useTemplates } from "../../composables/useTemplates";
-import { gridOrigin, vGridBlock } from "../../composables/gridPlacement";
-import { lineAtOrBefore } from "../../lib/layout/grid";
+import { libraryPanelTop, vGridBlock } from "../../composables/gridPlacement";
 import type { Template } from "../../lib/models/types";
 
 const { load: loadTemplates, templates, create, update, remove, reorder: saveOrder, error } =
@@ -23,27 +24,24 @@ const panelDockRef = ref<HTMLElement | null>(null);
 const openId = ref<number | null>(null);
 const colourPickOpen = ref(false);
 const panelTop = ref(2);
-let noteTimer: ReturnType<typeof setTimeout> | null = null;
 
 // Drag or ↑ / ↓ to reorder (V3.4 T55, the shared flat-list drag); the panel follows its row.
 const rows = useFlatListReorder({
   root: listScrollRef,
   area: treeCardRef,
-  ids: () => templates.value.map((t) => t.id),
+  items: templates,
   save: saveOrder,
   onFrame: syncPanelFollow,
 });
-const { movingId, ghost, rowStyle, insertLine, pressRow, nudge } = rows;
-const shown = computed(() =>
-  rows.order.value.flatMap((id) => templates.value.filter((t) => t.id === id)),
-);
-const ghostTpl = computed(() => templates.value.find((t) => t.id === ghost.value?.id) ?? null);
+const { movingId, shown, ghost, ghostItem: ghostTpl, rowStyle, insertLine, pressRow, nudge } = rows;
 
 const openTpl = computed(() => {
   const id = openId.value;
   if (id == null) return null;
   return templates.value.find((t) => t.id === id) ?? null;
 });
+const { note, flush, discard } = useTemplateNote(openTpl);
+onBeforeRouteLeave(flush);
 
 function onDocColourDown(e: PointerEvent) {
   if (!colourPickOpen.value) return;
@@ -63,7 +61,6 @@ onUnmounted(() => {
   rows.stop();
   window.removeEventListener("resize", syncPanelFollow);
   document.removeEventListener("pointerdown", onDocColourDown, true);
-  if (noteTimer) clearTimeout(noteTimer);
 });
 
 function togglePanel(tpl: Template) {
@@ -80,48 +77,18 @@ function togglePanel(tpl: Template) {
 
 function syncPanelFollow() {
   const id = openId.value;
-  const body = cardBodyRef.value;
-  const scroll = listScrollRef.value;
-  const dock = panelDockRef.value;
-  if (id == null || !body || !scroll) {
-    panelTop.value = 2;
-    return;
-  }
-  const bodyBox = body.getBoundingClientRect();
-  const clip = scroll.getBoundingClientRect();
-  const minTop = 2;
-  const panelH = dock?.getBoundingClientRect().height ?? 280;
-  const maxTop = Math.max(minTop, bodyBox.height - panelH);
-  const row = scroll.querySelector<HTMLElement>(
-    `[data-tpl-row][data-tpl-id="${id}"]`,
+  panelTop.value = libraryPanelTop(
+    cardBodyRef.value,
+    listScrollRef.value,
+    id == null ? null : `[data-tpl-row][data-tpl-id="${id}"]`,
+    () => panelDockRef.value?.getBoundingClientRect().height ?? 280,
   );
-  if (!row) {
-    panelTop.value = minTop;
-    return;
-  }
-  const r = row.getBoundingClientRect();
-  let next: number;
-  if (r.bottom < clip.top) next = minTop;
-  else if (r.top > clip.bottom) next = maxTop;
-  else next = r.top - bodyBox.top;
-  // Its top rounds down to a grid line; the clamp stays as it was (V3.2 T25 CHK-3).
-  const top = Math.min(maxTop, Math.max(minTop, next));
-  panelTop.value = lineAtOrBefore(bodyBox.top + top, gridOrigin(body).y) - bodyBox.top;
 }
 
 watch(openTpl, async () => {
   await nextTick();
   syncPanelFollow();
 });
-
-function onNoteUpdate(note: string | null) {
-  const id = openId.value;
-  if (id == null) return;
-  if (noteTimer) clearTimeout(noteTimer);
-  noteTimer = setTimeout(() => {
-    void update(id, { note });
-  }, 200);
-}
 
 function closePanel() {
   const tpl = openTpl.value;
@@ -153,7 +120,9 @@ async function addTemplate() {
 async function deleteOpen() {
   const tpl = openTpl.value;
   if (!tpl) return;
+  const lastSave = discard();
   openId.value = null;
+  await lastSave;
   await remove(tpl.id);
   showDeleted(`Template “${tpl.topic}”`);
 }
@@ -205,6 +174,7 @@ async function deleteOpen() {
           <div ref="panelDockRef" class="panel-dock">
             <TemplatePanel
               :key="openTpl.id"
+              v-model:note="note"
               :template="openTpl"
               :colour-pick-open="colourPickOpen"
               @close="closePanel"
@@ -212,7 +182,6 @@ async function deleteOpen() {
               @update-topic="onTopicUpdate"
               @update-colour="onColourUpdate"
               @update-category-ids="onCategoryIdsUpdate"
-              @update-note="onNoteUpdate"
               @toggle-colour-pick="colourPickOpen = !colourPickOpen"
               @close-colour-pick="colourPickOpen = false"
             />

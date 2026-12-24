@@ -46,6 +46,28 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+test("Home and the sandbox keep independent scroll requests and day selection", async () => {
+  const { home, group } = await fresh(true);
+  home.requestScrollTo(320);
+  group.requestScrollTo(180);
+  expect(group.takePendingScroll()).toBe(180);
+  expect(group.takePendingScroll()).toBeNull();
+  expect(home.takePendingScroll()).toBe(320);
+
+  home.setZoom(125);
+  home.enterDayPick(2);
+  group.enterDayPick(2);
+  group.exitDayPick(5);
+  expect(group.focusedDay.value).toBe(5);
+  expect(group.zoomPercent.value).toBe(150);
+  expect(home.dayPickActive.value).toBe(true);
+  expect(home.axisChromeVisible.value).toBe(false);
+  home.exitDayPick("2026-10-03");
+  expect(home.focusedDate.value).toBe("2026-10-03");
+  expect(home.zoomPercent.value).toBe(125);
+  expect(group.focusedDay.value).toBe(5);
+});
+
 describe("sandbox camera (relative days, spacer)", () => {
   test("ordinary sandbox scrolling and zoom keep their original spring", async () => {
     const { group } = await fresh(false);

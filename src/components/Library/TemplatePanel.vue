@@ -12,6 +12,7 @@ const props = defineProps<{
   template: Template;
   colourPickOpen: boolean;
 }>();
+const note = defineModel<string>("note", { required: true });
 
 const emit = defineEmits<{
   close: [];
@@ -19,7 +20,6 @@ const emit = defineEmits<{
   updateTopic: [topic: string];
   updateColour: [hex: string];
   updateCategoryIds: [ids: number[]];
-  updateNote: [note: string | null];
   toggleColourPick: [];
   closeColourPick: [];
 }>();
@@ -101,13 +101,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
     </TagPicker>
     <div class="field-block field-note">
       <span class="lbl">Note</span>
-      <AoNoteEditor
-        :key="template.id"
-        :model-value="template.note ?? ''"
-        @update:model-value="
-          emit('updateNote', $event.trim() ? $event : null)
-        "
-      />
+      <AoNoteEditor :key="template.id" v-model="note" />
     </div>
   </div>
 </template>

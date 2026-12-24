@@ -253,7 +253,6 @@ function toEntry(en: DayEntry): CanvasEntry<ActivityObject> {
     && en.ao.id !== selectedId.value && en.ao.id !== review.hovered.value;
   return {
     id: en.ao.id,
-    uuid: en.ao.uuid,
     row: en.ao,
     colour: dim ? washPlanColour(en.ao.colour ?? "") : en.ao.colour ?? "",
     topic: newName.value?.id === en.ao.id ? newName.value.topic.trim() || en.ao.topic : en.ao.topic,
@@ -475,7 +474,7 @@ const shell = useCanvasShell<ActivityObject>({
     const ao = activityIndex.value.byId.get(id); // read every frame by the motion core: a lookup, not a scan
     if (!ao) return null;
     const { startAbs, endAbs } = storedSpanAbs(ao);
-    return { startAbs, endAbs, uuid: ao.uuid, keepDoing: isDoingEnd(ao.end_at), inPlan: linkOf(ao.id) != null, startCol: ao.start_col, endCol: ao.end_col, startSlot: ao.start_slot, endSlot: ao.end_slot, turnMin: ao.turn_min };
+    return { startAbs, endAbs, keepDoing: isDoingEnd(ao.end_at), inPlan: linkOf(ao.id) != null, startCol: ao.start_col, endCol: ao.end_col, startSlot: ao.start_slot, endSlot: ao.end_slot, turnMin: ao.turn_min };
   },
   persistCreate: async (startAbs, endAbs, aim) => {
     const created = await create({ ...encodeAbsSpan(startAbs, endAbs), start_col: aim.startCol, start_slot: aim.startSlot, end_col: aim.endCol, end_slot: aim.endSlot });

@@ -14,6 +14,14 @@ export type Reload = { part: string; error: string | null };
 
 export function exportToast(result: ExportResult | null): ToastInput {
   if (!result) return { id: TRANSFER_TOAST, kind: "info", title: "Export cancelled" };
+  if (result.limitedMembers > 0) {
+    return {
+      id: TRANSFER_TOAST,
+      kind: "info",
+      title: "Exported with the seven-day group limit",
+      description: `${result.limitedMembers} adjusted in the file only. Saved to ${result.path}`,
+    };
+  }
   return {
     id: TRANSFER_TOAST,
     kind: "success",

@@ -53,13 +53,14 @@ pub async fn run_batch(pool: &Pool<Sqlite>, statements: &[Statement]) -> Result<
     tx.commit().await
 }
 
-/// Writes a consistent copy of the DB (WAL included) into `dir`, then keeps the newest backups.
+/// Keeps this copy of the DB (WAL included) and the newest previous backups.
 pub async fn backup(pool: &Pool<Sqlite>, dir: &Path, stamp: &str) -> Result<PathBuf, String> {
     if stamp.is_empty() || !stamp.chars().all(|c| c.is_ascii_digit() || c == '-') {
         return Err(format!("invalid backup stamp: {stamp}"));
     }
-    let path = dir.join(format!("{BACKUP_PREFIX}{stamp}.db"));
-    if path.exists() {
+    let name = format!("{BACKUP_PREFIX}{stamp}.db");
+    let path = dir.join(&name);
+    if path.try_exists().map_err(|e| e.to_string())? {
         return Err(format!("backup already exists: {}", path.display()));
     }
     sqlx::query("VACUUM INTO $1")
@@ -67,19 +68,35 @@ pub async fn backup(pool: &Pool<Sqlite>, dir: &Path, stamp: &str) -> Result<Path
         .execute(pool)
         .await
         .map_err(|e| e.to_string())?;
-    prune_backups(dir, KEEP_BACKUPS).map_err(|e| e.to_string())?;
+    prune_backups(dir, &name).map_err(|e| e.to_string())?;
     Ok(path)
 }
 
-/// Deletes all but the newest `keep` backups (stamps sort by time).
-fn prune_backups(dir: &Path, keep: usize) -> std::io::Result<()> {
-    let mut names: Vec<String> = std::fs::read_dir(dir)?
-        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-        .filter(|name| name.starts_with(BACKUP_PREFIX) && name.ends_with(".db"))
-        .collect();
-    names.sort();
-    let excess = names.len().saturating_sub(keep);
-    for name in &names[..excess] {
+/// The clock can move backwards, so only sort the other copies by timestamp.
+fn prune_backups(dir: &Path, current: &str) -> std::io::Result<()> {
+    if !dir.join(current).metadata()?.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("expected a backup file: {current}"),
+        ));
+    }
+    let mut previous = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if name != current
+            && name.starts_with(BACKUP_PREFIX)
+            && name.ends_with(".db")
+            && entry.file_type()?.is_file()
+        {
+            previous.push(name);
+        }
+    }
+    previous.sort();
+    let excess = previous.len().saturating_sub(KEEP_BACKUPS - 1);
+    for name in &previous[..excess] {
         std::fs::remove_file(dir.join(name))?;
     }
     Ok(())
@@ -121,7 +138,7 @@ pub async fn db_backup<R: Runtime>(
 mod tests {
     use super::*;
     use serde_json::json;
-    use sqlx::sqlite::SqlitePoolOptions;
+    use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
     fn statement(sql: &str, args: Vec<JsonValue>) -> Statement {
         Statement { sql: sql.to_owned(), args }
@@ -210,5 +227,45 @@ mod tests {
         copy.close().await;
         pool.close().await;
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn backup_keeps_the_current_copy_when_the_clock_moves_backwards() {
+        let dir = std::env::temp_dir().join(format!("ttr-backup-clock-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(SqliteConnectOptions::new().filename(":memory:"))
+            .await
+            .unwrap();
+        sqlx::query("CREATE TABLE t AS SELECT 7 AS a").execute(&pool).await.unwrap();
+        let mut previous = Vec::new();
+        for i in 1..=5 {
+            let path = backup(&pool, &dir, &format!("20261225-00000{i}")).await.unwrap();
+            assert!(path.is_file());
+            previous.push(path);
+        }
+
+        let expected = "timetrack.backup-20261224-235959.db";
+        assert_eq!(prune_backups(&dir, expected).unwrap_err().kind(), std::io::ErrorKind::NotFound);
+        assert!(previous.iter().all(|path| path.is_file()));
+
+        sqlx::query("UPDATE t SET a = 88").execute(&pool).await.unwrap();
+        let current = backup(&pool, &dir, "20261224-235959").await.unwrap();
+        assert_eq!(current, dir.join(expected));
+        assert!(current.is_file(), "backup returned a missing file");
+        assert!(!previous[0].exists());
+        assert!(previous[1..].iter().all(|path| path.is_file()));
+        assert!(backup(&pool, &dir, "20261224-235959").await.is_err());
+
+        let copy = SqlitePoolOptions::new()
+            .connect_with(SqliteConnectOptions::new().filename(current).read_only(true))
+            .await
+            .unwrap();
+        let a: i64 = sqlx::query_scalar("SELECT a FROM t").fetch_one(&copy).await.unwrap();
+        assert_eq!(a, 88);
+        copy.close().await;
+        pool.close().await;
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
