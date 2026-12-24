@@ -3,6 +3,7 @@
 // browse. A camera differs only by its axis: how a content Y maps to a point (Home: date +
 // minutes; Group: absolute minutes below a spacer), its range, its focus and where it lands.
 import { computed, ref } from "vue";
+import { createRailSlide } from "../lib/motion/railSlide";
 import { clampZoom, MINUTES_PER_DAY, snapProgressToHour, ZOOM_STEP, zoomPresets } from "../lib/timeline/timeMath";
 import {
   createCameraScroll,
@@ -217,7 +218,22 @@ export function createCameraCore<P, T>(axis: CameraAxis<P, T>) {
 
   // ── Day browse ─────────────────────────────────────────────────────────────
 
+  // A wheel step moves the browse centre itself, so the canvas follows the rail through zoom.
+  let wheelTarget: number | null = null;
+  const wheelSlide = createRailSlide((remaining) => {
+    if (wheelTarget == null) return;
+    applyDayBrowseProgress(wheelTarget + remaining);
+    if (!remaining) wheelTarget = null;
+  });
+
+  function stopWheelSlide() {
+    if (wheelTarget == null) return;
+    wheelTarget = null;
+    wheelSlide.stop();
+  }
+
   function stopBrowseAnim() {
+    stopWheelSlide();
     if (stopBrowseLoop) {
       stopBrowseLoop();
       stopBrowseLoop = null;
@@ -252,14 +268,22 @@ export function createCameraCore<P, T>(axis: CameraAxis<P, T>) {
     applyDayBrowseProgress(axis.focusIndex());
   }
 
-  /** Nudge fractional day progress (wheel / drag); updates focus + canvas. */
-  function nudgeDayBrowse(deltaDays: number) {
+  /** Wheel steps accumulate. A drag or touchpad takes over at the displayed position. */
+  function nudgeDayBrowse(deltaDays: number, motion?: "slide") {
+    const from = dayBrowseProgress.value;
+    const pending = wheelTarget ?? from;
     stopBrowseAnim();
-    applyDayBrowseProgress(dayBrowseProgress.value + deltaDays);
+    if (motion === "slide") {
+      wheelTarget = clampDayIndex(pending + deltaDays);
+      wheelSlide.start(from - wheelTarget);
+    } else {
+      applyDayBrowseProgress(from + deltaDays);
+    }
   }
 
   /** Spring settle to the nearest day; optional callback when at rest. */
   function settleDayBrowse(onRest?: () => void) {
+    stopWheelSlide();
     const target = Math.round(clampDayIndex(dayBrowseProgress.value));
     if (prefersReducedMotion()) {
       stopBrowseAnim();
@@ -399,7 +423,7 @@ export function createCameraCore<P, T>(axis: CameraAxis<P, T>) {
   /** Zoom back centred on the nearest hour under the current day-pick centre. */
   function exitDayPickAtCentreHour() {
     if (!dayPickActive.value) return;
-    const snap = snapProgressToHour(dayBrowseProgress.value);
+    const snap = snapProgressToHour(wheelTarget ?? dayBrowseProgress.value);
     const maxDay = axis.dayCount - 1;
     let { dayIndex, minutes, progress } = snap;
     if (dayIndex > maxDay) {

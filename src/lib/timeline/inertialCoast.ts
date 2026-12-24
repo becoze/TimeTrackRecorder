@@ -343,6 +343,6 @@ const WHEEL_NOTCH_MIN_PX = 50;
 export const WHEEL_NOTCH_TRAVEL = 2;
 
 /** A mouse wheel's notch (lines, pages, or a big pixel step), not a touchpad's stream. */
-export function isWheelNotch(e: Pick<WheelEvent, "deltaMode" | "deltaY">): boolean {
-  return e.deltaMode !== 0 || Math.abs(e.deltaY) >= WHEEL_NOTCH_MIN_PX;
+export function isWheelNotch(e: Pick<WheelEvent, "deltaMode" | "deltaY">, minPixels = WHEEL_NOTCH_MIN_PX): boolean {
+  return e.deltaMode !== 0 || Math.abs(e.deltaY) >= minPixels;
 }

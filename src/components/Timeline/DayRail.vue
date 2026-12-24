@@ -11,6 +11,8 @@ import {
   VelocityTracker,
   createRailRecenter,
   createReleaseCoast,
+  isWheelNotch,
+  wheelDeltaPixels,
 } from "../../lib/timeline/inertialCoast";
 import { prefersReducedMotion } from "../../lib/timeline/spring";
 import { railLoadIn, railLoadInCssVars } from "../../lib/motion/railLoadIn";
@@ -30,7 +32,7 @@ const props = withDefaults(
     slots: RailSlot<V>[];
     /** Home's local time, in days from the focused date. The group rail has no clock. */
     timeOffset?: number;
-    /** The group rail's fixed callout. Home's weekday travels with its date. */
+    /** The group rail's fixed callout. Home's month and weekday travel with their date. */
     callout?: string;
     label: string;
     currentAria: "date" | "true";
@@ -46,8 +48,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   /** A rail gesture or click took over (Home closes its calendar). */
   engage: [];
-  /** The mount load-in finished (Home settles its corner). */
-  "load-in-done": [];
+  "open-calendar": [event: MouseEvent];
 }>();
 
 const railEl = ref<HTMLElement | null>(null);
@@ -73,7 +74,7 @@ const railRecenter = createRailRecenter((value, active) => {
 
 const picking = computed(() => props.camera.dayPickActive.value);
 const { effectiveReduce } = useReduceMotion();
-const slide = computed(() => props.camera.railSlide?.value ?? 0);
+const wheelPicking = ref(false);
 const dated = computed(() => props.timeOffset != null);
 const todayOffset = computed(() => Math.floor(props.timeOffset ?? 0));
 
@@ -83,11 +84,15 @@ function liveRailFrac(): number {
 }
 
 const railFrac = computed(() => {
-  if (slide.value) return slide.value;
+  const travel = props.camera.railSlide?.value;
+  if (travel) return travel;
   if (railCentering.value) return railCenter.value;
   if (!picking.value) return 0;
   return liveRailFrac();
 });
+
+// A wheel step moves the track through the same fixed ring as a click, including its last fraction.
+const slide = computed(() => wheelPicking.value ? railFrac.value : props.camera.railSlide?.value ?? 0);
 
 const railTrackStyle = computed(() => ({
   transform: `translate3d(0, calc(${railFrac.value} * -100% / ${SLOT_COUNT}), 0)`,
@@ -132,7 +137,7 @@ const pickCoast = createReleaseCoast({
     return Math.abs(props.camera.dayBrowseProgress.value - before) > 1e-8;
   },
   onCommit: () => {
-    if (dragging.value) return;
+    if (dragging.value || !picking.value) return;
     props.camera.exitDayPickAtCentreHour();
     railRecenter.begin(liveRailFrac(), prefersReducedMotion());
   },
@@ -151,11 +156,19 @@ function engageDayPick() {
   props.camera.enterDayPick(targetDayPickZoom());
 }
 
-function onSelect(value: V) {
-  if (suppressDayClick) {
-    suppressDayClick = false;
-    return;
-  }
+function ignoreClick(clicks: number) {
+  // Pointer capture can leave a drag without a trailing click. Keyboard activation still works.
+  const trailing = suppressDayClick && clicks > 0;
+  suppressDayClick = false;
+  return trailing || props.blocked();
+}
+
+function onMonthClick(event: MouseEvent) {
+  if (!ignoreClick(event.detail)) emit("open-calendar", event);
+}
+
+function onSelect(value: V, clicks = 0) {
+  if (ignoreClick(clicks)) return;
   cancelPickCoast();
   emit("engage");
   if (picking.value) {
@@ -181,9 +194,18 @@ function onWheel(e: WheelEvent) {
   if (props.blocked()) return;
   e.preventDefault();
   e.stopPropagation();
+  if (!e.deltaY) return;
   railRecenter.cancel();
   engageDayPick();
-  // Seamless: continuous fractional days (not threshold ticks).
+  wheelPicking.value = dated.value && isWheelNotch(e, WHEEL_PX_PER_DAY);
+  if (wheelPicking.value) {
+    // Keep the existing zoom-back wait. Adding fling velocity here would move past the requested date.
+    railVelocity.clear();
+    lastWheelAt = 0;
+    props.camera.nudgeDayBrowse(wheelDeltaPixels(e, WHEEL_PX_PER_DAY) / WHEEL_PX_PER_DAY, "slide");
+    pickCoast.fling(0);
+    return;
+  }
   const now = performance.now();
   props.camera.nudgeDayBrowse(e.deltaY / WHEEL_PX_PER_DAY);
   railVelocity.note(props.camera.dayBrowseProgress.value, now);
@@ -203,6 +225,8 @@ function onPointerDown(e: PointerEvent) {
   suppressDayClick = false;
   dragPointerId = e.pointerId;
   cancelPickCoast();
+  // Hold the visible date under the pointer while this press becomes a click or a drag.
+  if (wheelPicking.value && picking.value) props.camera.nudgeDayBrowse(0);
   lastWheelAt = 0;
 }
 
@@ -211,6 +235,7 @@ function onPointerMove(e: PointerEvent) {
   if (Math.abs(e.movementY) < 1) return;
   if (!dragMoved) {
     dragMoved = true;
+    wheelPicking.value = false;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     engageDayPick();
   }
@@ -259,7 +284,6 @@ onMounted(() => {
     loadInArmed.value = false;
     loadInPlay.value = false;
     loadInTimer = null;
-    emit("load-in-done");
   }, railLoadIn.cleanupMs);
 });
 
@@ -331,13 +355,12 @@ defineExpose({ railEl, cancelPickCoast });
               :tabindex="Math.abs(slot.offset) > RAIL_RADIUS ? -1 : undefined"
               :aria-label="slot.aria"
               :title="dated ? slot.aria : undefined"
-              @click.stop="onSelect(slot.value)"
+              @click.stop="onSelect(slot.value, $event.detail)"
               @keydown="onDateKey"
             >
-              <!-- Wrap sizes to numeral only so glyph centre = slot mid = noon (T12 follow-up).
-                   The stamp's label and bar hang outside it and show on the focus (V3.2 T29). -->
+              <!-- Only the digits set the height. The labels leave noon at the slot centre. -->
               <span class="day-rail__num-wrap">
-                <span v-if="slot.stamp" class="day-rail__stamp-label">{{ slot.stamp }}</span>
+                <span v-if="slide && slot.stamp" class="day-rail__stamp-label" aria-hidden="true">{{ slot.stamp }}</span>
                 <span class="day-rail__num">{{ slot.label }}</span>
                 <span v-if="slot.sub" class="day-rail__month">{{ slot.sub }}</span>
                 <span v-if="!dated" class="day-rail__stamp-bar" aria-hidden="true"></span>
@@ -345,6 +368,16 @@ defineExpose({ railEl, cancelPickCoast });
               </span>
               <span v-if="dated" class="day-rail__station" aria-hidden="true"></span>
             </button>
+            <!-- The settled month is its own control. Travel labels never intercept a day click. -->
+            <button
+              v-if="slot.stamp && slot.offset === 0 && !slide"
+              type="button"
+              class="day-rail__stamp-label"
+              aria-haspopup="dialog"
+              :aria-label="`Open calendar, ${slot.aria}`"
+              @click.stop="onMonthClick"
+              @keydown="onDateKey"
+            >{{ slot.stamp }}</button>
           </div>
         </div>
       </div>
@@ -443,7 +476,7 @@ defineExpose({ railEl, cancelPickCoast });
   line-height: 1;
 }
 
-/** Numeral-sized box; the month, the stamp's label and its bar hang outside without shifting the glyph centre. */
+/* The labels hang outside the number without shifting its centre. */
 .day-rail__num-wrap {
   position: relative;
   display: flex;
@@ -482,33 +515,49 @@ defineExpose({ railEl, cancelPickCoast });
   transition: opacity 0.12s ease;
 }
 
-/*
- * The Stamp (V3.2 T29, blueprint §3): the focused day in Black with its 3-letter month above and
- * a Red bar under, one block whose month and bar line up with the day's left edge. Sizes, weight,
- * gaps and the sideways nudge are tokens (tokens.css, "Day rail type").
- */
+/* The group rail has a bar. Home has a month at the top right. */
 .day-rail__stamp-label,
 .day-rail__stamp-bar {
   position: absolute;
-  left: 0;
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.12s ease;
 }
 
 .day-rail__stamp-label {
+  right: 0;
   bottom: 100%;
   margin-bottom: var(--rail-stamp-gap);
+  color: var(--grey);
+}
+
+button.day-rail__stamp-label {
+  right: calc(var(--u-3) + var(--gap) / 2);
+  bottom: calc(50% + var(--lh-rail-focus) / 2);
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+button.day-rail__stamp-label:is(:hover, :focus-visible) {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.day-rail--dates .day-rail__callout,
+.day-rail--dates .day-rail__stamp-label {
   font-size: var(--size-label);
   font-weight: 700;
   letter-spacing: var(--tracking-label);
   text-transform: uppercase;
   line-height: 1;
   white-space: nowrap;
-  color: var(--day-rail-num-focus);
 }
 
 .day-rail__stamp-bar {
+  left: 0;
   top: 100%;
   margin-top: var(--rail-stamp-gap);
   width: var(--rail-stamp-bar-w);
@@ -591,14 +640,16 @@ defineExpose({ railEl, cancelPickCoast });
   --rail-paper: var(--day-rail-bg);
   --rail-stamp-x: 0px;
   --tracking-rail-focus: -0.025em;
-  --size-rail-focus: calc(var(--rail-u) * 2.875);
+  /* Leave room for both labels in short windows. The track holds seven stops. */
+  --rail-focus-cap: 46px;
+  --size-rail-focus: min(var(--rail-focus-cap), (100cqh / var(--day-rail-slot-count) - var(--u-4)) / 0.83);
   --lh-rail-focus: calc(var(--size-rail-focus) * 0.83);
 }
 
 @media (max-width: 1119px) {
   .day-rail--dates {
     --day-rail-width: calc(88px + var(--gap));
-    --size-rail-focus: calc(var(--rail-u) * 2.75);
+    --rail-focus-cap: 44px;
   }
 }
 
@@ -626,6 +677,14 @@ defineExpose({ railEl, cancelPickCoast });
   position: relative;
   padding-right: var(--u-3);
   outline-offset: -3px;
+}
+
+.day-rail--dates .day-rail__slot.is-focus {
+  position: relative;
+}
+
+.day-rail--dates .day-rail__num-wrap {
+  width: calc(100% - var(--gap));
 }
 
 .day-rail__station {
@@ -683,32 +742,16 @@ defineExpose({ railEl, cancelPickCoast });
   color: color-mix(in srgb, var(--rail-tone) 62%, var(--rail-paper));
 }
 
-.day-rail--dates .day-rail__day:is(:hover, :focus-visible) .day-rail__num {
+.day-rail--dates:not(.is-sliding) .day-rail__slot:not(.is-focus) .day-rail__day:is(:hover, :focus-visible) .day-rail__num {
   color: var(--color-mark);
   opacity: 1;
 }
 
-.day-rail--dates .day-rail__callout,
-.day-rail--dates .day-rail__stamp-label {
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: var(--size-label);
-  font-weight: 700;
-  letter-spacing: var(--tracking-label);
-  white-space: nowrap;
-  text-transform: uppercase;
-}
-
 .day-rail--dates .day-rail__callout {
+  transform: none;
   top: 100%;
   margin-top: var(--rail-stamp-gap);
   color: var(--color-mark);
-}
-
-/* On the 1st the month moves above the focus. Other months rise into place
-   during the calendar flight, then fade once the chosen day has landed. */
-.day-rail--dates:not(.day-rail--handoff-settle) .is-focus:not(:has(.day-rail__month)) .day-rail__stamp-label {
-  opacity: 0;
 }
 
 /* One position drives the entire change. A second CSS ease would trail the track on reversal. */
@@ -743,7 +786,7 @@ defineExpose({ railEl, cancelPickCoast });
 }
 
 .is-sliding .day-rail__callout,
-.is-sliding .day-rail__slot:has(.day-rail__month) .day-rail__stamp-label {
+.is-sliding .day-rail__slot .day-rail__stamp-label {
   opacity: var(--label);
 }
 

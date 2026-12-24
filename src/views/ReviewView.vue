@@ -187,7 +187,8 @@ watch(focusedDate, async () => {
                 class="day-name"
                 :title="'Choose a day · ' + focusedDate"
                 :aria-label="'Choose a day · ' + focusedDate"
-                @click="openCalendar()"
+                aria-haspopup="dialog"
+                @click="openCalendar"
               >
                 {{ formatWeekdayShort(focusedDate) }}
                 <strong>{{ date.getDate() }}</strong>

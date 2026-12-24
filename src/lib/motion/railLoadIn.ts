@@ -17,7 +17,7 @@ export const railLoadIn = {
   neighbourStaggerMs: 32,
   neighbourMs: 260,
   neighbourTravelPx: 16,
-  /** Callout after shell (Cal chrome = year-corner settle after load-in, T13). */
+  /** Callout after shell. */
   chromeDelayMs: 140,
   chromeMs: 260,
   ease: "cubic-bezier(0.16, 1, 0.3, 1)",

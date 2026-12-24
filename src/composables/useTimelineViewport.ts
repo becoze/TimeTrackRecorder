@@ -24,10 +24,13 @@ const DAYS_BEFORE = 400;
 const DAYS_AFTER = 400;
 export const TOTAL_DAYS = DAYS_BEFORE + 1 + DAYS_AFTER;
 
+type RailMotion = "instant" | "slide";
+type CalendarOrigin = { x: number; y: number };
+
 export interface TimelineViewport {
   originDate: Ref<string>;
   focusedDate: Ref<string>;
-  /** Visual distance in days from the focused date to the fixed ring during a canvas scroll. */
+  /** Visual distance in days from the focused date to the fixed ring during a scroll or day selection. */
   railSlide: Readonly<Ref<number>>;
   /** Show a jump's destination once while the day rail follows the moving canvas. */
   reviewDate: ComputedRef<string>;
@@ -58,15 +61,15 @@ export interface TimelineViewport {
   nudgeZoom: (deltaSteps: number, anchorYInViewport?: number) => void;
   setZoomUnclamped: (percent: number, anchorYInViewport?: number) => void;
   shiftFocusedDate: (deltaDays: number) => void;
-  jumpToDate: (isoDate: string, minutes?: number) => void;
+  jumpToDate: (isoDate: string, minutes?: number, rail?: RailMotion) => void;
   /** Spring-damped scroll to date/minutes (Show on timeline). Instant if reduce-motion. */
   animateJumpToDate: (isoDate: string, minutes?: number) => void;
   jumpToNow: () => void;
   /** Follow local midnight only if the canvas is still where Home or Now left it. */
   followAtMidnight: (previousDay: string) => void;
-  /** Both the year corner and the review date open the rail's month picker. */
-  calendarRequestId: Readonly<Ref<number>>;
-  openCalendar: () => void;
+  /** Both calendar entrances reveal the same picker from the centre of the pressed label. */
+  calendarOrigin: Readonly<Ref<CalendarOrigin | null>>;
+  openCalendar: (event: MouseEvent) => void;
   /** Library redirect: spring to this start once the canvas has landed on now. */
   armCanvasFollow: (iso: string, minutes: number) => void;
   noteCanvasAtNow: () => void;
@@ -89,7 +92,7 @@ export interface TimelineViewport {
   /** Seed browse progress from focusedDate (call when engaging day-pick). */
   syncDayBrowseFromFocus: () => void;
   /** Nudge fractional day progress (wheel/drag); updates focus + canvas. */
-  nudgeDayBrowse: (deltaDays: number) => void;
+  nudgeDayBrowse: (deltaDays: number, motion?: "slide") => void;
   /** Spring settle to nearest day; optional callback when at rest. */
   settleDayBrowse: (onRest?: () => void) => void;
 }
@@ -104,7 +107,7 @@ function createViewport(): TimelineViewport {
   const slide = createRailSlide((offset) => { railSlide.value = offset; });
   const landing = ref<{ date: string; forward: boolean } | null>(null);
   const reviewDate = computed(() => landing.value?.date ?? focusedDate.value);
-  const calendarRequestId = ref(0);
+  const calendarOrigin = ref<CalendarOrigin | null>(null);
   let nowLanding: { date: string; minutes: number } | null = null;
 
   const contentHeight: ComputedRef<number> = computed(
@@ -137,12 +140,20 @@ function createViewport(): TimelineViewport {
     return clampTop(minutes <= 0 ? y - vh * 0.08 : y - vh / 2);
   }
 
-  function jumpToDate(isoDate: string, minutes = 0) {
-    slide.stop();
+  function focusRailDate(next: string, motion: RailMotion) {
+    // Rebase on the visible position, including a reversal or a second click mid-slide.
+    const from = railSlide.value - daysBetween(focusedDate.value, next);
+    // A distant jump has no shared stops. Never build all the intervening dates.
+    if (motion === "slide" && Math.abs(from) <= 2 * RAIL_RADIUS) slide.start(from);
+    else slide.stop();
+    focusedDate.value = next;
+  }
+
+  function jumpToDate(isoDate: string, minutes = 0, rail: RailMotion = "instant") {
     nowLanding = null;
     core.stopScrollAnim();
     ensureDateInStrip(isoDate);
-    focusedDate.value = isoDate;
+    focusRailDate(isoDate, rail);
     core.requestScrollTo(scrollTargetFor(isoDate, minutes));
   }
 
@@ -170,7 +181,8 @@ function createViewport(): TimelineViewport {
     nowLanding = null;
     core.stopScrollAnim();
     ensureDateInStrip(iso);
-    focusedDate.value = iso;
+    // A click during day pick can choose a different date from the settled one.
+    focusRailDate(iso, "slide");
     core.requestScrollTo(clampTop(yOfDate(iso, minutes) - core.viewportHeight.value / 2));
   }
 
@@ -210,12 +222,7 @@ function createViewport(): TimelineViewport {
       if (date < minDate) next = minDate;
       else if (date > maxDate) next = maxDate;
       if (next === focusedDate.value) return;
-      // Rebase the visible position on the new day, including a reversal mid-slide.
-      const from = railSlide.value - daysBetween(focusedDate.value, next);
-      // A distant jump has no shared stops. Never build a track of all the intervening days.
-      if (end || core.zoomTarget.value !== core.zoomPercent.value || Math.abs(from) > 2 * RAIL_RADIUS) slide.stop();
-      else slide.start(from);
-      focusedDate.value = next;
+      focusRailDate(next, end || core.zoomTarget.value !== core.zoomPercent.value ? "instant" : "slide");
     },
     targetOf: (dayIndex) => addDays(originDate.value, dayIndex),
     focusTarget: () => focusedDate.value,
@@ -295,15 +302,17 @@ function createViewport(): TimelineViewport {
     animateJumpToDate,
     jumpToNow,
     followAtMidnight,
-    calendarRequestId,
-    openCalendar: () => {
-      calendarRequestId.value += 1;
+    calendarOrigin,
+    openCalendar: (event) => {
+      const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+      calendarOrigin.value = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
     },
     armCanvasFollow: (iso, minutes) => {
       follow = { iso, minutes };
     },
     noteCanvasAtNow,
     clearCanvasAtNow: () => {
+      if (core.dayPickActive.value) core.abortDayPick();
       slide.stop();
       atNow = false;
       nowLanding = null;

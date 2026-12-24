@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import { dateRailSlots, dayRailSlots, elapsedRailFraction, RAIL_RADIUS, railMonth, railTimeOffset } from "../../../src/lib/timeline/railSlots";
 
 describe("rail slots", () => {
-  test("Home: 7 dates keyed by date, natural numbers, the month under every 1st, each day's stamp month", () => {
+  test("Home: seven two-digit dates, the month under every 1st and each day's stamp month", () => {
     const slots = dateRailSlots("2026-09-29");
     expect(slots).toHaveLength(RAIL_RADIUS * 2 + 1);
     expect(slots.map((s) => [s.key, s.offset, s.label, s.sub, s.stamp])).toEqual([
@@ -12,10 +12,11 @@ describe("rail slots", () => {
       ["2026-09-28", -1, "28", null, "Sep"],
       ["2026-09-29", 0, "29", null, "Sep"], // the focus's month is its stamp, above
       ["2026-09-30", 1, "30", null, "Sep"],
-      ["2026-10-01", 2, "1", "Oct", "Oct"],
-      ["2026-10-02", 3, "2", null, "Oct"],
+      ["2026-10-01", 2, "01", "Oct", "Oct"],
+      ["2026-10-02", 3, "02", null, "Oct"],
     ]);
     expect(slots[3]).toMatchObject({ value: "2026-09-29", aria: "2026-09-29" });
+    expect(dateRailSlots("2026-09-09").map(s => s.label)).toEqual(["06", "07", "08", "09", "10", "11", "12"]);
   });
 
   test("Group: Day 1–7 keyed by offset; empty slots outside the span", () => {
@@ -43,7 +44,7 @@ describe("rail slots", () => {
     expect(days.map(d => d.offset)).toEqual([-4, -3, -2, -1, 0, 1, 2, 3]);
     expect(days[0].value).toBe("2026-12-28");
     expect(days[3].weekday).toBe(dateRailSlots("2026-12-31")[3].weekday);
-    expect(days[4].sub).toBe("Jan");
+    expect(days[4]).toMatchObject({ label: "01", stamp: "Jan", sub: "Jan" });
     const reversed = dateRailSlots("2026-12-31", 2);
     expect(reversed.map(d => d.offset)).toEqual([-3, -2, -1, 0, 1, 2, 3, 4, 5]);
     expect(reversed[4].weekday).toBe(days[4].weekday);

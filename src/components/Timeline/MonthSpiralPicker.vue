@@ -37,7 +37,6 @@ import {
 } from "../../lib/timeline/spiralLayout";
 import {
   formatWeekdayShort,
-  parseLocalDate,
 } from "../../lib/timeline/timeMath";
 import { registerCalBack } from "../../lib/desktop/homeBack";
 import { railMonth } from "../../lib/timeline/railSlots";
@@ -752,7 +751,7 @@ function captureDaySources(centre: number): Map<
       cx: r.left + r.width / 2,
       cy: r.top + r.height / 2,
       fontPx,
-      label: el.textContent?.trim() || String(parseLocalDate(isoFromDayIndex(di)).getDate()),
+      label: el.textContent?.trim() || isoFromDayIndex(di).slice(-2),
     });
   });
   // Fill any missing slots from maths (off-screen neighbours)
@@ -762,7 +761,7 @@ function captureDaySources(centre: number): Map<
       cx: window.innerWidth / 2,
       cy: window.innerHeight / 2,
       fontPx: 24,
-      label: String(parseLocalDate(isoFromDayIndex(i)).getDate()),
+      label: isoFromDayIndex(i).slice(-2),
     });
   }
   return map;
@@ -1063,6 +1062,7 @@ function onKey(e: KeyboardEvent) {
   if (!props.open) return;
   if (e.key !== "Escape") return;
   e.preventDefault();
+  e.stopPropagation(); // Leave the editor behind the calendar open.
   if (browsePhase.value === "handoff") {
     void finishHandoff();
     return;
@@ -1523,7 +1523,7 @@ onUnmounted(() => {
   letter-spacing: var(--tracking-label);
   text-transform: uppercase;
   line-height: 1;
-  color: var(--day-rail-num-focus);
+  color: var(--grey);
   transform: translate(-50%, -50%);
 }
 

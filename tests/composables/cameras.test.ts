@@ -230,8 +230,17 @@ describe("Home viewport (date axis, 801-day strip)", () => {
       land(vp);
       expect(vp.focusedDate.value).toBe(`2026-09-${day + 1}`);
     }
-    vp.openCalendar();
-    expect(vp.calendarRequestId.value).toBe(1);
+  });
+
+  test("each request opens the calendar from the centre of the pressed label, even at the same position", async () => {
+    const { home } = await fresh(false);
+    const currentTarget = { getBoundingClientRect: () => ({ left: 30, top: 40, width: 28, height: 11 }) };
+    const event = { currentTarget } as unknown as MouseEvent;
+    home.openCalendar(event);
+    const first = home.calendarOrigin.value;
+    expect(first).toEqual({ x: 44, y: 45.5 });
+    home.openCalendar(event);
+    expect(home.calendarOrigin.value).not.toBe(first);
   });
 
   test.each(["scroll", "day pick", "review", "calendar", "leave"])("midnight respects %s", async (mode) => {
@@ -301,17 +310,156 @@ describe("Home navigation", () => {
     expect([home.focusedDate.value, home.railSlide.value, frames.size]).toEqual(["2026-09-14", 0, 0]);
   });
 
-  test("a direct pick cancels the slide and reduced motion skips it", async () => {
+  test("day selection centres noon immediately and shares the canvas slide, including a second click or reversal", async () => {
+    const { home } = await fresh(false);
+    home.setViewportHeight(1000);
+    home.jumpToDate("2026-09-15", 720);
+    const noon = home.takePendingScroll()!;
+    for (const day of [16, 17, 15, 18]) {
+      const before = Number(home.focusedDate.value.slice(-2)) + home.railSlide.value;
+      const iso = `2026-09-${day}`;
+      home.jumpToDate(iso, 720, "slide");
+      expect(home.reviewDate.value).toBe(iso);
+      land(home);
+      home.syncFocusedDateFromScroll();
+      expect(home.scrollTop.value).toBe(noon + (day - 15) * 6000);
+      expect(day + home.railSlide.value).toBeCloseTo(before, 8);
+      expect(frames.size).toBe(1);
+      runFrames(6);
+      expect(home.railSlide.value).toBeCloseTo((before - day) * 0.42248, 4);
+    }
+    runFrames(11);
+    expect(home.railSlide.value).toBeLessThan(0);
+    runFrames();
+    expect([home.railSlide.value, frames.size]).toEqual([0, 0]);
+  });
+
+  test("a rail click continues a scroll across New Year and a calendar return clears the slide", async () => {
     for (const reduced of [false, true]) {
       const { home } = await fresh(reduced);
       home.setViewportHeight(1000);
-      home.jumpToDate("2026-09-15", 720);
+      home.jumpToDate("2026-12-30", 720);
       home.setScrollTop(home.takePendingScroll()! + 3001);
       home.syncFocusedDateFromScroll();
       expect(home.railSlide.value).toBe(reduced ? 0 : -1);
-      home.jumpToDate("2026-09-17", 720);
+      runFrames(4);
+      const from = home.railSlide.value;
+      home.jumpToDate("2027-01-01", 720, "slide");
+      expect(home.railSlide.value).toBe(reduced ? 0 : from - 1);
+      expect(home.focusedDate.value).toBe("2027-01-01");
+      expect(frames.size).toBe(reduced ? 0 : 1);
+      home.jumpToDate("2027-01-02", 720);
       expect([home.railSlide.value, frames.size]).toEqual([0, 0]);
     }
+  });
+
+  test("a wheel step follows the same 280 millisecond slide through the day pick zoom", async () => {
+    const { home } = await fresh(false);
+    home.setViewportHeight(1000);
+    home.enterDayPick(2);
+    home.nudgeDayBrowse(1, "slide");
+    expect(home.dayBrowseProgress.value).toBe(400);
+    runFrames(6);
+    expect(home.dayBrowseProgress.value).toBeCloseTo(401 - 0.42248, 5);
+    expect(home.zoomPercent.value).toBeLessThan(100);
+    expect(home.focusedDate.value).toBe("2026-09-16");
+    const height = 6000 * home.zoomPercent.value / 100;
+    expect(home.takePendingScroll()).toBeCloseTo((home.dayBrowseProgress.value + 0.5) * height - 500);
+    runFrames(11);
+    expect(home.dayBrowseProgress.value).toBeLessThan(401);
+    runFrames();
+    expect(home.dayBrowseProgress.value).toBe(401);
+  });
+
+  test("wheel steps combine and reverse without losing the fractional hour or queuing travel", async () => {
+    const { home } = await fresh(false);
+    home.setViewportHeight(1000);
+    home.enterDayPick(2);
+    settle(home);
+    for (const step of [100, 100, -100]) {
+      const visible = home.dayBrowseProgress.value;
+      home.nudgeDayBrowse(step / 48, "slide");
+      expect(home.dayBrowseProgress.value).toBeCloseTo(visible, 8);
+      expect(frames.size).toBe(1);
+      runFrames(4);
+    }
+    runFrames(18);
+    expect(home.dayBrowseProgress.value).toBeCloseTo(400 + 100 / 48, 8);
+    home.exitDayPickAtCentreHour();
+    settle(home);
+    expect([home.focusedDate.value, home.zoomPercent.value, home.scrollTop.value]).toEqual(["2026-09-17", 100, 2415000]);
+  });
+
+  test("drag, touchpad and Now interrupt a wheel slide at the visible position", async () => {
+    const { home } = await fresh(false);
+    home.enterDayPick(2);
+    home.nudgeDayBrowse(1, "slide");
+    runFrames(4);
+    const visible = home.dayBrowseProgress.value;
+    expect(visible).toBeLessThan(401);
+    home.nudgeDayBrowse(-0.125);
+    settle(home);
+    expect(home.dayBrowseProgress.value).toBeCloseTo(visible - 0.125);
+    home.nudgeDayBrowse(2, "slide");
+    runFrames(2);
+    home.jumpToNow();
+    settle(home);
+    expect([home.focusedDate.value, home.dayPickActive.value]).toEqual(["2026-09-15", false]);
+  });
+
+  test("reduced motion skips wheel travel and the strip clamps the destination", async () => {
+    const { home } = await fresh(true);
+    home.enterDayPick(2);
+    home.nudgeDayBrowse(1, "slide");
+    expect(home.dayBrowseProgress.value).toBe(401);
+    home.nudgeDayBrowse(600, "slide");
+    expect(home.dayBrowseProgress.value).toBe(800);
+    home.nudgeDayBrowse(-1, "slide");
+    expect([home.dayBrowseProgress.value, frames.size]).toEqual([799, 0]);
+  });
+
+  test("settling a click or leaving Home drops the unfinished wheel step", async () => {
+    const { home } = await fresh(false);
+    home.enterDayPick(2);
+    home.nudgeDayBrowse(1, "slide");
+    runFrames(3);
+    home.settleDayBrowse();
+    settle(home);
+    expect(home.dayBrowseProgress.value).toBe(400);
+    home.nudgeDayBrowse(2, "slide");
+    runFrames(2);
+    home.clearCanvasAtNow();
+    expect([home.dayPickActive.value, home.zoomPercent.value, frames.size]).toEqual([false, 100, 0]);
+  });
+
+  test("a delayed last frame still lands the wheel at the requested hour", async () => {
+    const { home } = await fresh(false);
+    home.setViewportHeight(1000);
+    home.enterDayPick(2);
+    home.nudgeDayBrowse(-100 / 48, "slide");
+    runFrames(3);
+    home.exitDayPickAtCentreHour();
+    settle(home);
+    expect([home.focusedDate.value, home.scrollTop.value]).toEqual(["2026-09-13", 2390000]);
+  });
+
+  test("clicking another date during a day pick slides the rail when the regular zoom returns", async () => {
+    const { home } = await fresh(false);
+    home.setViewportHeight(1000);
+    home.jumpToDate("2026-09-15", 720);
+    land(home);
+    home.enterDayPick(2);
+    settle(home);
+    home.nudgeDayBrowse(1);
+    home.settleDayBrowse(() => home.exitDayPick("2026-09-17"));
+    for (let i = 0; i < 500 && home.dayPickActive.value; i++) {
+      runFrames();
+      land(home);
+    }
+    expect([home.focusedDate.value, home.zoomPercent.value]).toEqual(["2026-09-17", 100]);
+    expect(home.railSlide.value).toBe(-1);
+    runFrames(18);
+    expect(home.railSlide.value).toBe(0);
   });
 
   test("direct rail browsing takes over, and a distant scroll never plays days in sequence", async () => {

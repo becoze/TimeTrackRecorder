@@ -434,11 +434,8 @@ async function clickRailDayBelow(page, label) {
 /** Two days after the fixture day: a day picked from the month spiral. */
 const CALENDAR_PICK_DATE = "2026-09-17";
 
-/** The year corner is a triangle (clip-path): click inside its lower-right half. */
 async function openCalendar(page) {
-  const corner = page.locator(".day-rail__cal-corner");
-  const box = await corner.boundingBox();
-  await corner.click({ position: { x: box.width * 0.8, y: box.height * 0.8 } });
+  await page.locator(".day-rail__slot.is-focus button.day-rail__stamp-label").click();
   await page.locator(".msp__card.is-focus").waitFor();
 }
 

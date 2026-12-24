@@ -66,7 +66,7 @@ const dateLabel = computed(() => (isSandbox.value ? "—" : focusedDate.value));
         <span
           class="date-label"
           :class="{ muted: !dateNavEnabled }"
-          :title="dateNavEnabled ? 'Focused date (use day rail Cal for month grid)' : undefined"
+          :title="dateNavEnabled ? 'Open the calendar from the clock date or the month on the day rail' : undefined"
         >
           {{ dateLabel }}
         </span>

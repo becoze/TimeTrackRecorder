@@ -30,7 +30,7 @@ export interface RailCamera<V> {
   enterDayPick: (targetZoomPercent: number) => void;
   exitDayPick: (after?: V) => void;
   exitDayPickAtCentreHour: () => void;
-  nudgeDayBrowse: (deltaDays: number) => void;
+  nudgeDayBrowse: (deltaDays: number, motion?: "slide") => void;
   settleDayBrowse: (onRest?: () => void) => void;
   syncDayBrowseFromFocus: () => void;
 }
@@ -58,14 +58,15 @@ export function dateRailSlots(focusIso: string, extra = 0): RailSlot<string>[] {
   const last = RAIL_RADIUS + Math.max(0, extra);
   for (let offset = first; offset <= last; offset++) {
     const iso = addDays(focusIso, offset);
-    const d = parseLocalDate(iso);
+    const label = iso.slice(-2);
+    const stamp = railMonth(iso);
     slots.push({
       key: iso,
       offset,
       value: iso,
-      label: String(d.getDate()),
-      sub: d.getDate() === 1 ? railMonth(iso) : null,
-      stamp: railMonth(iso),
+      label,
+      sub: label === "01" ? stamp : null,
+      stamp,
       weekday: extra || !offset ? formatWeekdayShort(iso) : undefined,
       aria: iso,
     });

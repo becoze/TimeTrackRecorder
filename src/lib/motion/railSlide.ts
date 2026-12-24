@@ -8,7 +8,7 @@ function remaining(t: number): number {
 }
 const tail = remaining(1);
 
-/** Only the drawn dates travel. A new crossing replaces the unfinished trip. */
+/** Distance left to travel, in days. A new crossing or wheel step replaces the unfinished trip. */
 export function createRailSlide(show: (offset: number) => void) {
   let frame: number | undefined;
 

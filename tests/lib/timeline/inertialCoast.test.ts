@@ -1,7 +1,7 @@
 // Characterization (V3.3 T43 Step 0): the two coasts whose stop functions T43 merges — the day
 // rail's release coast and the canvas wheel coast — driven frame by frame with a fake clock.
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { createReleaseCoast, createScrollCoast } from "../../../src/lib/timeline/inertialCoast";
+import { createReleaseCoast, createScrollCoast, isWheelNotch } from "../../../src/lib/timeline/inertialCoast";
 
 let frames = new Map<number, FrameRequestCallback>();
 let nextId = 1;
@@ -40,6 +40,16 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+test("a full rail day counts as a wheel step without changing the canvas threshold", () => {
+  const step = { deltaMode: 0, deltaY: -48 };
+  expect(isWheelNotch(step)).toBe(false);
+  expect(isWheelNotch(step, 48)).toBe(true);
+  expect(isWheelNotch({ deltaMode: 0, deltaY: 100 }, 48)).toBe(true);
+  expect(isWheelNotch({ deltaMode: 0, deltaY: 8 }, 48)).toBe(false);
+  expect(isWheelNotch({ deltaMode: 1, deltaY: 3 }, 48)).toBe(true);
+  expect(isWheelNotch({ deltaMode: 2, deltaY: -1 }, 48)).toBe(true);
 });
 
 describe("release coast (day rail)", () => {
