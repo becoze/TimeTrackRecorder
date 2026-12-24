@@ -148,6 +148,30 @@ function draw(day: ActivityRail, width: number, hovered: number | null = null) {
 }
 
 describe("drawing the Activities rail", () => {
+  test("cancelling quick add restores the 13-minute dotted gap between uncoloured Lines", () => {
+    const before = { ...ao(1, 604, 627, 1), colour: null };
+    const after = { ...ao(2, 640, 689, 1), colour: null };
+    const added = ao(3, 627, 640, 1);
+    const activities: ActivityObject[] = [before, after];
+    const original = draw(rail(activities, true), 256).log;
+    activities.push(added);
+    const filled = draw(rail(activities, true), 256, added.id).log;
+    const restored = draw(rail(activities.filter(a => a.id !== added.id), true), 256).log;
+    expect(filled).not.toContain("setLineDash([0.25,5])");
+    expect(filled).toContain("strokeStyle=colour3");
+    expect(filled).toContain("strokeStyle=grey");
+    expect(restored).toContain("setLineDash([0.25,5])");
+    expect(restored).not.toContain("strokeStyle=colour3");
+    expect(restored).toEqual(original);
+  });
+
+  test("a gap whose first station belonged to yesterday has no row to attach to today", () => {
+    const day = rail([ao(1, -30, 0, 0), ao(2, 13, 60, 0)], true);
+    expect(day.routes).toHaveLength(1);
+    expect(day.routes[0].gap).toBeUndefined();
+    expect(draw(day, 256).log).not.toContain("setLineDash([0.25,5])");
+  });
+
   test("the emphasis stays beside its name, with a paper centre and two colour halves at the join", () => {
     const day = rail([ao(1, 5, 55, 0), ao(2, 55, 120, 0)]);
     const { log } = draw(day, 256);

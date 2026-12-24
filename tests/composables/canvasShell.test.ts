@@ -2148,10 +2148,12 @@ describe("gap ghosts (V3.4 T80)", () => {
     expect(s.shell.listGaps(1440)).toEqual([]);
     s.shell.setPreview("pack");
     expect(s.shell.listGaps(0)).toEqual([]);
-    await s.shell.fillGap(gap);
+    expect(await s.shell.fillGap(gap)).toBeNull();
     expect(s.clicked).toEqual([]);
     s.shell.setPreview(null);
-    await s.shell.fillGap(gap);
+    const created = s.shell.fillGap(gap);
+    expect(await s.shell.fillGap(gap)).toBeNull();
+    expect(await created).toBe(99);
     expect(s.clicked).toEqual(["end-1 > start-2"]);
   });
 

@@ -45,6 +45,8 @@ const {
 } = listStore(listActivities, "activities");
 const selectedId = ref<number | null>(null);
 const justCreatedId = ref<number | null>(null);
+/** A first name typed in Activities. Only the new, selected row can own it. */
+const newName = ref<{ id: number; topic: string; saving?: Promise<boolean> } | null>(null);
 /** The last failed activity write; the editor's error line shows it (cleared on selection change). */
 const saveError = ref<string | null>(null);
 
@@ -87,13 +89,41 @@ function showSaveError(e: unknown, what: string) {
   console.error(what, e);
 }
 
+function beginName(id: number) {
+  if (id === selectedId.value && id === justCreatedId.value) newName.value = { id, topic: "" };
+}
+
+/** Blur and the click that changes selection must wait for the same write before checking for discard. */
+async function finishName() {
+  const draft = newName.value;
+  if (!draft) return true;
+  const topic = draft.topic.trim();
+  if (!topic) {
+    newName.value = null;
+    return true;
+  }
+  if (draft.saving) return draft.saving;
+  saveError.value = null;
+  draft.saving = update(draft.id, { topic }).then(() => {
+    if (newName.value === draft) newName.value = null;
+    return true;
+  }, (e: unknown) => {
+    draft.saving = undefined;
+    showSaveError(e, "Activity name save failed");
+    return false;
+  });
+  return draft.saving;
+}
+
 /**
  * Leave selection; hard-delete brand-new empty untitled (never intentionally
  * saved). Any update() clears justCreatedId so later Delete is soft.
  */
 async function leaveSelection() {
   const id = selectedId.value;
-  if (id == null) return;
+  if (id == null) return true;
+  if (newName.value && !(await finishName())) return false;
+  if (selectedId.value !== id) return false;
 
   const ao = activities.value.find((a) => a.id === id);
   const shouldDiscard =
@@ -117,6 +147,7 @@ async function leaveSelection() {
       console.error("Silent hard-discard failed", e);
     }
   }
+  return true;
 }
 
 async function dismiss() {
@@ -125,8 +156,7 @@ async function dismiss() {
 
 async function select(id: number | null) {
   if (id === selectedId.value) return;
-  await leaveSelection();
-  selectedId.value = id;
+  if (await leaveSelection()) selectedId.value = id;
 }
 
 /** Where a drawn Line lands, or one put between two stations. */
@@ -146,7 +176,7 @@ function drawnPlace(input: CreateActivityInput, from: number, span: { start: num
  */
 async function create(input: CreateActivityInput, { joined = false } = {}): Promise<ActivityObject> {
   await endSession();
-  await leaveSelection();
+  if (!(await leaveSelection())) throw new Error("Could not leave the current activity");
   const span = epochSpan(input.start_at, input.end_at);
   const others = activityOccupants(activities.value);
   const place = input.start_col == null ? straightIn(nearestFreeColumn(0, span, others)) : drawnPlace(input, input.start_col, span, others, joined);
@@ -259,6 +289,7 @@ function dropRows(ids: number[]) {
   activities.value = activities.value.filter((a) => !gone.has(a.id));
   if (selectedId.value != null && gone.has(selectedId.value)) selectedId.value = null;
   if (justCreatedId.value != null && gone.has(justCreatedId.value)) justCreatedId.value = null;
+  if (newName.value && gone.has(newName.value.id)) newName.value = null;
   announcePresence(HOME_HISTORY, { left });
 }
 
@@ -278,6 +309,9 @@ export function useActivities() {
     activities,
     selectedId,
     justCreatedId,
+    newName,
+    beginName,
+    finishName,
     selected,
     loading,
     error,

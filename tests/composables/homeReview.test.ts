@@ -8,6 +8,7 @@ import { useActivities } from "../../src/composables/useActivities";
 import { useCategories } from "../../src/composables/useCategories";
 import { useTimelineViewport } from "../../src/composables/useTimelineViewport";
 import { freshDb } from "../support/db";
+import { failNextSelect, holdNextSelect } from "../support/sqlPlugin";
 
 // Exercise the real provider, injection and mounted hooks without a browser element.
 const node = () => ({});
@@ -57,6 +58,94 @@ test("Home shares one selected day, its live rows and filters with the editor an
     expect(review.filter.value).toBe("topic:Other");
   } finally {
     app.unmount();
+  }
+});
+
+test("cancelling an untouched gap activity clears its highlight without a pointer move", async () => {
+  await freshDb();
+  const store = useActivities();
+  await Promise.all([store.refresh(), useCategories().refresh()]);
+  let review!: ReturnType<typeof provideHomeReview>;
+  const app = renderer.createApp({ setup() {
+    review = provideHomeReview();
+    return () => null;
+  } });
+  app.mount({});
+  try {
+    const activity = await store.create({
+      start_at: "2026-09-15T05:27:00Z", end_at: "2026-09-15T05:40:00Z", start_col: 1, end_col: 1,
+    }, { joined: true });
+    review.hovered.value = activity.id;
+    await nextTick();
+    expect(review.hovered.value).toBe(activity.id);
+    await store.dismiss();
+    await nextTick();
+    expect(review.byId.value.has(activity.id)).toBe(false);
+    expect(review.hovered.value).toBeNull();
+  } finally {
+    app.unmount();
+  }
+});
+
+async function gapActivity() {
+  await freshDb();
+  const store = useActivities();
+  await store.refresh();
+  const span = { start_at: "2026-09-15T05:27:00Z", end_at: "2026-09-15T05:40:00Z" };
+  const previous = await store.create({ ...span, topic: "Previous" });
+  const created = await store.create(span, { joined: true });
+  store.beginName(previous.id);
+  expect(store.newName.value).toBeNull();
+  store.beginName(created.id);
+  return { store, previous, created, span };
+}
+
+test("blur and an immediate switch to another activity save one name before leaving the new row", async () => {
+  const { store, previous, created } = await gapActivity();
+  store.newName.value!.topic = "  Coffee break  ";
+  const release = holdNextSelect();
+  const saving = store.finishName();
+  const switching = store.select(previous.id);
+  await nextTick();
+  expect(store.selectedId.value).toBe(created.id);
+  release();
+  await Promise.all([saving, switching]);
+  expect(store.selectedId.value).toBe(previous.id);
+  expect(store.newName.value).toBeNull();
+  await store.refresh();
+  expect(store.activities.value.map(a => a.topic)).toEqual(["Previous", "Coffee break"]);
+  store.beginName(previous.id);
+  expect(store.newName.value).toBeNull();
+  expect(await store.finishName()).toBe(true);
+});
+
+test("blank activity names stay discardable and a removed row cannot keep its field", async () => {
+  const { store, created, span } = await gapActivity();
+  store.newName.value!.topic = "   ";
+  await store.dismiss();
+  expect(store.newName.value).toBeNull();
+  expect(store.activities.value.some(a => a.id === created.id)).toBe(false);
+  const next = await store.create(span);
+  store.beginName(next.id);
+  store.dropRows([next.id]);
+  expect(store.newName.value).toBeNull();
+});
+
+test("a failed name save keeps the draft and selection for retry, even when adding another gap", async () => {
+  const { store, created, span } = await gapActivity();
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    store.newName.value!.topic = "Walk";
+    failNextSelect("Write failed");
+    await expect(store.create(span)).rejects.toThrow("Could not leave");
+    expect(store.selectedId.value).toBe(created.id);
+    expect(store.newName.value?.topic).toBe("Walk");
+    expect(store.saveError.value).toContain("Write failed");
+    expect(await store.finishName()).toBe(true);
+    expect(store.selected.value?.topic).toBe("Walk");
+    expect(store.saveError.value).toBeNull();
+  } finally {
+    error.mockRestore();
   }
 });
 

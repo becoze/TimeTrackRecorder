@@ -4,6 +4,7 @@ import { useActivities } from "../../composables/useActivities";
 import { useHomeReview } from "../../composables/useHomeReview";
 import { useReduceMotion } from "../../composables/useReduceMotion";
 import { useReviewDayMotion } from "../../composables/useReviewDayMotion";
+import { useRightClickExit } from "../../composables/useRightClickExit";
 import { editorMotionCssVars } from "../../lib/motion/editorMotion";
 import { toastMotionCssVars } from "../../lib/motion/toastMotion";
 import { activityRail } from "../../lib/review/activityRail";
@@ -15,7 +16,8 @@ import ActivityRail from "./ActivityRail.vue";
 import Icon from "../ui/Icon.vue";
 import EmptyState from "../ui/EmptyState.vue";
 
-const { selectedId, loading } = useActivities();
+const { selectedId, loading, newName, beginName, finishName, dismiss } = useActivities();
+const { rightClickExit } = useRightClickExit();
 const { summary, focusedDate, select, filter, hovered, gaps, midnight, openGaps, byId, matches, now } = useHomeReview();
 const { effectiveReduce } = useReduceMotion();
 const reviewTransition = useReviewDayMotion(focusedDate);
@@ -23,6 +25,42 @@ const rowMotion = toastMotionCssVars();
 const motion = computed(() => ({ ...rowMotion, ...editorMotionCssVars(effectiveReduce.value) }));
 const detailed = ref(false);
 const list = ref<HTMLElement>();
+
+async function add(gap: GapGhost) {
+  const day = focusedDate.value;
+  const id = await gaps.value?.fill(gap);
+  if (id == null || day !== focusedDate.value) return;
+  beginName(id);
+  await nextTick();
+  const field = list.value?.querySelector<HTMLInputElement>("input.name");
+  field?.focus({ preventScroll: true });
+  field?.scrollIntoView({ block: "nearest" });
+}
+
+function cancelName() {
+  if (!newName.value || newName.value.saving) return;
+  newName.value = null;
+  void dismiss();
+}
+
+async function nameKey(event: KeyboardEvent) {
+  if (event.isComposing) return;
+  event.preventDefault();
+  if (event.key === "Escape") return cancelName();
+  const id = newName.value?.id;
+  if (!(await finishName())) return;
+  await nextTick();
+  if (id === selectedId.value) list.value?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
+}
+
+// Keep Home's right-click exit on the empty gap. Once typing, keep the text menu.
+function nameMenu(event: MouseEvent) {
+  if (!rightClickExit.value || newName.value?.topic) return;
+  event.preventDefault();
+  cancelName();
+}
+
+watch(focusedDate, () => { void finishName(); });
 
 function muted(id: number) {
   const ao = byId.value.get(id);
@@ -81,21 +119,25 @@ watch(selectedId, () => {
               :move-class="moveRows ? 'toast-move' : 'stay'"
               @pointerleave="hovered = null" @focusout="hovered = null">
               <li v-for="{ row, gap, before, beforeGap, to } in journey.routes" :key="row.id" :style="{ marginTop: before + 'px' }">
-                <button type="button" class="activity-row" :aria-pressed="row.id === selectedId"
+                <component :is="newName?.id === row.id ? 'div' : 'button'" class="activity-row"
+                  v-bind="newName?.id === row.id ? {} : { type: 'button', 'aria-pressed': row.id === selectedId,
+                    title: activityTitle(row), 'aria-label': activityTitle(row) + (row.kind === 'doing' ? ' · Doing' : '') }"
                   :class="{ linked: row.id === hovered, muted: muted(row.id), faint: hovered != null && row.id !== hovered }"
-                  :title="activityTitle(row)" :aria-label="activityTitle(row) + (row.kind === 'doing' ? ' · Doing' : '')"
-                  @pointerenter="hovered = row.id" @focus="hovered = row.id" @click="select(row.id)">
+                  @pointerenter="hovered = row.id" @focusin="hovered = row.id" @click="select(row.id)">
                   <span class="topic">
-                    <span class="name">{{ row.topic || "Untitled" }}</span>
+                    <input v-if="newName?.id === row.id" v-model="newName.topic" class="name" type="text"
+                      autocomplete="off" aria-label="Activity name" placeholder="Activity name" :readonly="!!newName.saving"
+                      @keydown.enter.stop="nameKey" @keydown.esc.stop="nameKey" @blur="finishName" @contextmenu="nameMenu" />
+                    <span v-else class="name">{{ row.topic || "Untitled" }}</span>
                     <span class="review-detail" :aria-hidden="!detailed">
                       <small>{{ row.start_time }}<template v-if="row.kind !== 'dot'">–<wbr>{{ row.kind === "doing" && to.minute < MINUTES_PER_DAY ? "Now" : row.end_time }}</template></small>
                     </span>
                   </span>
                   <span class="duration">{{ formatDuration(row.durationMinutes) }}</span>
-                </button>
+                </component>
                 <button v-if="gap" type="button" class="vacancy" :style="{ marginTop: beforeGap + 'px' }"
                   :title="'Add activity · ' + range(gap.ghost)" :aria-label="'Add activity · ' + range(gap.ghost) + ' · ' + duration(gap.ghost) + ' free'"
-                  @pointerenter="hovered = null" @focus="hovered = null" @click="gaps?.fill(gap.ghost)">
+                  @pointerenter="hovered = null" @focus="hovered = null" @click="add(gap.ghost)">
                   <span class="topic">
                     <span class="offer"><span>{{ duration(gap.ghost) }} free</span><b>Add activity</b></span>
                     <span class="review-detail" :aria-hidden="!detailed"><small>{{ range(gap.ghost) }}</small></span>
@@ -133,7 +175,7 @@ h2 {
   font-weight: 700;
   margin: 0 auto 0 0;
 }
-button {
+button, .activity-row {
   display: flex;
   align-items: center;
   color: var(--color-text-muted);
@@ -144,7 +186,7 @@ button {
   text-align: left;
   padding: var(--u-1);
 }
-button:hover, button.linked, button[aria-pressed="true"] {
+button:hover, button.linked, button[aria-pressed="true"], div.activity-row {
   background: var(--color-bg);
 }
 button:focus-visible { outline-offset: -2px; }
@@ -177,7 +219,7 @@ header .icon { transition: transform var(--ed-turn-ms) var(--ed-ease); }
 .filter-leave-active { transition: opacity var(--ed-fade-ms) var(--ed-ease); }
 .filter-enter-from,
 .filter-leave-to { opacity: 0; }
-.activity-list button {
+.activity-list :is(.activity-row, .vacancy) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   width: 100%;
@@ -199,6 +241,21 @@ header .icon { transition: transform var(--ed-turn-ms) var(--ed-ease); }
   -webkit-text-stroke: 0.38px;
 }
 .faint .name { color: var(--color-text-muted); }
+div.activity-row { cursor: default; }
+.activity-row input.name {
+  width: 100%;
+  min-width: 0;
+  padding: 0 var(--u-1);
+  outline-offset: 0;
+  background: var(--color-surface);
+  border-radius: var(--radius-control);
+  corner-shape: var(--corner-shape);
+  color: var(--color-text);
+  -webkit-text-stroke: 0;
+}
+input.name::placeholder { color: var(--color-text-muted); }
+.detailed div.activity-row { padding-block: calc(var(--unit) / 2); }
+.detailed input.name { margin-bottom: calc(var(--unit) / 2); }
 .duration, small, .activity-list .vacancy {
   font-size: var(--size-label);
   line-height: var(--lh-label);
@@ -219,12 +276,12 @@ small { overflow-wrap: normal; }
 .muted { opacity: 0.48; }
 @container (width < 232px) {
   header { padding: 0; }
-  .activity-list button { padding-right: calc(var(--unit) / 2); gap: calc(var(--unit) / 2); }
+  .activity-list :is(.activity-row, .vacancy) { padding-right: calc(var(--unit) / 2); gap: calc(var(--unit) / 2); }
 }
 @container (max-width: 174px) {
   h2 { font-size: var(--size-body); }
   header button { padding-inline: calc(var(--unit) / 2); }
-  .activity-list button {
+  .activity-list :is(.activity-row, .vacancy) {
     grid-template-columns: minmax(0, 1fr);
     align-content: center;
     gap: 0;

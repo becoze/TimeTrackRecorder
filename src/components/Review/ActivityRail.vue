@@ -20,10 +20,13 @@ const spacing = computed(() => railSpacing(size.value?.width ?? 256, props.rail.
 watchPostEffect(onCleanup => {
   const el = sheet.value;
   if (!el) return;
-  const rows = [...el.querySelectorAll<HTMLElement>(".activity-row")];
+  // TransitionGroup keeps a hidden row until its leave finishes. Counting it
+  // skips this redraw, and removing it later won't trigger another measurement.
+  // Observe the stable list item. Its first child switches between a button and a name field.
+  const rows = [...el.querySelectorAll<HTMLElement>("li:not(.toast-leave-active)")];
   if (rows.length !== props.rail.routes.length) return;
   function measure() {
-    const boxes = rows.map(row => ({ top: row.parentElement!.offsetTop, height: row.offsetHeight }));
+    const boxes = rows.map(row => ({ top: row.offsetTop, height: row.firstElementChild!.clientHeight }));
     size.value = { width: el!.clientWidth, height: el!.offsetHeight, boxes };
   }
   const observer = new ResizeObserver(measure);

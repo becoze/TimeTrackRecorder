@@ -1237,7 +1237,7 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
       return true;
     },
     gapAt: (x, yy) => (gaps && !gapsHidden() ? gaps.at({ x, y: yy }) : null),
-    onGapClick: async (ghost) => gaps?.click(ghost),
+    onGapClick: async (ghost) => { await gaps?.click(ghost); },
     onManipPreview: () => motion.ensureMotionLoop(),
     onSpecialHit: opts.onSpecialHit,
     viewOnly: () => stylePreview.value != null,
@@ -1430,7 +1430,8 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
   }
 
   async function fillGap(ghost: GapGhost) {
-    if (gaps && !stylePreview.value && !gapsHidden()) await gaps.click(ghost);
+    if (!gaps || stylePreview.value || gapsHidden()) return null;
+    return gaps.click(ghost);
   }
 
   // ── Paint ──────────────────────────────────────────────────────────────────

@@ -51,6 +51,7 @@ import { editorMotionCssVars } from "../../lib/motion/editorMotion";
 const {
   activities,
   selected,
+  newName,
   dismiss,
   update,
   startDoing,
@@ -232,9 +233,13 @@ watch(
 
 watch(
   () => selected.value,
-  (ao) => {
+  (ao, previous) => {
     if (!ao || syncing) return;
-    if (document.activeElement?.closest?.(".property-editor")) return;
+    if (document.activeElement?.closest?.(".property-editor")) {
+      // Clicking straight into this pane can focus it before the list's name write lands.
+      if (topic.value === previous?.topic) topic.value = ao.topic;
+      return;
+    }
     void hydrateFromSelected();
   },
   { deep: true },
@@ -735,7 +740,7 @@ onUnmounted(() => {
       class="band-over"
       :trash-reach="trashReach"
       :colour="colour"
-      :topic="topic"
+      :topic="newName?.topic.trim() || topic"
       :kind="kindLabel"
       :locked="plan != null"
       :folded="noting"

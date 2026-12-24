@@ -164,7 +164,7 @@ export function createGapGhosts(host: GapGhostsHost) {
   /** A click on a ghost, as it was pressed: its Line is made, and draws out over it. The press may have changed what is offered. */
   async function click(pressed: GapGhost) {
     const ghost = whereNow(pressed, host.rows());
-    if (taken?.key === ghost.key) return;
+    if (taken?.key === ghost.key) return null;
     const mine = { key: ghost.key, row: null as number | null };
     taken = mine;
     host.onInvalidate();
@@ -175,6 +175,7 @@ export function createGapGhosts(host: GapGhostsHost) {
       if (taken === mine) taken = null;
     }
     host.onInvalidate();
+    return mine.row;
   }
 
   /** The minutes count from a new midnight: every ghost starts again in its new place. */

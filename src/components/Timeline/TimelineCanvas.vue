@@ -83,6 +83,7 @@ const {
 const {
   activities,
   selectedId,
+  newName,
   load,
   create,
   select,
@@ -255,7 +256,7 @@ function toEntry(en: DayEntry): CanvasEntry<ActivityObject> {
     uuid: en.ao.uuid,
     row: en.ao,
     colour: dim ? washPlanColour(en.ao.colour ?? "") : en.ao.colour ?? "",
-    topic: en.ao.topic,
+    topic: newName.value?.id === en.ao.id ? newName.value.topic.trim() || en.ao.topic : en.ao.topic,
     startAbs: en.startAbs,
     endAbs: en.endAbs,
     seg: en.seg,
@@ -537,7 +538,7 @@ const shell = useCanvasShell<ActivityObject>({
 watch(originDate, () => shell.forgetRows());
 // Shallow: the store replaces the array on every change; rows on screen ease to what changed.
 watch(activities, () => shell.syncRows());
-watch([review.hovered, review.filter], () => shell.invalidate());
+watch([review.hovered, review.filter, () => newName.value?.topic], () => shell.invalidate());
 watch(() => shell.hoverHit.value?.id, id => { review.hovered.value = id ?? null; });
 review.gaps.value = { forDay: shell.listGaps, fill: shell.fillGap };
 

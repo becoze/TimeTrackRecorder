@@ -13,7 +13,7 @@ export type { HomeFilter } from "../lib/review/homeFilter";
 
 interface GapActions {
   forDay: (midnight: number) => GapGhost[];
-  fill: (gap: GapGhost) => Promise<void>;
+  fill: (gap: GapGhost) => Promise<number | null>;
 }
 
 const key: InjectionKey<ReturnType<typeof provideHomeReview>> = Symbol("Home review");
@@ -35,6 +35,10 @@ export function provideHomeReview() {
     return gaps.value?.forDay(midnight.value) ?? [];
   });
   const byId = computed(() => new Map(activities.value.map(ao => [ao.id, ao])));
+  // Dismissing an untouched activity can remove the row under a stationary pointer.
+  watch(byId, rows => {
+    if (hovered.value != null && !rows.has(hovered.value)) hovered.value = null;
+  });
   watch(focusedDate, () => { hovered.value = null; });
   onMounted(() => { void load(); });
   const reviewPosition = { expanded: false, offset: 0, atEnd: false };
