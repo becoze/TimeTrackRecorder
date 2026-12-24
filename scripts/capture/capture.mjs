@@ -1150,7 +1150,7 @@ async function shellScenes(page, manifest, dir) {
   };
   await scene(page, dir, "home-insert-plan", async () => {
     await openHomeAt(page, manifest.editorActivityId, manifest.date);
-    await page.locator("button", { hasText: "Insert group / plan" }).click();
+    await page.getByRole("button", { name: "Insert group / plan" }).click();
     await page.locator(".pop[data-insert-plan]").waitFor();
   });
   await scene(page, dir, "sandbox-import", async () => {
@@ -1305,7 +1305,7 @@ async function gridScenes(page, manifest, dir) {
     }],
     ["home-insert-plan", async () => {
       await openHomeAt(page, manifest.editorActivityId, manifest.date);
-      await page.locator("button", { hasText: "Insert group / plan" }).click();
+      await page.getByRole("button", { name: "Insert group / plan" }).click();
       await page.locator(".pop[data-insert-plan]").waitFor();
     }],
     ["sandbox", () => goto(`/library/groups/${manifest.groupId}`)],

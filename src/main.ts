@@ -7,6 +7,7 @@ import { useRightClickExit } from "./composables/useRightClickExit";
 import { useCreateMethod } from "./composables/useCreateMethod";
 import { useGroupCreateMethod } from "./composables/useGroupCreateMethod";
 import { useCorners } from "./composables/useCorners";
+import { useClockSkin } from "./composables/useClockSkin";
 import { useGapLimit } from "./composables/useGapLimit";
 import { useTrackingCalendars } from "./composables/useTrackingCalendars";
 import { useLastStyle } from "./composables/canvasStyles";
@@ -26,6 +27,7 @@ async function boot() {
       useCreateMethod().load(),
       useGroupCreateMethod().load(),
       useCorners().load(),
+      useClockSkin().load(),
       useGapLimit().load(),
       useLastStyle("sort").load(),
       useLastStyle("curve").load(),

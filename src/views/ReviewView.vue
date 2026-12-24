@@ -8,7 +8,11 @@ import { CLOCK_MIN_HEIGHT as foldedHeight, CLOCK_STACK_HEIGHT, clockLayout } fro
 import { useReduceMotion } from "../composables/useReduceMotion";
 import { useTimelineViewport } from "../composables/useTimelineViewport";
 import { usePlans } from "../composables/usePlans";
-import { useGroupTemplates } from "../composables/useGroupTemplates";
+import { useClockSkin } from "../composables/useClockSkin";
+import { useToasts } from "../composables/useToasts";
+import type { ClockSkin } from "../lib/review/clockSkin";
+import ClockSkinPicker from "../components/Review/ClockSkinPicker.vue";
+import { useGroupTemplates, type InsertableGroup } from "../composables/useGroupTemplates";
 import { utcIsoToLocalParts } from "../lib/timeline/aoInterval";
 import { formatWeekdayShort, parseLocalDate } from "../lib/timeline/timeMath";
 import InsertPlanOverlay from "../components/Editor/InsertPlanOverlay.vue";
@@ -29,8 +33,38 @@ const month = computed(() => date.value.toLocaleDateString(undefined, { month: "
 
 const transitionName = useReviewDayMotion(focusedDate);
 const motionStyle = computed(() => editorMotionCssVars(effectiveReduce.value));
-const groups = ref<{ id: number; name: string; span: string }[]>([]);
-const insertOpen = ref(false);
+const groups = ref<InsertableGroup[]>([]);
+const card = ref<HTMLElement>();
+const planButton = ref<HTMLButtonElement>();
+const skinButton = ref<HTMLButtonElement>();
+const menu = ref<"plans" | "skins" | null>(null);
+const { value: skin, set: setSkin } = useClockSkin();
+const savingSkin = ref(false);
+const { show } = useToasts();
+
+function closeMenu(by: "pointer" | "key") {
+  const opener = menu.value === "plans" ? planButton : skinButton;
+  menu.value = null;
+  if (by === "key") opener.value?.focus({ preventScroll: true });
+}
+
+function toggleSkins() {
+  if (!savingSkin.value) menu.value = menu.value === "skins" ? null : "skins";
+}
+
+async function chooseSkin(name: ClockSkin) {
+  closeMenu("key");
+  if (savingSkin.value || skin.value === name) return;
+  savingSkin.value = true;
+  try {
+    await setSkin(name);
+  } catch (error) {
+    show({ kind: "error", title: "Could not save clock skin", description: String(error) });
+  } finally {
+    savingSkin.value = false;
+  }
+}
+
 const inserting = ref(false);
 
 async function loadGroups() {
@@ -40,7 +74,7 @@ async function loadGroups() {
 async function onInsert(id: number) {
   if (inserting.value) return;
   inserting.value = true;
-  insertOpen.value = false;
+  menu.value = null;
   try {
     const ao = await insertGroup(id);
     const parts = utcIsoToLocalParts(ao.start_at);
@@ -64,6 +98,7 @@ const offset = ref(0);
 const gap = ref(16);
 const tall = computed(() => Math.max(CLOCK_STACK_HEIGHT, shelfHeight.value - categoryHeight.value - gap.value));
 const travel = computed(() => tall.value - foldedHeight);
+const pose = computed(() => clockLayout(tall.value - offset.value, effectiveReduce.value));
 const folded = computed(() => offset.value > 24);
 const foldLabel = computed(() => folded.value ? "Restore large clock" : "Show tracking calendar");
 
@@ -123,7 +158,7 @@ onBeforeUnmount(() => {
 });
 
 watch(focusedDate, async () => {
-  insertOpen.value = false;
+  menu.value = null;
   const el = shelf.value;
   if (!el || !tracking.value) return;
   // The calendar is last. Keep even a partly visible row under the pointer
@@ -149,30 +184,48 @@ watch(focusedDate, async () => {
       @scroll.passive="scrolled"
     >
       <div class="clock-slot">
-        <div class="clock-card" :style="clockLayout(tall - offset, effectiveReduce)">
-          <div class="insert-wrap" data-insert-plan>
+        <div ref="card" class="clock-card" :style="pose">
+          <div class="clock-actions">
             <button
+              ref="planButton"
               type="button"
-              class="icon-btn insert-btn"
+              class="icon-btn quiet insert-btn"
+              data-insert-plan
+              aria-label="Insert group / plan"
               title="Insert group / plan"
-              :aria-expanded="insertOpen"
+              aria-haspopup="dialog"
+              :aria-expanded="menu === 'plans'"
               :disabled="groups.length === 0 || inserting"
-              @click="insertOpen = !insertOpen"
+              @click="menu = menu === 'plans' ? null : 'plans'"
             >
-              <Icon name="plus" /><span>Insert group / plan</span>
+              <Icon name="plan" />
             </button>
-            <Transition name="pop-motion" :css="!effectiveReduce">
-              <InsertPlanOverlay
-                v-if="insertOpen"
-                :rows="groups"
-                @pick="onInsert"
-                @close="insertOpen = false"
-              />
-            </Transition>
+            <button
+              ref="skinButton"
+              type="button"
+              class="icon-btn quiet skin-btn"
+              data-clock-skins
+              aria-label="Choose clock skin"
+              title="Choose clock skin"
+              aria-haspopup="dialog"
+              :aria-expanded="menu === 'skins'"
+              :aria-disabled="savingSkin"
+              @click="toggleSkins"
+            >
+              <Icon name="palette" />
+            </button>
           </div>
+          <Teleport to="body">
+            <Transition name="pop-motion" :css="!effectiveReduce">
+              <InsertPlanOverlay v-if="card && menu === 'plans'" :card="card" :rows="groups"
+                @pick="onInsert" @close="closeMenu" />
+              <ClockSkinPicker v-else-if="card && menu === 'skins'" :card="card" :day="summary" :selected="skin"
+                @pick="chooseSkin" @close="closeMenu" />
+            </Transition>
+          </Teleport>
           <button
             type="button"
-            class="icon-btn fold"
+            class="icon-btn quiet fold"
             :aria-label="foldLabel"
             :title="foldLabel"
             :aria-expanded="folded"
@@ -194,7 +247,7 @@ watch(focusedDate, async () => {
                 <strong>{{ date.getDate() }}</strong>
                 {{ month }}
               </button>
-              <DayDial :day="summary" />
+              <DayDial :day="summary" :skin="skin" :compact="pose['--across'] > 0.68" />
             </div>
           </Transition>
         </div>
@@ -231,7 +284,10 @@ watch(focusedDate, async () => {
   overflow-x: hidden;
   overflow-anchor: none;
   scrollbar-width: none;
-  scroll-padding-top: calc(var(--minimum) + var(--space));
+}
+
+.review-cards :deep(:is(button, input, select)) {
+  scroll-margin-top: calc(var(--minimum) + var(--space));
 }
 
 .clock-slot {
@@ -256,38 +312,31 @@ watch(focusedDate, async () => {
   container-type: size;
 }
 
-.insert-wrap,
+.clock-actions,
 .fold {
   position: absolute;
   z-index: 1;
   top: var(--u-1);
 }
 
-.insert-wrap {
+.clock-actions {
   left: var(--u-1);
+  display: flex;
+  gap: var(--gap);
 }
 
 .fold {
   right: var(--u-1);
 }
 
-.insert-btn span {
+.clock-actions .icon-btn {
+  position: relative;
+}
+
+.icon-btn::after {
+  content: "";
   position: absolute;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.insert-wrap :deep(.list-pop) {
-  max-width: calc(100cqw - var(--u-2));
-  transform-origin: var(--pop-origin, top left);
-}
-
-.icon-btn {
-  width: var(--u-4);
-  height: var(--u-4);
-  background: transparent;
-  color: var(--color-text-muted);
+  inset: calc(var(--gap) / -2);
 }
 
 .icon-btn:disabled {
@@ -295,7 +344,6 @@ watch(focusedDate, async () => {
   cursor: default;
 }
 
-.icon-btn:enabled:hover,
 .day-name:hover {
   background: var(--color-bg);
 }

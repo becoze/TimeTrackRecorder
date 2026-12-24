@@ -18,3 +18,19 @@
 .icon-btn:hover {
   background: var(--color-border);
 }
+
+.icon-btn.quiet {
+  width: var(--control-h);
+  height: var(--control-h);
+  background: transparent;
+  color: var(--color-text-muted);
+}
+
+.icon-btn.quiet:enabled:hover,
+.icon-btn.quiet[aria-haspopup][aria-expanded=true] {
+  background: var(--color-bg);
+}
+
+.icon-btn.quiet[aria-haspopup][aria-expanded=true] {
+  color: var(--color-mark);
+}

@@ -12,6 +12,8 @@ const props = withDefaults(
   defineProps<{
     /** Selector for the area that doesn't close it: the pop-up plus the button that opens it. */
     guard: string;
+    /** Place a teleported pop-up next to this card, clear of its scroll container. */
+    beside?: HTMLElement;
     /** Root element; the Pomodoro builder needs `form`. */
     tag?: string;
     /** Right-aligned under its button, or centred (the Sort and Curve rows, V3.4 T67 Q33). */
@@ -22,11 +24,12 @@ const props = withDefaults(
   { tag: "div", align: "end", fit: false },
 );
 
-const emit = defineEmits<{ close: [] }>();
+const emit = defineEmits<{ close: [by: "pointer" | "key"] }>();
 
 const { listen } = useDismiss({
   inside: (t) => t.closest(props.guard) != null,
-  dismiss: () => emit("close"),
+  dismiss: by => emit("close", by),
+  stop: !!props.beside,
 });
 
 onMounted(() => listen(true));
@@ -34,7 +37,7 @@ onUnmounted(() => listen(false));
 </script>
 
 <template>
-  <component :is="tag" v-grid-anchor="{ align, fit }" class="popover surface-float">
+  <component :is="tag" v-grid-anchor="{ align, fit, beside }" class="popover surface-float">
     <slot />
   </component>
 </template>

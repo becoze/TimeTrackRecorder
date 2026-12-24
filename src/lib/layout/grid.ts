@@ -52,7 +52,7 @@ export function lineAtOrBefore(v: number, origin: number): number {
 export function placePopup(p: {
   anchor: Box;
   size: { width: number; height: number };
-  align: "start" | "end" | "centre";
+  align: "start" | "end" | "centre" | "beside";
   frame: Box;
   origin: Point;
   fit?: boolean;
@@ -60,6 +60,14 @@ export function placePopup(p: {
   const { anchor, frame, origin } = p;
   const w = Math.max(GRID_PX, p.fit ? snapUp(p.size.width, GRID_PX) : snapDown(p.size.width));
   const h = snapUp(p.size.height, p.fit ? GAP_PX : GRID_PX);
+
+  if (p.align === "beside") {
+    const left = lineAtOrBefore(anchor.left - GAP_PX, origin.x) - w;
+    if (left < frame.left) return placePopup({ ...p, align: "centre" });
+    const top = Math.max(lineAtOrAfter(frame.top, origin.y),
+      Math.min(lineAtOrAfter(anchor.top + GAP_PX, origin.y), lineAtOrBefore(frame.bottom - h, origin.y)));
+    return { left, top, right: left + w, bottom: top + h };
+  }
 
   let top = lineAtOrAfter(anchor.bottom + GAP_PX, origin.y);
   const above = lineAtOrBefore(anchor.top - GAP_PX, origin.y) - h;

@@ -74,6 +74,8 @@ export const vGridBlock: ObjectDirective<HTMLElement, number | undefined> = {
 
 export type GridAnchor = {
   align: "start" | "end" | "centre";
+  /** A teleported panel alongside a card inside a clipped scroller. */
+  beside?: HTMLElement;
   /** Round the width up to whole squares: a pop-up as wide as its content (V3.4 T67 Q33). */
   fit?: boolean;
   /** Anchor at a point in the offset parent (a click), framed by that parent; else the parent's box. */
@@ -107,11 +109,12 @@ function place(el: HTMLElement) {
   const pr = boxOf(parent);
   const pt = opts.point;
   const frame = pt ? pr : frameOf(el);
-  const anchor = pt ? { left: pr.left + pt.x, top: pr.top + pt.y, right: pr.left + pt.x, bottom: pr.top + pt.y } : pr;
+  const host = opts.beside ? boxOf(opts.beside) : pr;
+  const anchor = pt ? { left: pr.left + pt.x, top: pr.top + pt.y, right: pr.left + pt.x, bottom: pr.top + pt.y } : host;
   const box = placePopup({
     anchor,
     size: { width: own.width, height: own.height },
-    align: opts.align,
+    align: opts.beside ? "beside" : opts.align,
     fit: opts.fit,
     frame,
     origin: gridOrigin(el),
@@ -144,7 +147,7 @@ export const vGridAnchor: ObjectDirective<HTMLElement, GridAnchor> = {
   },
   updated(el, { value, oldValue }) {
     anchors.set(el, value);
-    if (value.align !== oldValue?.align || value.fit !== oldValue?.fit || value.point?.x !== oldValue?.point?.x || value.point?.y !== oldValue?.point?.y) {
+    if (value.beside !== oldValue?.beside || value.align !== oldValue?.align || value.fit !== oldValue?.fit || value.point?.x !== oldValue?.point?.x || value.point?.y !== oldValue?.point?.y) {
       place(el);
     }
   },

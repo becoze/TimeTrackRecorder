@@ -186,6 +186,20 @@ describe("v-grid-anchor", () => {
     expect([pop.style.width, pop.style.minHeight]).toEqual(["272px", "152px"]); // 270 × 150 rounded up, not 240 × 128
   });
 
+  test("a menu outside the scroller follows the clock card when Home resizes", () => {
+    const page = fake({ width: 1280, height: 800 });
+    const clock = fake({ width: 320, height: 464 }, { left: 944, top: 48 });
+    const menu = fake({ width: 288, height: 416 }, { left: 0, top: 0 }, page);
+    const opts = binding<GridAnchor>({ align: "centre", beside: asEl(clock) });
+    vGridAnchor.mounted?.(asEl(menu), opts, null as never, null);
+    expect([menu.style.left, menu.style.top]).toEqual(["640px", "64px"]);
+    clock.at.left = 816;
+    clock.content.height = 96;
+    resizeListeners[0]();
+    expect([menu.style.left, menu.style.top]).toEqual(["512px", "64px"]);
+    vGridAnchor.unmounted?.(asEl(menu), opts, null as never, null);
+  });
+
   test("a click point anchors it, framed by the wrapper", () => {
     const { pop } = setup({ align: "start", point: { x: 10, y: 5 } });
     // Point (1110, 106): left line 1104, top line 128.

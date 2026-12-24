@@ -188,6 +188,28 @@ describe("Review's insertable groups (CQ-2.2d)", () => {
     const g = await openGroup();
     await useGroupTemplates().create(); // empty: not offered
     await useGroupMembers().addPomodoro([blank(0), blank(60)]);
-    expect(await useGroupTemplates().insertable()).toEqual([{ id: g.id, name: "untitled", span: expect.any(String) }]);
+    expect(await useGroupTemplates().insertable()).toEqual([{
+      id: g.id, name: "untitled", span: "1h 30m",
+      swatches: Array(2).fill({ colour: "#123456", duration: 30 }),
+    }]);
+  });
+
+  test("short plans show minutes and the first three colours in time order", async () => {
+    const g = await openGroup();
+    const rows = [
+      { ...blank(20), duration_min: 15, colour: "#cc0000" },
+      { ...blank(0), duration_min: 5, colour: "#336699" },
+      { ...blank(35), duration_min: 5, colour: "#777777" },
+      { ...blank(5), duration_min: 15, colour: "#008800" },
+    ];
+    await useGroupMembers().addPomodoro(rows);
+    expect(await useGroupTemplates().insertable()).toEqual([{
+      id: g.id, name: "untitled", span: "40m",
+      swatches: [
+        { colour: "#336699", duration: 5 },
+        { colour: "#008800", duration: 15 },
+        { colour: "#cc0000", duration: 15 },
+      ],
+    }]);
   });
 });

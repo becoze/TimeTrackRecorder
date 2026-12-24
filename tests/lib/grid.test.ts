@@ -3,6 +3,21 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { GAP_PX, GRID_PX, lineAtOrBefore, placePopup, snapDown, stretchToSlot, unscaled } from "../../src/lib/layout/grid";
 
+test("a clock menu sits left of the card, clear of both buttons even near the window edge", () => {
+  const options = {
+    anchor: { left: 960, top: 56, right: 1264, bottom: 152 },
+    frame: { left: 0, top: 0, right: 1280, bottom: 800 },
+    size: { width: 320, height: 531 }, origin: { x: 0, y: 0 },
+    align: "beside" as const,
+  };
+  expect(placePopup(options)).toEqual({ left: 624, top: 64, right: 944, bottom: 608 });
+  const narrow = placePopup({ ...options, anchor: { left: 8, top: 56, right: 368, bottom: 152 },
+    frame: { ...options.frame, right: 384 } });
+  expect(narrow.top).toBe(160);
+  expect(narrow.left).toBeGreaterThanOrEqual(0);
+  expect(narrow.right).toBeLessThanOrEqual(384);
+});
+
 describe("snapDown", () => {
   test("rounds down to the line at or before", () => {
     expect([0, 15, 16, 17, 703, 704].map((px) => snapDown(px))).toEqual([0, 0, 16, 16, 688, 704]);

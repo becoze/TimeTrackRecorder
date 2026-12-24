@@ -22,6 +22,41 @@
   --color-mark: var(--red); /* focus ring, active-tab bar, active icon */
   --color-zebra: var(--base); /* zebra rows and row hover (blueprint §13 row 5) */
 
+  /* Home clock artwork. Activity colours come from the activities. */
+  --clock-type: var(--white);
+  --clock-track: #e8ebe6;
+  --clock-flap: #292c28;
+  --clock-seam: #090a09;
+  --clock-inactive: #9ba09a;
+  --clock-tide: #e6f6ed;
+  --clock-swell: #95e1c9;
+  --clock-wave: #2ca58f;
+  --clock-teal: #103f3c;
+  --clock-sun: #ef4b24;
+  --clock-needle: #bf3816;
+  --clock-orbit: #202420;
+  --clock-orbit-track: #454c45;
+  --clock-space: #1b201d;
+  --clock-orbit-line: #505851;
+  --clock-star: #a6c0b5;
+  --clock-planet: #ff6046;
+  --clock-amber: #ffc15b;
+  --clock-display: #1e1e1c;
+  --clock-edge: #4c483e;
+  --clock-dim: #413829;
+  --clock-vent: #514332;
+  --clock-vent-small: #946934;
+  --clock-vinyl: #222326;
+  --clock-groove: #48494a;
+  --clock-ridge: #5e5f60;
+  --clock-glint: #83827e;
+  --clock-label: #c43123;
+  --clock-label-ring: #ff8c67;
+  --clock-label-mark: #ffb899;
+  --clock-spindle: #c1beb2;
+  --clock-arm: #e7e4da;
+  --clock-arm-edge: #101112;
+
   --font-sans: "Inter", system-ui, sans-serif;
   --font-mono: "Cascadia Code", "Consolas", monospace;
 

@@ -9,10 +9,18 @@ import {
 import type { GroupTemplate } from "../lib/models/types";
 import { groupSpanMinutes } from "../lib/timeline/planMath";
 import { formatRelStamp } from "../lib/timeline/relAxis";
+import { formatDuration } from "../lib/review/daySummary";
 import { listStore } from "./listStore";
 import { withOrder } from "../lib/layout/listOrder";
 import { clearHistory, groupHistory } from "./canvasHistory";
 import { endSession } from "./positionSession";
+
+export interface InsertableGroup {
+  id: number;
+  name: string;
+  span: string;
+  swatches: { colour: string; duration: number }[];
+}
 
 const {
   rows: groups,
@@ -67,12 +75,16 @@ export function useGroupTemplates() {
   }
 
   /** Groups that can be inserted on Home (live, with members) and their span label; members read fresh. */
-  async function insertable(): Promise<{ id: number; name: string; span: string }[]> {
+  async function insertable(): Promise<InsertableGroup[]> {
     const [, members] = await Promise.all([load(), listAllLiveMembers()]);
     return groups.value.flatMap((g) => {
       const own = members.filter((m) => m.group_id === g.id);
       if (own.length === 0) return [];
-      return [{ id: g.id, name: g.name, span: formatRelStamp(groupSpanMinutes(own)) }];
+      const swatches = own.sort((a, b) => a.offset_min - b.offset_min).slice(0, 3)
+        .map(m => ({ colour: m.colour, duration: Math.max(1, m.duration_min) }));
+      const minutes = groupSpanMinutes(own);
+      const span = minutes < 60 ? formatDuration(minutes) : formatRelStamp(minutes);
+      return [{ id: g.id, name: g.name, span, swatches }];
     });
   }
 
