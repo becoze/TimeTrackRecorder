@@ -7,7 +7,9 @@ import { gapGhosts, whereNow, type GapGhost, type GapRow, type GapStation } from
 import { paintGapDots, type GapDots } from "../lib/timeline/canvasKit/gapDots";
 import { GHOST_DIM, pathLength } from "../lib/timeline/canvasKit/joinGhosts";
 import { stationX } from "../lib/timeline/canvasKit/laneGeometry";
-import { DOT_RADIUS, RING_STROKE_W } from "../lib/timeline/canvasKit/metrics";
+import { DOT_RADIUS } from "../lib/timeline/canvasKit/metrics";
+import { RING_R } from "../lib/timeline/canvasKit/stationLooks";
+import { NOW_LINE_WIDTH } from "../lib/timeline/nowCluster";
 import { paintTimePill, type PaintFrame } from "../lib/timeline/canvasKit/paintPasses";
 import { bendCentreY, distanceToPath, linePath, type Pt } from "../lib/timeline/linePath";
 import { SPRING_LABEL_OPEN } from "../lib/timeline/spring";
@@ -43,9 +45,9 @@ interface Live {
   pts: Pt[];
 }
 
-/** The least that shows between a ghost's two rings, px (Q6). */
-const MIN_SHOWN_PX = 16;
-const RINGS_PX = 2 * (DOT_RADIUS + RING_STROKE_W / 2);
+/** Leave 8 clear pixels to the near edge of Now, or 16 between two station rings. */
+const MIN_TO_NOW_PX = RING_R + 8 + NOW_LINE_WIDTH / 2;
+const MIN_BETWEEN_STATIONS_PX = 2 * RING_R + 16;
 /** A press or a pointer this near a ghost's path is on it, px. */
 const REACH_PX = 8;
 
@@ -76,8 +78,9 @@ export function createGapGhosts(host: GapGhostsHost) {
   function offers(dayH: number): Live[] {
     const limitMin = host.source.limitMin();
     if (limitMin <= 0) return []; // off: no activity is read
-    const all = gapGhosts(host.rows(), host.now(), limitMin);
-    const tooShort = (g: GapGhost) => g.first && pathLength(pathOf(g, dayH)) - RINGS_PX < MIN_SHOWN_PX;
+    const all = gapGhosts(host.rows(), host.now(), limitMin, "canvas");
+    const tooShort = (g: GapGhost) =>
+      g.first && pathLength(pathOf(g, dayH)) < (g.to.id == null ? MIN_TO_NOW_PX : MIN_BETWEEN_STATIONS_PX);
     const closed = new Set(all.filter((g) => tooShort(g) || busy(g.from) || busy(g.to)).map((g) => g.gap));
     return all.map((ghost, i) => {
       const before = all.slice(0, i).filter((g) => g.gap === ghost.gap);

@@ -5,6 +5,8 @@ import type { ArrowHead } from "./doingPaint/types";
 
 export type NowMarkOffset = 0;
 
+export const NOW_LINE_WIDTH = 2;
+
 /**
  * The room the now line leaves at a Doing head: it stops 3px short of all the head has within 2px
  * above or below the line. A straight head's gap is 10.5px each side (V3.2 T51 Q10); a turned one's
@@ -42,7 +44,7 @@ export function paintNowLine(
 ) {
   const { cssW, nowY, color } = opts;
   ctx.strokeStyle = color;
-  ctx.lineWidth = 2;
+  ctx.lineWidth = NOW_LINE_WIDTH;
   ctx.beginPath();
   for (const [a, b] of nowLineSegments(AXIS_WIDTH, cssW, opts.heads.map(nowLineGap))) {
     ctx.moveTo(a, nowY);

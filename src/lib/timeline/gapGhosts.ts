@@ -41,7 +41,7 @@ export interface GapGhost {
   to: GapStation;
 }
 
-/** The shortest gap offered, minutes (Q6). */
+/** The minimum in the list and between two stations on the canvas, minutes. */
 const MIN_GAP_MIN = 5;
 /** Ghosts in one gap (Q2). */
 const MAX_GHOSTS = 3;
@@ -99,9 +99,10 @@ function runsAlong({ from, to }: Pair, recorded: Occupant[]): boolean {
 }
 
 /** The gap after `before`, up to `after`, or to now when nothing follows. */
-function ghostsBetween(before: Stretch, after: Stretch | undefined, now: number, limitMin: number): GapGhost[] {
+function ghostsBetween(before: Stretch, after: Stretch | undefined, now: number, limitMin: number, minToNow: number): GapGhost[] {
   const open = (after?.start ?? now) - before.end;
-  if (open < MIN_GAP_MIN - EPS || open > limitMin + EPS) return [];
+  const minimum = after ? MIN_GAP_MIN : minToNow;
+  if (open <= 0 || open < minimum - EPS || open > limitMin + EPS) return [];
   // At least half of a ghost is empty time, and all of it fits the limit (Q17).
   const spare = Math.min(open, limitMin - open) + EPS;
   const ends = places(before.rows.map(endOf).filter((s) => before.end - s.abs <= spare));
@@ -141,9 +142,10 @@ export function whereNow(ghost: GapGhost, rows: GapRow[]): GapGhost {
   return { ...ghost, key: keyOf(from, to, ghost.first), from, to };
 }
 
-/** Every gap's ghosts, for gaps from 5 minutes to `limitMin` (0 = none, Q7), up to `now` (absolute minutes). */
-export function gapGhosts(rows: GapRow[], now: number, limitMin: number): GapGhost[] {
+/** Only the canvas measures the gap to Now in pixels. A zero limit switches off both surfaces. */
+export function gapGhosts(rows: GapRow[], now: number, limitMin: number, surface: "list" | "canvas" = "list"): GapGhost[] {
   if (limitMin <= 0) return [];
   const parts = stretches(rows.filter((r) => r.span.startAbs <= now));
-  return parts.flatMap((before, i) => ghostsBetween(before, parts[i + 1], now, limitMin));
+  const minToNow = surface === "canvas" ? 0 : MIN_GAP_MIN;
+  return parts.flatMap((before, i) => ghostsBetween(before, parts[i + 1], now, limitMin, minToNow));
 }

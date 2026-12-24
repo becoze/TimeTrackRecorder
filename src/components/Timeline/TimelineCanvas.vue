@@ -523,7 +523,9 @@ const shell = useCanvasShell<ActivityObject>({
       return ao ? { startAt: ao.start_at, endAt: ao.end_at } : null;
     },
     create: ({ from, to }) => {
-      const end_at = to.at ?? encodeAbsSpan(from.abs, Math.floor(to.abs)).end_at;
+      // At high zoom a gap can fit within a minute. Keep seconds if rounding would reverse it or make a Dot.
+      const minute = Math.floor(to.abs);
+      const end_at = to.at ?? (minute - from.abs < 1 / 60 ? new Date().toISOString() : encodeAbsSpan(from.abs, minute).end_at);
       return create({ start_at: from.at, end_at, start_col: from.col, start_slot: from.slot, end_col: to.col, end_slot: to.slot }, { joined: true });
     },
   },

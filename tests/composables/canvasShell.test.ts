@@ -2185,6 +2185,43 @@ describe("gap ghosts (V3.4 T80)", () => {
     expect([gap(17), gap(18)]).toEqual([0, 3]); // 35.4 and 37.5 px, less two rings of 9.75
   });
 
+  test("the ghost to Now becomes clickable at 8 clear pixels and leaves the station selectable", async () => {
+    const end = 156;
+    let now = end + 8.99;
+    const s = mountHome([{ ...A, end }], { nowAbs: () => now });
+    const point = y(end) + 16;
+    expect(dots(s)).toBe(0);
+    s.scroll.move(X, point);
+    expect(s.scroll.el.style.cursor).not.toBe("pointer");
+    now = end + 9; // 18.75 px, less 9.75 for the ring and 1 for the Now stroke
+    expect(dots(s)).toBeGreaterThan(0);
+    s.scroll.move(X, point);
+    expect(s.scroll.el.style.cursor).toBe("pointer");
+    s.scroll.down(X, y(end));
+    await s.scroll.up(X, y(end));
+    await flush();
+    expect(s.clicked).toEqual([]);
+    expect(s.calls).toContain("select:1");
+    s.scroll.down(X, point);
+    await s.scroll.up(X, point);
+    await flush();
+    expect(s.clicked).toEqual(["end-1 > null"]);
+    expect(s.created).toEqual([]);
+  });
+
+  test("zoom can reveal a three-minute gap to Now on the canvas alone", async () => {
+    const s = mountHome([A], {
+      nowAbs: () => A.end + 3,
+      contentYAtAbs: (m) => y(A.end) + (m - A.end) * 6.3,
+    });
+    expect(dots(s)).toBeGreaterThan(0);
+    expect(s.shell.listGaps(0)).toEqual([]);
+    s.scroll.down(X, y(A.end) + 16);
+    await s.scroll.up(X, y(A.end) + 16);
+    await flush();
+    expect(s.clicked).toEqual(["end-1 > null"]);
+  });
+
   test("Q10: hidden while a drag moves, not on a mere press; back after it", async () => {
     const s = mountHome();
     s.scroll.down(X, y(130));

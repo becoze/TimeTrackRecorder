@@ -91,6 +91,16 @@ describe("the second and third: further out (Q1, Q2, Q17, Q18)", () => {
 });
 
 describe("up to now (Q4, Q19)", () => {
+  test("only an empty stretch ending at Now can be shorter than five minutes on the canvas", () => {
+    const rows = [row(1, "09:00-10:00"), row(2, "10:03-11:00")];
+    const canvas = (now: string, limit = 60) => gapGhosts(rows, hm(now), limit, "canvas");
+    expect(canvas("10:59")).toEqual([]);
+    expect(canvas("11:00")).toEqual([]);
+    expect(read(canvas("11:03"))).toEqual(["11:00/0 > 11:03/0 *"]);
+    expect(canvas("11:03", 0)).toEqual([]);
+    expect(canvas("12:01")).toEqual([]);
+  });
+
   test("straight down from the last end; its time is not saved yet", () => {
     const ghosts = gapGhosts([row(1, "09:00-10:00", 2, 1)], hm("11:00") + 0.5, 240);
     expect(read(ghosts)).toEqual(["10:00/2 > 11:01/2 *"]);
