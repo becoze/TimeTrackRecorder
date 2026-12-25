@@ -37,7 +37,7 @@ const extraFilter = computed(() => {
   if (key == null || groups.value.some((cat) => cat.key === key)) return null;
   if (key === "uncategorized") return "Uncategorized";
   if (typeof key === "number") return categories.value.find((c) => c.id === key)?.name || "Category";
-  return key.slice(6) || "Untitled";
+  return key.name || "Untitled";
 });
 const detailLabel = computed(() => expanded.value ? "Hide category details" : "Show category details");
 </script>

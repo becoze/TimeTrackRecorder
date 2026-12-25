@@ -12,38 +12,58 @@ import { useToasts } from "../../composables/useToasts";
 import { datePickerMotionCssVars } from "../../lib/motion/pickerMotion";
 import { arcClip } from "../../lib/review/dayDial";
 import { formatDuration, sharePercent } from "../../lib/review/daySummary";
-import { goalLaps, trackingDays, trackingOptions, type TrackingTab } from "../../lib/review/trackingCalendar";
-import { addMonths, monthGrid, monthLabel, partsOf, spokenDate, todayIso } from "../../lib/time/datePicker";
+import { nameModes } from "../../lib/review/homeFilter";
+import { calendarChoice, goalProgress, trackingDays, trackingOptions, type TrackingDay, type TrackingSettings, type TrackingTab } from "../../lib/review/trackingCalendar";
+import { addMonths, keyDate, monthGrid, monthLabel, partsOf, spokenDate, todayIso } from "../../lib/time/datePicker";
 import { MINUTES_PER_DAY } from "../../lib/timeline/timeMath";
 import Chevron from "../ui/Chevron.vue";
 import DeleteButton from "../ui/DeleteButton.vue";
 import Icon from "../ui/Icon.vue";
-import ListPicker from "../ui/ListPicker.vue";
+import AoMark from "../ui/AoMark.vue";
+import TrackingEditor from "./TrackingEditor.vue";
+import TrackingDetails from "./TrackingDetails.vue";
 
 const { activities } = useActivities();
 const { flat } = useCategories();
 const { effectiveReduce } = useReduceMotion();
 const dateMotion = datePickerMotionCssVars();
-const { now, filter } = useHomeReview();
+const { now, filter, reviewPosition } = useHomeReview();
 const { animateJumpToDate } = useTimelineViewport();
 const { book, current, switchTab, addTab, updateTab, removeTab } = useTrackingCalendars();
 const { show } = useToasts();
-const options = computed(() => trackingOptions(flat.value, activities.value));
-const byKey = computed(() => new Map(options.value.map((option) => [option.key, option])));
-const choice = computed(() => byKey.value.get(current.value.key));
+const tags = computed(() => trackingOptions(flat.value));
+const choice = computed(() => calendarChoice(current.value, tags.value));
+const { inspecting } = reviewPosition;
+const today = computed(() => todayIso(now.value));
+const todayText = computed(() => now.value.toLocaleDateString("en-GB", { day: "numeric", month: "short" }).replace("Sept", "Sep"));
 const dateParts = computed(() => partsOf(current.value.month));
 const tabBar = ref<HTMLElement | null>(null);
 const panel = ref<"new" | "edit" | "saved" | "year" | null>(null);
 
-function label(key: string) {
-  return byKey.value.get(key)?.label ?? (key.startsWith("topic:") ? key.slice(6) || "Untitled" : "Missing category");
+function label(tab: TrackingTab) {
+  return calendarChoice(tab, tags.value)?.label ?? "Missing tag";
+}
+
+function description(tab: TrackingTab) {
+  const text = label(tab);
+  if (tab.key.startsWith("topic:")) return nameModes.find(mode => mode.value === tab.mode)!.label + " · " + text;
+  return tab.key.startsWith("category:") ? "Tag · " + text : text;
+}
+
+function target(tab: TrackingTab) {
+  return tab.measure === "count" ? tab.countGoal : tab.goal;
+}
+
+function amount(value: number, tab = current.value) {
+  if (tab.measure === "duration") return formatDuration(value);
+  return value + (value === 1 ? " activity" : " activities");
 }
 
 function title(tab: TrackingTab) {
-  return `${label(tab.key)} · ${formatDuration(tab.goal)} · ${monthLabel(tab.month)}`;
+  return `${description(tab)} · ${amount(target(tab), tab)} · ${monthLabel(tab.month)}`;
 }
 
-watch([() => book.value.active, tabBar], () => {
+function revealTab() {
   const bar = tabBar.value;
   const tab = bar?.querySelector<HTMLElement>("[aria-pressed=true]");
   if (!bar || !tab) return;
@@ -51,7 +71,15 @@ watch([() => book.value.active, tabBar], () => {
   else if (tab.offsetLeft + tab.offsetWidth > bar.scrollLeft + bar.clientWidth) {
     bar.scrollLeft = tab.offsetLeft + tab.offsetWidth - bar.clientWidth;
   }
-}, { flush: "post" });
+}
+
+watch([() => book.value.active, () => current.value.key], revealTab, { flush: "post" });
+watch(tabBar, (bar, _, cleanup) => {
+  if (!bar) return;
+  const resize = new ResizeObserver(revealTab);
+  resize.observe(bar);
+  cleanup(() => resize.disconnect());
+});
 
 async function save(action: Promise<void>, deleted?: string) {
   panel.value = null;
@@ -63,24 +91,16 @@ async function save(action: Promise<void>, deleted?: string) {
   }
 }
 
-const key = ref("all");
-const hours = ref(0);
-const minutes = ref(0);
-const goal = computed(() => hours.value * 60 + minutes.value);
-const validGoal = computed(() => Number.isInteger(goal.value) && goal.value > 0 && goal.value <= MINUTES_PER_DAY);
-
-function edit(adding: boolean) {
-  const tab = current.value;
-  key.value = adding ? "all" : tab.key;
-  hours.value = adding ? 1 : Math.floor(tab.goal / 60);
-  minutes.value = adding ? 0 : tab.goal % 60;
-  panel.value = adding ? "new" : "edit";
+function submit(values: TrackingSettings) {
+  if (panel.value === "new") {
+    inspecting.value = false;
+    void save(addTab(values));
+  } else void save(updateTab(values));
 }
 
-function submit() {
-  if (!validGoal.value || !byKey.value.has(key.value)) return;
-  const values = { key: key.value, goal: goal.value };
-  void save(panel.value === "new" ? addTab(values.key, values.goal) : updateTab(values));
+function dismiss() {
+  if (panel.value) panel.value = null;
+  else inspecting.value = false;
 }
 
 const year = ref(0);
@@ -102,15 +122,42 @@ function goMonth(month: string) {
 }
 
 const days = computed(() => choice.value
-  ? trackingDays(activities.value, current.value.month, choice.value.filter, now.value)
-  : new Map<string, { minutes: number; first: number }>());
+  ? trackingDays(activities.value, current.value.month, choice.value.filter, now.value, current.value.selected)
+  : new Map<string, TrackingDay>());
+const inspected = computed(() => days.value.get(current.value.selected ?? ""));
+const goal = computed(() => target(current.value));
 
-function pickDay(iso: string) {
-  if (!choice.value) return;
-  const first = days.value.get(iso)?.first;
+function measured(day?: TrackingDay) {
+  return (current.value.measure === "count" ? day?.count : day?.minutes) ?? 0;
+}
+
+function inspect(iso: string) {
+  inspecting.value = true;
+  if (current.value.selected !== iso) void save(updateTab({ selected: iso }));
+}
+
+function goToday() {
+  const month = today.value.slice(0, 7) + "-01";
+  pageDirection.value = month > current.value.month ? 1 : -1;
+  void save(updateTab({ month, selected: today.value }));
+}
+
+function navigate() {
+  const iso = current.value.selected;
+  if (!choice.value || !iso) return;
   filter.value = choice.value.filter;
-  animateJumpToDate(iso, first ?? MINUTES_PER_DAY / 2);
-  void save(updateTab({ selected: iso }));
+  animateJumpToDate(iso, inspected.value?.first ?? MINUTES_PER_DAY / 2);
+}
+
+const grid = ref<HTMLElement | null>(null);
+function moveFocus(event: KeyboardEvent, iso: string) {
+  const next = keyDate(iso, event.key);
+  if (!next) return;
+  event.preventDefault();
+  if (next.length !== 10 || next < "1000-01-01") return;
+  const month = next.slice(0, 7) + "-01";
+  if (current.value.month !== month) goMonth(month);
+  void nextTick(() => grid.value?.querySelector<HTMLElement>(`[data-date="${next}"]`)?.focus());
 }
 
 function lapClip(progress: number, lap: number) {
@@ -118,27 +165,24 @@ function lapClip(progress: number, lap: number) {
   return arcClip(0, progress * MINUTES_PER_DAY, outer - 5, outer);
 }
 const rings = [0, 1, 2].map((i) => lapClip(1, i));
-const cells = computed(() => {
-  const tab = current.value;
-  return monthGrid(tab.month, tab.selected ?? "", todayIso(now.value)).flatMap((week, row) =>
-    week.flatMap((cell, column) => {
-      const { iso, day } = cell;
-      if (!iso || !day) return [];
-      const stats = days.value.get(iso);
-      const total = stats?.minutes ?? 0;
-      const laps = goalLaps(total, tab.goal).map((lap, i) => lap < 1 ? lapClip(lap, i) : rings[i]);
-      const progress = stats
-        ? `${formatDuration(total)} of ${formatDuration(tab.goal)} · ${sharePercent(total, tab.goal)}%`
-        : "No matches";
-      const tip = `${spokenDate(iso)} · ${label(tab.key)} · ${progress}`;
-      const count = total > tab.goal * 3 ? Math.floor(total / tab.goal) : null;
-      return [{ iso, day, row, column: column + 1, laps, count, tip, today: cell.today }];
-    }),
-  );
-});
+function cellStats(iso: string) {
+  const stats = days.value.get(iso);
+  const total = measured(stats);
+  const progress = goalProgress(total, goal.value, current.value.measure);
+  const laps = progress.laps.map((lap, i) => lap < 1 ? lapClip(lap, i) : rings[i]);
+  const tip = `${amount(total)} · ${sharePercent(total, goal.value)}%`;
+  return { stats, laps, tip, extra: progress.extra, turn: progress.turn };
+}
 
+const cells = computed(() =>
+  monthGrid(current.value.month, current.value.selected ?? "", today.value).flatMap((week, row) =>
+    week.flatMap(({ iso, day, today: isToday }, column) => iso && day
+      ? [{ iso, day, row, column: column + 1, today: isToday, ...cellStats(iso) }] : []),
+  ),
+);
 const weeks = computed(() => (cells.value[cells.value.length - 1]?.row ?? 0) + 1);
 const selection = computed(() => cells.value.find((cell) => cell.iso === current.value.selected));
+const entryDay = computed(() => selection.value ?? cells.value.find(cell => cell.today) ?? cells.value[0]);
 </script>
 
 <template>
@@ -147,7 +191,7 @@ const selection = computed(() => cells.value.find((cell) => cell.iso === current
     aria-label="Tracking calendar"
     :class="{ still: effectiveReduce }"
     :style="[dateMotion, { '--tracking-colour': choice?.swatch ?? 'var(--color-mark)' }]"
-    @keydown.esc="panel = null"
+    @keydown.esc.stop="dismiss"
   >
     <div class="tools">
       <div ref="tabBar" class="tabs" role="group" aria-label="Saved calendars">
@@ -159,9 +203,9 @@ const selection = computed(() => cells.value.find((cell) => cell.iso === current
           :aria-label="title(tab)"
           :aria-pressed="index === book.active"
           @click="save(switchTab(index))"
-        >{{ label(tab.key) }}</button>
+        >{{ label(tab) }}</button>
       </div>
-      <button type="button" class="icon-btn" aria-label="New calendar" title="New calendar" @click="edit(true)">
+      <button type="button" class="icon-btn" aria-label="New calendar" title="New calendar" @click="panel = 'new'">
         <Icon name="plus" />
       </button>
       <button
@@ -182,35 +226,25 @@ const selection = computed(() => cells.value.find((cell) => cell.iso === current
           <div v-if="panel === 'saved'" class="saved">
             <div v-for="(tab, index) in book.tabs" :key="index" class="tools">
               <button type="button" :title="title(tab)" :aria-pressed="index === book.active" @click="save(switchTab(index))">
-                <strong>{{ label(tab.key) }}</strong>
-                <span>{{ formatDuration(tab.goal) }} · {{ monthLabel(tab.month) }}</span>
+                <strong>{{ description(tab) }}</strong>
+                <span>{{ amount(target(tab), tab) }} · {{ monthLabel(tab.month) }}</span>
               </button>
               <DeleteButton
                 v-if="book.tabs.length > 1"
-                :label="'Delete calendar ' + label(tab.key)"
+                :label="'Delete calendar ' + label(tab)"
                 align="end"
                 @confirm="save(removeTab(index), 'Calendar · ' + title(tab))"
               />
             </div>
           </div>
 
-          <form v-else-if="panel === 'edit' || panel === 'new'" class="editor" @submit.prevent="submit">
-            <strong>{{ panel === "new" ? "New calendar" : "Edit calendar" }}</strong>
-            <span>Category or activity</span>
-            <ListPicker label="Category or activity" :options="options" :prompt="label(key)" @pick="key = $event" />
-            <span>Daily goal</span>
-            <div class="duration">
-              <label><input v-model.number="hours" type="number" required min="0" max="24" />hours</label>
-              <label><input v-model.number="minutes" type="number" required min="0" max="59" />min</label>
-            </div>
-            <small v-if="!validGoal">Choose 1 minute to 24 hours.</small>
-            <div class="tools">
-              <button type="button" class="btn" @click="panel = null">Cancel</button>
-              <button type="submit" class="btn primary" :disabled="!validGoal || !byKey.has(key)">
-                {{ panel === "new" ? "Add calendar" : "Save" }}
-              </button>
-            </div>
-          </form>
+          <TrackingEditor
+            v-else-if="panel === 'edit' || panel === 'new'"
+            :initial="panel === 'edit' ? current : undefined"
+            :tags="tags"
+            @save="submit"
+            @cancel="panel = null"
+          />
 
           <template v-else-if="panel === 'year'">
             <div class="tools year">
@@ -236,9 +270,12 @@ const selection = computed(() => cells.value.find((cell) => cell.iso === current
           </template>
 
           <template v-else>
-            <button type="button" class="edit" :aria-label="'Edit calendar ' + title(current)" title="Change activity or daily goal" @click="edit(false)">
-              <Icon name="filter" />{{ formatDuration(current.goal) }}<Icon name="pen" />
-            </button>
+            <div class="tools">
+              <button type="button" class="edit" :aria-label="'Edit calendar ' + title(current)" title="Change filter or daily goal" @click="panel = 'edit'">
+                <Icon name="filter" /><span>{{ amount(goal) }}</span><Icon name="pen" />
+              </button>
+              <button type="button" class="btn today" @click="goToday">Today · {{ todayText }}</button>
+            </div>
             <div class="tools month">
               <button type="button" class="icon-btn" title="Previous month" aria-label="Previous month" :disabled="current.month === '1000-01-01'" @click="goMonth(addMonths(current.month, -1))">
                 <Chevron dir="left" />
@@ -250,37 +287,44 @@ const selection = computed(() => cells.value.find((cell) => cell.iso === current
             </div>
             <div v-if="!choice" class="unavailable">
               <p>Filter unavailable</p>
-              <button class="btn" type="button" @click="edit(false)">Change filter</button>
+              <button class="btn" type="button" @click="panel = 'edit'">Change filter</button>
             </div>
             <Transition v-else name="calendar-month" :css="!effectiveReduce">
-              <div :key="current.month" class="days" :style="{ '--direction': pageDirection }">
-                <div
-                  v-if="selection"
-                  class="day-mark"
-                  aria-hidden="true"
-                  :style="{ '--column': selection.column - 1, '--row': selection.row }"
-                />
+              <div ref="grid" :key="current.month" class="days" :style="{ '--direction': pageDirection }">
                 <span v-for="day in ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su']" :key="day" aria-hidden="true">{{ day }}</span>
                 <button
                   v-for="cell in cells"
                   :key="cell.iso"
                   type="button"
                   class="day"
-                  :title="cell.tip"
-                  :aria-label="cell.tip"
+                  :data-date="cell.iso"
+                  :tabindex="entryDay.iso === cell.iso ? 0 : -1"
+                  :aria-label="spokenDate(cell.iso) + ' · ' + cell.tip"
                   :aria-pressed="current.selected === cell.iso"
                   :aria-current="cell.today ? 'date' : undefined"
                   :style="{ gridColumn: cell.column }"
-                  @click="pickDay(cell.iso)"
+                  @click="inspect(cell.iso)"
+                  @dblclick="navigate"
+                  @keydown="moveFocus($event, cell.iso)"
                 >
                   <span class="disc" aria-hidden="true">
                     <template v-for="(clip, i) in cell.laps" :key="i">
                       <i v-if="clip !== rings[i]" class="track" :style="{ clipPath: rings[i] }" />
                       <i :style="{ clipPath: clip }" />
                     </template>
+                    <span
+                      v-if="cell.stats?.doing.length"
+                      class="runner"
+                      :style="{ transform: 'rotate(' + cell.turn + 'turn)', '--radius': (31.5 + Math.max(0, cell.laps.length - 1) * 7) + '%' }"
+                    >
+                      <AoMark head kind="doing" :size="12" colour="var(--tracking-colour)" />
+                    </span>
                   </span>
-                  <b :class="{ recorded: cell.laps.length }">{{ cell.day }}</b>
-                  <small v-if="cell.count" aria-hidden="true">{{ cell.count }}&times;</small>
+                  <i v-if="cell.stats?.incoming.length" class="incoming" aria-hidden="true" />
+                  <i v-if="cell.stats?.outgoing.length" class="outgoing" aria-hidden="true" />
+                  <b :class="{ recorded: cell.stats }">{{ cell.day }}</b>
+                  <small v-if="cell.extra" aria-hidden="true">{{ cell.extra }}</small>
+                  <span class="tip surface-float" :class="{ start: cell.column <= 2, end: cell.column >= 6 }" aria-hidden="true">{{ cell.tip }}</span>
                 </button>
               </div>
             </Transition>
@@ -289,6 +333,19 @@ const selection = computed(() => cells.value.find((cell) => cell.iso === current
       </Transition>
     </div>
   </section>
+  <TrackingDetails
+    v-if="inspecting && choice && !panel"
+    :date="current.selected"
+    :label="description(current)"
+    :day="inspected"
+    :counting="current.measure === 'count'"
+    :amount="amount(measured(inspected))"
+    :value="measured(inspected)"
+    :goal="goal"
+    :target="amount(goal)"
+    @navigate="navigate"
+    @close="inspecting = false"
+  />
 </template>
 
 <style scoped src="../../styles/shared/card.css"></style>
@@ -310,7 +367,8 @@ const selection = computed(() => cells.value.find((cell) => cell.iso === current
 /* The tabs stay put. Reserve the visible month's space even when the form is shorter,
    so the scroll position at the bottom of Review survives opening and closing it. */
 .pages {
-  --cell-size: clamp(var(--u-4), 14cqi, calc(6 * var(--unit)));
+  --cell-size: clamp(calc(6 * var(--unit)), round(nearest, 16cqi, var(--unit)), calc(7 * var(--unit)));
+  --diameter: min(86%, calc(var(--cell-size) - var(--u-2)));
   --weekday-height: var(--u-3);
   --row-height: var(--u-4);
   min-height: calc(2 * (var(--row-height) + var(--u-1)) + var(--weekday-height) + var(--weeks) * var(--cell-size));
@@ -329,7 +387,7 @@ const selection = computed(() => cells.value.find((cell) => cell.iso === current
   --info-travel: 0px;
 }
 
-.tools, .tabs, .edit, .duration, .duration label {
+.tools, .tabs, .edit {
   display: flex;
   align-items: center;
   gap: var(--u-1);
@@ -407,24 +465,7 @@ const selection = computed(() => cells.value.find((cell) => cell.iso === current
   opacity: 0;
 }
 .calendar-month-leave-active { display: none; }
-.day-mark {
-  position: absolute;
-  z-index: 1;
-  top: var(--weekday-height);
-  left: 0;
-  width: calc(100% / 7);
-  height: var(--cell-size);
-  display: grid;
-  place-items: center;
-  pointer-events: none;
-  transform: translate(calc(var(--column) * 100%), calc(var(--row) * 100%));
-  transition: transform var(--dp-slide-ms) var(--dp-slide-ease);
-}
-.day-mark::before {
-  content: "";
-  background: var(--color-accent);
-}
-.still .day-mark, .still :deep(.chev-icon) { transition: none; }
+.still :deep(.chev-icon) { transition: none; }
 .tracking-calendar .day {
   position: relative;
   display: grid;
@@ -436,16 +477,15 @@ const selection = computed(() => cells.value.find((cell) => cell.iso === current
   position: relative;
   z-index: 2;
   font-weight: 400;
-}
-.day b, .day-mark::before {
   display: grid;
   place-items: center;
-  width: min(55%, calc(var(--cell-size) * .54), var(--u-3));
+  width: calc(var(--diameter) * .52);
   aspect-ratio: 1;
   border-radius: 50%;
 }
 .day .recorded { font-weight: 700; color: var(--color-text); }
 .day[aria-pressed=true] b {
+  background: var(--color-accent);
   color: var(--color-on-accent);
   font-weight: 700;
 }
@@ -453,7 +493,7 @@ const selection = computed(() => cells.value.find((cell) => cell.iso === current
   position: absolute;
   inset: 0;
   margin: auto;
-  width: min(100%, var(--cell-size));
+  width: var(--diameter);
   aspect-ratio: 1;
   pointer-events: none;
 }
@@ -465,13 +505,67 @@ const selection = computed(() => cells.value.find((cell) => cell.iso === current
 .disc .track { opacity: .16; }
 .day small {
   position: absolute;
-  top: -2px;
+  top: 0;
   right: 0;
   font-size: var(--size-label);
   line-height: 1;
   color: var(--color-text);
   background: var(--color-surface);
 }
+.day[aria-current=date]::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: var(--u-2);
+  height: 2px;
+  background: var(--color-mark);
+}
+.incoming, .outgoing {
+  position: absolute;
+  width: calc((100% - var(--diameter)) / 2 + 1px);
+  height: 2px;
+  background: var(--tracking-colour);
+}
+.incoming { left: 0; }
+.outgoing { right: 0; }
+.runner {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+}
+.runner .ao-mark {
+  position: absolute;
+  top: calc(50% - var(--radius));
+  left: 50%;
+  width: 36%;
+  height: 36%;
+  translate: -50% -50%;
+  stroke: var(--color-surface);
+  stroke-width: 1;
+  paint-order: stroke;
+}
+.tracking-calendar:not(.still) .runner .ao-mark {
+  animation: doing-pulse 1.6s ease-in-out infinite alternate;
+}
+@keyframes doing-pulse {
+  to { opacity: .5; }
+}
+.tip {
+  position: absolute;
+  bottom: 100%;
+  padding: var(--u-1);
+  z-index: 4;
+  border-radius: var(--radius-control);
+  corner-shape: var(--corner-shape);
+  color: var(--color-text);
+  white-space: nowrap;
+  width: max-content;
+  visibility: hidden;
+  pointer-events: none;
+}
+.tip.start { left: 0; }
+.tip.end { right: 0; }
+.day:hover .tip, .day:focus-visible .tip { visibility: visible; }
 .saved {
   max-height: calc(32 * var(--unit));
   overflow-y: auto;
@@ -491,14 +585,9 @@ const selection = computed(() => cells.value.find((cell) => cell.iso === current
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.saved span, .editor > span, .duration label {
+.saved span {
   color: var(--color-text-muted);
   font-size: var(--size-label);
-}
-.editor {
-  display: grid;
-  gap: var(--u-1);
-  grid-template-columns: minmax(0, 1fr);
 }
 input {
   width: 100%;
@@ -512,15 +601,14 @@ input {
   color: var(--color-text);
   font-variant-numeric: tabular-nums;
 }
-.duration label { flex: 1; }
 .tracking-calendar .btn {
   padding: 0 var(--u-1);
   background: var(--color-bg);
   align-self: flex-start;
   height: var(--u-4);
 }
-.tracking-calendar .primary { color: var(--color-on-accent); background: var(--color-accent); }
-.editor .tools { margin-top: var(--u-1); }
+.today { white-space: nowrap; font-weight: 700; }
+.edit span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .year input { text-align: center; }
 .months {
   display: grid;
@@ -539,7 +627,7 @@ input {
   }
   .pages {
     --row-height: var(--u-3);
-    --cell-size: clamp(var(--u-4), 14cqi, calc(5 * var(--unit)));
+    --cell-size: calc(6 * var(--unit));
     --weekday-height: var(--u-2);
   }
 }
@@ -548,7 +636,6 @@ input {
     min-height: calc(36 * var(--unit));
     padding-block: var(--u-1);
   }
-  .pages { --cell-size: var(--u-4); }
   .day b { font-size: var(--size-label); }
 }
 </style>

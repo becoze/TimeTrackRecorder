@@ -77,6 +77,16 @@ describe("settings (CQ-1.5, CQ-3.5)", () => {
     expect(exit.rightClickExit.value).toBe(before);
   });
 
+  test("successive failed saves restore the last loaded setting, even after two rapid changes", async () => {
+    const exit = useRightClickExit();
+    await setSetting("right_click_exit", "off");
+    await exit.load();
+    await breakSettings();
+    const results = await Promise.allSettled([exit.setRightClickExit(true), exit.setRightClickExit(false)]);
+    expect(results.map(r => r.status)).toEqual(["rejected", "rejected"]);
+    expect(exit.rightClickExit.value).toBe(false);
+  });
+
   test("a failed load throws (boot shows it)", async () => {
     await breakSettings();
     await expect(useRightClickExit().load()).rejects.toThrow("app_settings");

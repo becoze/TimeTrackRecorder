@@ -4,6 +4,7 @@ import { useReviewDayMotion } from "../../src/composables/useReviewDayMotion";
 import { useReduceMotion } from "../../src/composables/useReduceMotion";
 import { clockLayout, CLOCK_MIN_HEIGHT, CLOCK_STACK_HEIGHT } from "../../src/lib/motion/reviewClock";
 import { useHomeReview, provideHomeReview } from "../../src/composables/useHomeReview";
+import { nameFilter } from "../../src/lib/review/homeFilter";
 import { useActivities } from "../../src/composables/useActivities";
 import { useCategories } from "../../src/composables/useCategories";
 import { useTimelineViewport } from "../../src/composables/useTimelineViewport";
@@ -46,8 +47,9 @@ test("Home shares one selected day, its live rows and filters with the editor an
     expect(forDay).toHaveBeenCalledWith(1440);
     review.filter.value = "uncategorized";
     expect(review.matches(row)).toBe(true);
-    review.filter.value = "topic:Other";
+    review.filter.value = nameFilter("Other", "word");
     expect(review.matches(row)).toBe(false);
+    expect(review.matches({ ...row, topic: "Some OTHER activities" })).toBe(true);
     expect(review.summary.value.activities).toHaveLength(1);
     review.hovered.value = row.id;
     viewport.focusedDate.value = "2026-09-16";
@@ -55,7 +57,7 @@ test("Home shares one selected day, its live rows and filters with the editor an
     expect(review.hovered.value).toBeNull();
     expect(review.summary.value.totalMinutes).toBe(0);
     expect(review.midnight.value).toBe(2880);
-    expect(review.filter.value).toBe("topic:Other");
+    expect(review.filter.value).toEqual(nameFilter("Other", "word"));
   } finally {
     app.unmount();
   }

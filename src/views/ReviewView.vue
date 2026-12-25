@@ -91,6 +91,7 @@ async function onInsert(id: number) {
 const shelf = ref<HTMLElement>();
 const categories = ref<HTMLElement>();
 const tracking = ref<HTMLElement>();
+const spaceBelow = ref(0);
 const expanded = ref(reviewPosition.expanded);
 const shelfHeight = ref(0);
 const categoryHeight = ref(0);
@@ -103,12 +104,23 @@ const folded = computed(() => offset.value > 24);
 const foldLabel = computed(() => folded.value ? "Restore large clock" : "Show tracking calendar");
 
 function scrolled() {
-  offset.value = shelf.value?.scrollTop || 0;
+  const el = shelf.value;
+  offset.value = el?.scrollTop || 0;
+  // Keep only the extra space already scrolled into view below the cards.
+  // A shorter inspection must not move the next date out from under the mouse.
+  const cards = tracking.value?.parentElement;
+  if (el && cards) {
+    const below = el.getBoundingClientRect().bottom - cards.getBoundingClientRect().bottom;
+    spaceBelow.value = Math.max(0, Math.min(below, el.clientHeight - foldedHeight));
+  }
 }
 
 function toggleClock() {
   const el = shelf.value;
-  if (el) el.scrollTo({ top: folded.value ? 0 : el.scrollHeight, behavior: effectiveReduce.value ? "instant" : "smooth" });
+  if (el && tracking.value) {
+    const top = el.scrollTop + tracking.value.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom;
+    el.scrollTo({ top: folded.value ? 0 : Math.max(travel.value, top), behavior: effectiveReduce.value ? "instant" : "smooth" });
+  }
 }
 
 // The clock has a constant-height sticky slot. Each pixel of scroll uncovers the
@@ -161,15 +173,14 @@ watch(focusedDate, async () => {
   menu.value = null;
   const el = shelf.value;
   if (!el || !tracking.value) return;
-  // The calendar is last. Keep even a partly visible row under the pointer
-  // when the new day's categories change height and the clock is remeasured.
-  const below = el.scrollHeight - el.clientHeight - el.scrollTop;
-  const viewingCalendar = below < tracking.value.offsetHeight;
+  // Anchor the calendar itself, as its inspection can extend beyond the viewport.
+  const top = tracking.value.getBoundingClientRect().top;
+  const viewingCalendar = top < el.getBoundingClientRect().bottom;
   await nextTick();
   measure();
   if (viewingCalendar) {
     await nextTick();
-    el.scrollTop = el.scrollHeight - el.clientHeight - below;
+    if (tracking.value) el.scrollTop += tracking.value.getBoundingClientRect().top - top;
     scrolled();
   }
 });
@@ -264,6 +275,7 @@ watch(focusedDate, async () => {
           <TrackingCalendar />
         </div>
       </div>
+      <div aria-hidden="true" :style="{ height: spaceBelow + 'px' }" />
     </div>
   </section>
 </template>
@@ -420,10 +432,6 @@ watch(focusedDate, async () => {
 
 .categories {
   margin-top: var(--space);
-}
-
-.tracking {
-  margin-top: auto;
 }
 
 .loading {

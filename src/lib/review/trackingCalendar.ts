@@ -1,14 +1,24 @@
 import type { ActivityObject, Category } from "../models/types";
 import { todayIso, validIso } from "../time/datePicker";
 import { aoDaySegments } from "../timeline/aoInterval";
-import { resolveEndAt } from "../timeline/doing";
+import { isDoingEnd, resolveEndAt } from "../timeline/doing";
 import { MINUTES_PER_DAY, parseLocalDate } from "../timeline/timeMath";
-import { matchHomeFilter, type HomeFilter } from "./homeFilter";
+import { matchHomeFilter, nameFilter, type HomeFilter, type NameMode } from "./homeFilter";
 
-export interface TrackingTab {
+export interface TrackingSettings {
   /** A category is saved by UUID. Numeric ids can be reused after a replace import. */
   key: string;
   goal: number;
+  measure: "duration" | "count";
+  countGoal: number;
+  mode: NameMode;
+}
+
+export function defaultCalendar(): TrackingSettings {
+  return { key: "all", goal: 60, measure: "duration", countGoal: 1, mode: "word" };
+}
+
+export interface TrackingTab extends TrackingSettings {
   month: string;
   selected: string | null;
 }
@@ -23,7 +33,6 @@ export interface TrackingOption {
   label: string;
   filter: HomeFilter;
   swatch?: string;
-  hint?: string;
 }
 
 function dateOk(value: unknown): value is string {
@@ -33,6 +42,9 @@ function dateOk(value: unknown): value is string {
 function validTab(tab: TrackingTab): boolean {
   return !!tab && typeof tab.key === "string" && /^(all|uncategorized|category:.+|topic:.*)$/s.test(tab.key)
     && Number.isInteger(tab.goal) && tab.goal > 0 && tab.goal <= MINUTES_PER_DAY
+    && (tab.measure === "duration" || tab.measure === "count")
+    && Number.isSafeInteger(tab.countGoal) && tab.countGoal > 0
+    && ["contains", "word", "exact"].includes(tab.mode)
     && dateOk(tab.month) && tab.month.endsWith("-01")
     && (tab.selected === null || dateOk(tab.selected));
 }
@@ -42,59 +54,109 @@ export function readCalendars(raw: string | null): TrackingCalendars {
     try {
       const saved: TrackingCalendars = JSON.parse(raw);
       if (Array.isArray(saved.tabs) && Number.isInteger(saved.active)
-        && saved.active >= 0 && saved.active < saved.tabs.length && saved.tabs.every(validTab)) return saved;
+        && saved.active >= 0 && saved.active < saved.tabs.length) {
+        // Existing tabs have only a duration goal. Their topic keys were exact name matches.
+        const tabs: TrackingTab[] = saved.tabs.map(tab => ({
+          ...tab,
+          measure: tab.measure ?? "duration",
+          countGoal: tab.countGoal ?? 1,
+          mode: tab.mode ?? (tab.key.startsWith("topic:") ? "exact" : "word"),
+        }));
+        if (tabs.every(validTab)) return { active: saved.active, tabs };
+      }
     } catch {
       // An unreadable UI preference must not prevent the app from opening.
     }
   }
   const today = todayIso();
-  return { active: 0, tabs: [{ key: "all", goal: 120, month: today.slice(0, 7) + "-01", selected: today }] };
+  return { active: 0, tabs: [{ ...defaultCalendar(), month: today.slice(0, 7) + "-01", selected: today }] };
 }
 
 export function trackingOptions(
   flat: { category: Category; depth: number }[],
-  activities: ActivityObject[],
 ): TrackingOption[] {
-  const options: TrackingOption[] = [{ key: "all", label: "All activities", filter: null }];
+  const options: TrackingOption[] = [];
   const path: string[] = [];
   for (const { category, depth } of flat) {
     path.length = depth;
     path.push(category.name);
     options.push({
-      key: "category:" + category.uuid, label: path.join(" › "), hint: "Tag",
+      key: "category:" + category.uuid, label: path.join(" › "),
       filter: category.id, swatch: category.colour ?? undefined,
     });
-  }
-  options.push({ key: "uncategorized", label: "Uncategorized", filter: "uncategorized" });
-  const topics = new Map(activities.map((a) => [a.topic, a.colour]));
-  for (const topic of [...topics.keys()].sort((a, b) => a.localeCompare(b))) {
-    const filter = `topic:${topic}` as const;
-    options.push({ key: filter, label: topic || "Untitled", filter, hint: "Activity", swatch: topics.get(topic) ?? undefined });
   }
   return options;
 }
 
-/** Match Review's day boundaries and rounding, counting a tagged activity once even if it has several tags. */
-export function trackingDays(activities: ActivityObject[], month: string, filter: HomeFilter, now: Date) {
-  const days = new Map<string, { minutes: number; first: number }>();
+export function calendarChoice(tab: TrackingSettings, tags: TrackingOption[]): TrackingOption | undefined {
+  const key = tab.key;
+  if (key === "all") return { key, label: "All activities", filter: null };
+  if (key === "uncategorized") return { key, label: "Untagged", filter: key };
+  if (key.startsWith("topic:")) {
+    const name = key.slice(6);
+    return { key, label: name || "Untitled", filter: nameFilter(name, tab.mode) };
+  }
+  return tags.find(tag => tag.key === key);
+}
+
+export interface TrackingDay {
+  minutes: number;
+  first: number;
+  count: number;
+  incoming: string[];
+  outgoing: string[];
+  doing: string[];
+}
+
+function dayParts(ao: ActivityObject, now: Date) {
+  if (!isDoingEnd(ao.end_at)) return aoDaySegments(ao.start_at, ao.end_at);
+  // As in Review, the shared clock can be behind a Doing started in this minute.
+  if (Date.parse(ao.start_at) >= now.getTime()) return aoDaySegments(ao.start_at, ao.start_at);
+  // A running span includes the current instant, even at midnight. Closed ends are exclusive.
+  const midnight = new Date(now).setHours(0, 0, 0, 0);
+  return aoDaySegments(ao.start_at, ao.end_at, now.getTime() === midnight ? new Date(midnight + 1) : now);
+}
+
+function addPart(day: TrackingDay, part: ReturnType<typeof aoDaySegments>[number], name: string, running: boolean) {
+  day.minutes += Math.max(0, Math.round(part.endMinutes - part.startMinutes));
+  day.count++;
+  day.first = Math.min(day.first, part.startMinutes);
+  if (part.role === "end-stub" || part.role === "mid-stub") day.incoming.push(name);
+  if (part.role === "start-stub" || part.role === "mid-stub") day.outgoing.push(name);
+  if (running) day.doing.push(name);
+}
+
+/** Use the same local days as Review. Include an independently inspected date outside the visible month. */
+export function trackingDays(activities: ActivityObject[], month: string, filter: HomeFilter, now: Date, inspected: string | null = null) {
+  const days = new Map<string, TrackingDay>();
+  const today = todayIso(now);
   const boundary = parseLocalDate(month);
   const from = boundary.getTime();
   const to = boundary.setMonth(boundary.getMonth() + 1);
+  const extra = inspected && !inspected.startsWith(month.slice(0, 7)) ? parseLocalDate(inspected) : null;
+  const start = extra?.getTime();
+  const end = extra?.setDate(extra.getDate() + 1);
   for (const ao of activities) {
-    if (!matchHomeFilter(ao, filter) || Date.parse(ao.start_at) >= to || Date.parse(resolveEndAt(ao.end_at, now)) < from) continue;
-    for (const part of aoDaySegments(ao.start_at, ao.end_at, now)) {
-      if (part.date.slice(0, 7) !== month.slice(0, 7)) continue;
-      const day = days.get(part.date) ?? { minutes: 0, first: part.startMinutes };
-      day.minutes += Math.max(0, Math.round(part.endMinutes - part.startMinutes));
-      day.first = Math.min(day.first, part.startMinutes);
+    const a = Date.parse(ao.start_at);
+    const b = Date.parse(resolveEndAt(ao.end_at, now));
+    if ((a >= to || b < from) && (start === undefined || end === undefined || a >= end || b < start)) continue;
+    if (!matchHomeFilter(ao, filter)) continue;
+    for (const part of dayParts(ao, now)) {
+      if (part.date !== inspected && !part.date.startsWith(month.slice(0, 7))) continue;
+      const day = days.get(part.date) ?? { minutes: 0, first: part.startMinutes, count: 0, incoming: [], outgoing: [], doing: [] };
+      addPart(day, part, ao.topic || "Untitled", part.date === today && isDoingEnd(ao.end_at));
       days.set(part.date, day);
     }
   }
   return days;
 }
 
-/** Above three laps the number reports completed goals. The outer ring still shows the latest fraction. */
-export function goalLaps(minutes: number, goal: number): number[] {
-  const count = Math.min(3, Math.ceil(minutes / goal));
-  return Array.from({ length: count }, (_, i) => i === count - 1 && minutes % goal ? (minutes % goal) / goal : 1);
+export function goalProgress(value: number, goal: number, measure: TrackingSettings["measure"]) {
+  const count = Math.min(3, Math.ceil(value / goal));
+  const laps = Array.from({ length: count }, (_, i) => Math.min(1, (value - i * goal) / goal));
+  const completed = Math.floor(value / goal);
+  let extra = "";
+  if (completed > 3) extra = "+" + (completed - 3);
+  else if (measure === "count" ? value > 3 * goal : value * 10 > 33 * goal) extra = "+";
+  return { laps, extra, turn: (value % goal) / goal };
 }

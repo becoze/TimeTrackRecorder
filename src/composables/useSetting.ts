@@ -5,7 +5,7 @@ export interface Setting<T> {
   value: Ref<T>;
   /** Reads the stored value (boot loads every setting once). Errors pass through. */
   load: () => Promise<void>;
-  /** Shows `next` at once and saves it; on failure restores the previous value and throws. */
+  /** Shows `next` at once. Only the latest save can revert to the last confirmed value. */
   set: (next: T) => Promise<void>;
 }
 
@@ -20,20 +20,29 @@ export function useSetting<T>(
   const known = settings.get(key);
   if (known) return known as Setting<T>;
   const value = ref(parse(null)) as Ref<T>;
+  let confirmed = value.value;
+  let latest = Promise.resolve();
   const setting: Setting<T> = {
     value,
     async load() {
-      value.value = parse(await getSetting(key));
+      confirmed = parse(await getSetting(key));
+      value.value = confirmed;
     },
-    async set(next) {
-      const before = value.value;
-      value.value = next;
-      try {
-        await setSetting(key, serialize(next));
-      } catch (e) {
-        value.value = before;
-        throw e;
+    set(next) {
+      async function write(): Promise<void> {
+        try {
+          await setSetting(key, serialize(next));
+          confirmed = next;
+        } catch (e) {
+          if (latest === pending) value.value = confirmed;
+          throw e;
+        }
       }
+      // Keep writes for this key in order, even when the previous save failed.
+      const pending = latest.then(write, write);
+      latest = pending;
+      value.value = next;
+      return pending;
     },
   };
   settings.set(key, setting as Setting<unknown>);

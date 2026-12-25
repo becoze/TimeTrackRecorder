@@ -1,5 +1,5 @@
 import { computed } from "vue";
-import { readCalendars, type TrackingTab } from "../lib/review/trackingCalendar";
+import { readCalendars, type TrackingSettings, type TrackingTab } from "../lib/review/trackingCalendar";
 import { useSetting } from "./useSetting";
 
 const { value: book, load, set } = useSetting("tracking_calendars", readCalendars, JSON.stringify);
@@ -11,8 +11,8 @@ export function useTrackingCalendars() {
     return set({ ...book.value, active });
   }
 
-  function addTab(key: string, goal: number) {
-    const tab = { key, goal, month: current.value.month, selected: null };
+  function addTab(settings: TrackingSettings) {
+    const tab = { ...settings, month: current.value.month, selected: null };
     const tabs = [...book.value.tabs, tab];
     return set({ active: tabs.length - 1, tabs });
   }

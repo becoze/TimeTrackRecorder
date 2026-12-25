@@ -41,7 +41,7 @@ export function provideHomeReview() {
   });
   watch(focusedDate, () => { hovered.value = null; });
   onMounted(() => { void load(); });
-  const reviewPosition = { expanded: false, offset: 0, atEnd: false };
+  const reviewPosition = { expanded: false, offset: 0, atEnd: false, inspecting: ref(false) };
   const review = { summary, focusedDate, now, filter, hovered, gaps, midnight, openGaps, byId, matches, select, reviewPosition };
   provide(key, review);
   return review;
