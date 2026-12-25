@@ -1,4 +1,6 @@
 import { computed, ref, type ComputedRef, type Ref } from "vue";
+import { homeWheelTravel } from "../lib/timeline/inertialCoast";
+import { navigationSpring, type SpringConfig } from "../lib/timeline/spring";
 import { createCameraCore, type CameraControls } from "./useCameraCore";
 import {
   GROUP_DAY_NOON,
@@ -12,6 +14,7 @@ const SANDBOX_DEFAULT_ZOOM = 150;
 const SANDBOX_MAX_ZOOM = 200;
 
 export interface GroupSandboxCamera extends CameraControls {
+  wheelTravel: typeof homeWheelTravel;
   contentHeight: ComputedRef<number>;
   spacerPx: ComputedRef<number>;
   /** 1–7. */
@@ -86,6 +89,10 @@ function createCamera(): GroupSandboxCamera {
 
   const { controls, ...core } = createCameraCore<number, number>({
     defaultZoom: SANDBOX_DEFAULT_ZOOM,
+    navigation: {
+      zoom: navigationSpring(210),
+      scroll: (): SpringConfig => navigationSpring(150, (yAtAbs(60) - yAtAbs(0)) / 60),
+    },
     maxZoom: SANDBOX_MAX_ZOOM,
     dayCount: GROUP_SPAN_DAYS,
     contentHeight: () => contentHeight.value,
@@ -123,6 +130,7 @@ function createCamera(): GroupSandboxCamera {
 
   return {
     ...controls,
+    wheelTravel: homeWheelTravel,
     contentHeight,
     spacerPx,
     focusedDay,

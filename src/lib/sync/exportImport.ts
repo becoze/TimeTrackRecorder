@@ -224,6 +224,7 @@ export async function buildExportBundle(onLimitedMember?: () => void): Promise<E
     categories: exportCategories(categories, uuidOf),
     templates: templates.map(
       (t): ExportTemplate => ({
+        duration_min: t.duration_min ?? null,
         uuid: t.uuid,
         colour: t.colour,
         topic: t.topic,
@@ -437,6 +438,7 @@ function planImport(
   const nextGroup = appendPositions(local.groups);
 
   const templateInput = (row: ExportBundle["templates"][number]) => ({
+    duration_min: row.duration_min,
     uuid: row.uuid,
     colour: row.colour,
     topic: row.topic,

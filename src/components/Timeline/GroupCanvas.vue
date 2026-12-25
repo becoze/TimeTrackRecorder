@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, watch } from "vue";
+import { washPlanColour } from "../../lib/timeline/planPaint";
+import { columnAtSpineX } from "../../lib/timeline/canvasKit/laneSnap";
 import CanvasViewport from "./CanvasViewport.vue";
 import StationOverlay from "./StationOverlay.vue";
 import { useCanvasShell } from "../../composables/useCanvasShell";
@@ -21,7 +23,10 @@ import { heldWrites } from "../../lib/timeline/stationMoves";
 
 const props = defineProps<{
   groupId: number;
+  preview?: boolean;
   members: GroupTemplateMember[];
+  muted?: Set<number>;
+  hovered?: number | null;
   selectedId: number | null;
 }>();
 
@@ -64,7 +69,7 @@ function memberEntry(row: GroupTemplateMember): CanvasEntry<GroupTemplateMember>
   return {
     id: row.id,
     row,
-    colour: row.colour,
+    colour: props.muted?.has(row.id) && row.id !== props.hovered ? washPlanColour(row.colour) : row.colour,
     topic: row.topic,
     startAbs: span.start,
     endAbs: span.end,
@@ -198,11 +203,14 @@ const shell = useCanvasShell<GroupTemplateMember>({
     return { id: row.id };
   },
   ...writes,
+  hooks: { hoveredRow: () => props.hovered ?? null },
   onSelect: (id) => emit("select", id),
   onEmptyDown: () => emit("empty"),
   onCreated: (id) => emit("select", id),
   rejectCreateAt: outsideWorkspace,
 });
+
+watch(() => [props.muted, props.hovered], () => shell.invalidate());
 
 // Members on screen ease to what changed (the motion core, V3.4 T62 A13).
 watch(
@@ -231,7 +239,8 @@ const { onMenuDelete } = useCanvasHost(shell, {
   deleteRow: (id) => deleteMember(id).then(() => emit("deleted", id)),
   beforeAttach: resetSession,
   start: () => {
-    jumpToDay(1);
+    jumpToDay(1, 0);
+    camera.requestScrollTo(yAtAbs(0) - camera.viewportHeight.value / 8);
     shell.startLoop();
     shell.reveal();
   },
@@ -241,11 +250,19 @@ const { onMenuDelete } = useCanvasHost(shell, {
 /** The selected member, for its station menus' colour and name (no Now or play / pause here, T65 Q10). */
 const selectedRow = computed(() => props.selectedId == null ? undefined : memberById(props.selectedId));
 
-defineExpose({ abortIncompleteCreate: shell.abortIncompleteCreate });
+function dropPoint(x: number, y: number) {
+  const el = scrollEl.value;
+  if (!el) return;
+  const r = el.getBoundingClientRect();
+  if (x < r.left || x >= r.right || y < r.top || y >= r.bottom) return;
+  return { offset: Math.round(absAtY(y - r.top + el.scrollTop)), col: columnAtSpineX(x - r.left) };
+}
+defineExpose({ dropPoint, abortIncompleteCreate: shell.abortIncompleteCreate });
 </script>
 
 <template>
-  <CanvasViewport ref="host" :content-height="contentHeight" @keydown="shell.onStationKey">
+  <CanvasViewport ref="host" :content-height="contentHeight" @keydown="!preview && shell.onStationKey($event)"
+    @pointerdown.capture="preview && $event.stopPropagation()">
     <StationOverlay
       :shell="shell"
       :colour="selectedRow?.colour ?? ''"

@@ -1,3 +1,5 @@
+import { pomodoroSetting } from "./composables/pomodoroSetting";
+import { lastCollection } from "./views/library/collection";
 import { createApp } from "vue";
 import App from "./App.vue";
 import { router } from "./app/router";
@@ -27,6 +29,8 @@ async function boot() {
       useCreateMethod().load(),
       useGroupCreateMethod().load(),
       useCorners().load(),
+      lastCollection.load(),
+      pomodoroSetting.load(),
       useClockSkin().load(),
       useGapLimit().load(),
       useLastStyle("sort").load(),

@@ -38,6 +38,7 @@ const emit = defineEmits<{
   filterApply: [id: number];
   updateFilter: [id: number, f: UsageFilterState];
   usageRow: [id: number, e: MouseEvent];
+  makeTemplate: [];
   delete: [id: number];
   toggleColourPick: [id: number];
 }>();
@@ -52,7 +53,7 @@ function filterApplied(): boolean {
 </script>
 
 <template>
-  <div v-grid-block class="panel surface-float">
+  <div v-grid-block class="panel">
     <div class="chrome">
       <button
         type="button"
@@ -62,6 +63,7 @@ function filterApplied(): boolean {
       >
         <Icon name="close" />
       </button>
+      <button class="btn primary" type="button" @click="emit('makeTemplate')">Create Template</button>
       <DeleteButton label="Delete tag" within=".panel" @confirm="emit('delete', id())">
         <template v-if="deleteReach" #bubble>
           <p class="reach">{{ deleteReach }}</p>
@@ -152,6 +154,7 @@ function filterApplied(): boolean {
   </div>
 </template>
 
+<style scoped src="../../styles/shared/buttons.css"></style>
 <style scoped src="../../styles/shared/panel.css"></style>
 
 <style scoped>

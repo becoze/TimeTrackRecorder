@@ -18,7 +18,7 @@ import {
 import type { Template } from "../models/types";
 import { nextColour } from "../timeline/colourCycle";
 
-const SELECT_COLS = `id, uuid, colour, topic, note, sort_order, updated_at, deleted_at,
+const SELECT_COLS = `id, uuid, colour, topic, note, duration_min, sort_order, updated_at, deleted_at,
   ${tagsColumn(TEMPLATE_TAGS)}`;
 
 type TemplateRow = TaggedRow<Template>;
@@ -64,6 +64,7 @@ async function lastLiveColour(): Promise<string | null> {
 }
 
 export interface UpsertTemplateInput {
+  duration_min?: number | null;
   uuid: string;
   colour: string;
   topic: string;
@@ -78,8 +79,8 @@ export interface UpsertTemplateInput {
 function templateInsertStatement(input: UpsertTemplateInput, sortOrder: number): Statement {
   return {
     sql: `INSERT INTO templates
-      (uuid, colour, topic, note, sort_order, updated_at, deleted_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      (uuid, colour, topic, note, sort_order, updated_at, deleted_at, duration_min)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
     args: [
       input.uuid,
       input.colour,
@@ -88,6 +89,7 @@ function templateInsertStatement(input: UpsertTemplateInput, sortOrder: number):
       sortOrder,
       input.updated_at,
       input.deleted_at,
+      input.duration_min ?? null,
     ],
   };
 }
@@ -105,7 +107,7 @@ export function replaceTemplateStatements(input: UpsertTemplateInput): Statement
   return [
     {
       sql: `UPDATE templates
-     SET colour = $1, topic = $2, note = $3, updated_at = $4, deleted_at = $5
+     SET colour = $1, topic = $2, note = $3, updated_at = $4, deleted_at = $5, duration_min = $7
      WHERE uuid = $6`,
       args: [
         input.colour,
@@ -114,6 +116,7 @@ export function replaceTemplateStatements(input: UpsertTemplateInput): Statement
         input.updated_at,
         input.deleted_at,
         input.uuid,
+        input.duration_min ?? null,
       ],
     },
     ...tagStatements(TEMPLATE_TAGS, input.uuid, input.category_ids, input.updated_at),
@@ -122,6 +125,7 @@ export function replaceTemplateStatements(input: UpsertTemplateInput): Statement
 
 /** Append a new template with these fields and tags (one transaction); returns its row. */
 export async function createTemplateFrom(fields: {
+  duration_min?: number | null;
   colour: string;
   topic: string;
   note: string | null;
@@ -161,7 +165,7 @@ export async function createTemplate(): Promise<Template> {
   return withTags([row])[0];
 }
 
-const PATCHABLE = ["topic", "colour", "note"] as const;
+const PATCHABLE = ["topic", "colour", "note", "duration_min"] as const;
 
 export async function updateTemplate(
   id: number,
@@ -169,6 +173,7 @@ export async function updateTemplate(
     topic?: string;
     colour?: string;
     category_ids?: number[];
+    duration_min?: number | null;
     note?: string | null;
   },
 ): Promise<Template> {

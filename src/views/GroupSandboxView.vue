@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
+import { reopenPlans } from "./library/collection";
 import GroupCanvas from "../components/Timeline/GroupCanvas.vue";
 import DayRail from "../components/Timeline/DayRail.vue";
 import CanvasRailRow from "../components/Timeline/CanvasRailRow.vue";
-import HistoryControls from "../components/Timeline/HistoryControls.vue";
-import StyleButton from "../components/Timeline/StyleButton.vue";
+import HomeTools from "../components/Timeline/HomeTools.vue";
+import DialogShell from "../components/ui/DialogShell.vue";
+import { pomodoroSetting } from "../composables/pomodoroSetting";
+import { useCategories } from "../composables/useCategories";
 import SegmentControl from "../components/ui/SegmentControl.vue";
 import Chevron from "../components/ui/Chevron.vue";
 import DeleteButton from "../components/ui/DeleteButton.vue";
@@ -32,17 +35,14 @@ import {
   peelCalOrCreate,
   registerCalBack,
 } from "../lib/desktop/homeBack";
-import {
-  buildPomodoroRows,
-  type PomodoroDraft,
-} from "../lib/timeline/planMath";
+import type { PomodoroRow } from "../lib/timeline/planMath";
 import { dayRailSlots } from "../lib/timeline/railSlots";
 import {
   GROUP_IMPORT_DURATION_MIN,
   GROUP_SPAN_DAYS,
-  importStampOffset,
+  memberTiming,
 } from "../lib/timeline/group";
-import type { GroupTemplate } from "../lib/models/types";
+import type { GroupTemplate, GroupTemplateMember } from "../lib/models/types";
 
 const route = useRoute();
 const router = useRouter();
@@ -67,14 +67,29 @@ const {
   pruneIfEmpty: pruneGroupIfEmpty,
   insert: insertMember,
   addPomodoro,
+  preview,
 } = useGroupMembers();
-const canvasRef = ref<{ abortIncompleteCreate: () => boolean } | null>(null);
-const importOpen = ref(false);
+const canvasRef = ref<InstanceType<typeof GroupCanvas>>();
+const compact = ref(false);
+const { load: loadCategories } = useCategories();
+const home = route.query.from === "home";
+const busy = ref(false);
+const previewRows = ref<PomodoroRow[]>([]);
+const dirty = ref(false);
+const ask = ref<((discard: boolean) => void) | null>(null);
 const builderOpen = ref(route.query.pomodoro === "1");
 const builderFail = ref<string | null>(null);
-const importEnabled = computed(() => templates.value.length > 0);
+const canvasMembers = computed<GroupTemplateMember[]>(() => {
+  if (!builderOpen.value || !group.value || !previewRows.value.length) return members.value;
+  const group_id = group.value.id;
+  return [...members.value, ...preview(previewRows.value).map((m, i) => ({
+    ...m, id: -1 - i, uuid: "preview-" + i, group_id, sort_order: null, updated_at: "", deleted_at: null, turn_min: null,
+  }))];
+});
 
 const group = ref<GroupTemplate | null>(null);
+const muted = ref<Set<number>>();
+const hovered = ref<number | null>(null);
 const selectedId = ref<number | null>(null);
 const nameDraft = ref("");
 const loadError = ref<string | null>(null);
@@ -126,7 +141,7 @@ watch(groupIdFromRoute, async (id, _previous, onCleanup) => {
     return;
   }
   try {
-    await loadMembers(row.id);
+    await Promise.all([loadMembers(row.id), loadTemplates(), loadCategories()]);
   } catch (e) {
     if (active) loadError.value = errorText(e);
     return;
@@ -176,20 +191,26 @@ function onDeleteOpen(open: boolean) {
 
 /** Delete lives on the group's page, not its Library row (V3.4 T55 Q2): the trash's tick, then back (T57). */
 async function deleteGroup() {
-  if (!group.value || pruned) return;
+  if (!group.value || pruned || !(await canLeavePreview())) return;
+  dirty.value = false;
   const name = nameDraft.value.trim() || group.value.name;
   if (nameTimer) {
     clearTimeout(nameTimer);
     nameTimer = null;
   }
-  pruned = true;
-  await removeGroup(group.value.id);
+  try {
+    await removeGroup(group.value.id);
+    pruned = true;
+  } catch (e) {
+    stampError.value = errorText(e);
+    return;
+  }
   showDeleted(`Group “${name}”`);
-  await router.push({ name: "library-groups" });
+  await goBack();
 }
 
 function goBack() {
-  return router.push({ name: "library-groups" });
+  return router.push(home ? { name: "home" } : { name: "library-groups" });
 }
 
 onBeforeRouteLeave(async (to, from) => {
@@ -199,8 +220,10 @@ onBeforeRouteLeave(async (to, from) => {
   ) {
     return;
   }
+  if (!(await canLeavePreview())) return false;
   await flushName();
   await pruneIfEmpty();
+  reopenPlans.value = home && to.name === "home";
 });
 
 function onContextMenu(e: MouseEvent) {
@@ -217,14 +240,44 @@ function onPick(method: CreateMethod) {
   setCreateMethod(method).catch((e) => console.error("Create method save failed", e));
 }
 
+function canLeavePreview() {
+  if (busy.value || ask.value) return false;
+  if (!dirty.value) return true;
+  return new Promise<boolean>(resolve => { ask.value = resolve; });
+}
+
+function answer(discard: boolean) {
+  ask.value?.(discard);
+  ask.value = null;
+}
+
 function closeBuilder() {
+  previewRows.value = [];
+  dirty.value = false;
+  builderFail.value = null;
   builderOpen.value = false;
-  if (route.query.pomodoro !== "1") return;
-  void router.replace({
-    name: "library-group-sandbox",
-    params: { id: String(route.params.id) },
-    query: {},
-  });
+}
+
+async function toggleBuilder() {
+  if (builderOpen.value) {
+    if (await canLeavePreview()) closeBuilder();
+    return;
+  }
+  canvasRef.value?.abortIncompleteCreate();
+  builderOpen.value = true;
+  showPreviewStart(appendAt.value);
+}
+
+function showPreviewStart(start: number) {
+  const { viewportHeight, yAtAbs, absAtY } = sandboxCamera;
+  animateJumpToAbs(absAtY(yAtAbs(start) + viewportHeight.value * 0.375));
+}
+
+function onPreview(rows: PomodoroRow[], changed: boolean) {
+  const prior = previewRows.value[0]?.offset_min;
+  dirty.value = changed;
+  previewRows.value = rows;
+  if (changed && rows.length && prior !== rows[0].offset_min) showPreviewStart(rows[0].offset_min);
 }
 
 function onSummarySelect(id: number) {
@@ -233,25 +286,14 @@ function onSummarySelect(id: number) {
   if (member) animateJumpToAbs(member.offset_min);
 }
 
-function toggleImport() {
-  if (!importEnabled.value) return;
-  importOpen.value = !importOpen.value;
-}
-
-async function onPomodoroCreate(draft: PomodoroDraft) {
-  if (!group.value) return;
+async function onPomodoroCreate(list: PomodoroRow[], settings: string) {
+  if (!group.value || busy.value) return;
+  busy.value = true;
   builderFail.value = null;
-  const rows = buildPomodoroRows(draft, appendAt.value);
   try {
-    const list = rows.map((row) => ({
-      topic: row.topic,
-      colour: row.colour,
-      note: null,
-      category_ids: [],
-      offset_min: row.offset_min,
-      duration_min: row.duration_min,
-    }));
     const [first] = await asOneStep(groupHistory(group.value.id), { verb: "pomodoro" }, () => addPomodoro(list));
+    try { await pomodoroSetting.set(settings); }
+    catch { stampError.value = "Created the routine, but could not remember its settings."; }
     closeBuilder();
     if (first) {
       selectedId.value = first.id;
@@ -260,44 +302,47 @@ async function onPomodoroCreate(draft: PomodoroDraft) {
   } catch (e) {
     builderFail.value = e instanceof Error ? e.message : String(e);
     console.error("Pomodoro create failed", e);
-  }
+  } finally { busy.value = false; }
 }
 
-async function onImportPick(templateId: number) {
-  importOpen.value = false;
-  if (!group.value) return;
+async function onImportPick(templateId: number, at?: { x: number; y: number }) {
+  if (!group.value || builderOpen.value || busy.value) return;
+  const drop = at ? canvasRef.value?.dropPoint(at.x, at.y) : undefined;
+  if (at && !drop) return;
   const tpl = templates.value.find((t) => t.id === templateId);
   if (!tpl) return;
   canvasRef.value?.abortIncompleteCreate();
   stampError.value = null;
+  const timing = memberTiming(drop?.offset ?? appendAt.value, tpl.duration_min ?? GROUP_IMPORT_DURATION_MIN);
+  if (!timing) {
+    stampError.value = "Place the whole activity between 0h and the end of Day 7.";
+    return;
+  }
+  busy.value = true;
   try {
-    const offset = importStampOffset(members.value);
     const row = await asOneStep(groupHistory(group.value.id), { verb: "import", name: tpl.topic }, () =>
       insertMember({
         topic: tpl.topic,
         colour: tpl.colour,
         note: tpl.note,
         category_ids: tpl.category_ids,
-        offset_min: offset,
-        duration_min: GROUP_IMPORT_DURATION_MIN,
+        ...timing,
+        start_col: drop?.col,
       }),
     );
     selectedId.value = row.id;
-    jumpToAbs(row.offset_min);
+    if (!drop) animateJumpToAbs(row.offset_min);
   } catch (e) {
     stampError.value = e instanceof Error ? e.message : String(e);
-    console.error("Import stamp failed", e);
-  }
+  } finally { busy.value = false; }
 }
 
-async function onMemberDeleted() {
+function onMemberDeleted() {
   selectedId.value = null;
-  if (await pruneIfEmpty()) await goBack();
 }
 
 onMounted(() => {
   registerCalBack(peelDayPick);
-  void loadTemplates();
 });
 
 onUnmounted(() => {
@@ -313,7 +358,7 @@ onUnmounted(() => {
   >
     <!-- The band wraps at narrow widths; it stretches to whole squares so the split starts on a line (T25 CHK-7). -->
     <header v-grid-block class="sandbox-head">
-      <button type="button" class="btn back" @click="goBack"><Chevron dir="left" />Groups</button>
+      <button type="button" class="btn back" @click="goBack"><Chevron dir="left" />{{ home ? 'Home' : 'Groups' }}</button>
       <template v-if="group">
         <input
           v-model="nameDraft"
@@ -326,65 +371,39 @@ onUnmounted(() => {
           @blur="flushName"
         />
         <DeleteButton label="Delete group" align="end" @confirm="deleteGroup" @open="onDeleteOpen" />
-        <StyleButton kind="sort" :history-key="groupHistory(group.id)" />
-        <StyleButton kind="curve" :history-key="groupHistory(group.id)" />
-        <HistoryControls :history-key="groupHistory(group.id)" />
-        <SegmentControl
-          :model-value="createMethod"
-          :options="CREATE_METHOD_OPTIONS"
-          label="Create method"
-          @update:model-value="onPick"
-        />
-        <div class="import-wrap" data-pomodoro-builder>
-          <button
-            type="button"
-            class="btn import-btn"
-            data-pomodoro-builder
-            :aria-expanded="builderOpen"
-            @click="builderOpen = !builderOpen"
-          >
-            Pomodoro Builder
-          </button>
-          <PomodoroBuilderOverlay
-            v-if="builderOpen"
-            :append-at="appendAt"
-            :fail="builderFail"
-            @close="closeBuilder"
-            @create="onPomodoroCreate"
-          />
-        </div>
-        <div class="import-wrap">
-          <button
-            type="button"
-            class="btn import-btn"
-            :disabled="!importEnabled"
-            :aria-expanded="importOpen"
-            aria-haspopup="listbox"
-            data-group-import
-            @click="toggleImport"
-          >
-            Import
-          </button>
-          <GroupImportOverlay
-            v-if="importOpen"
-            :templates="templates"
-            @pick="onImportPick"
-            @close="importOpen = false"
-          />
-        </div>
+        <button type="button" class="btn" data-pomodoro-builder :aria-expanded="builderOpen" @click="toggleBuilder">
+          {{ builderOpen ? "Close preview" : "Create Pomodoro" }}
+        </button>
         <p v-if="stampError" class="stamp-err error-line">{{ stampError }}</p>
       </template>
     </header>
 
-    <SplitPane v-if="group" class="sandbox-split" gutter-label="Resize canvas and member pane">
+    <DialogShell v-if="ask" title="Discard this Pomodoro preview?" @cancel="answer(false)">
+      Your saved Group will stay as it is.
+      <template #actions>
+        <button class="btn" @click="answer(false)">Keep editing</button>
+        <button class="btn primary" @click="answer(true)">Discard</button>
+      </template>
+    </DialogShell>
+    <div v-if="group" class="workspace">
+      <aside class="templates" :class="{ compact }">
+        <GroupImportOverlay v-show="!compact" :templates="templates" :disabled="busy || builderOpen" @pick="onImportPick" />
+        <SegmentControl v-if="!compact" :model-value="createMethod" :options="CREATE_METHOD_OPTIONS" label="Create method" @update:model-value="onPick" />
+        <button v-else class="btn method" title="Switch between Draw and Precision" @click="onPick(CREATE_METHOD_OPTIONS.find(o => o.value !== createMethod)!.value)">{{ createMethod }}</button>
+        <HomeTools v-model:compact="compact" :class="{ vertical: compact }" :group-key="groupHistory(group.id)" />
+      </aside>
+    <SplitPane class="sandbox-split" gutter-label="Resize canvas and member pane">
       <template #main>
         <CanvasRailRow>
           <template #canvas>
             <GroupCanvas
               ref="canvasRef"
               :group-id="group.id"
-              :members="members"
-              :selected-id="selectedId"
+              :members="canvasMembers"
+              :preview="builderOpen"
+              :muted="selectedMember || builderOpen ? undefined : muted"
+              :hovered="selectedMember || builderOpen ? null : hovered"
+              :selected-id="builderOpen ? null : selectedId"
               @select="selectedId = $event"
               @empty="selectedId = null"
               @deleted="onMemberDeleted"
@@ -404,10 +423,13 @@ onUnmounted(() => {
         </CanvasRailRow>
       </template>
       <template #info>
+        <PomodoroBuilderOverlay v-if="builderOpen" :append-at="appendAt" :fail="builderFail" :busy="busy"
+          @preview="onPreview" @close="toggleBuilder" @create="onPomodoroCreate" />
         <GroupMemberPane
-          v-if="selectedMember"
+          v-else-if="selectedMember"
           :key="selectedMember.id"
           :member="selectedMember"
+          @show="animateJumpToAbs(selectedMember!.offset_min)"
           @deleted="onMemberDeleted"
           @close="selectedId = null"
         />
@@ -416,9 +438,11 @@ onUnmounted(() => {
           key="summary"
           :members="members"
           @select="onSummarySelect"
+          @highlight="(ids, id) => { muted = ids; hovered = id }"
         />
       </template>
     </SplitPane>
+    </div>
     <p v-else-if="loadError" class="err error-line" role="alert">Couldn't load this group. {{ loadError }}</p>
   </section>
 </template>
@@ -467,17 +491,13 @@ onUnmounted(() => {
   clip-path: inset(0 calc(var(--control-h) * 2 + var(--u-1)) 0 0 round var(--radius-control));
   transition: clip-path var(--del-open-ms) var(--del-ease);
 }
-.segment {
-  flex: 0 0 auto;
-}
-.import-wrap {
-  position: relative;
-  flex: 0 0 auto;
-}
-.import-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
+.workspace { display: flex; flex: 1; min-height: 0; gap: var(--gap); }
+.templates { display: flex; flex-direction: column; justify-content: flex-end; background: var(--color-surface); flex: 0 0 calc(13 * var(--grid) - var(--gap)); min-width: 0; border-radius: var(--radius-block); corner-shape: var(--corner-shape); }
+.method { align-self: center; text-transform: capitalize; text-align: center; font-size: var(--size-label); }
+.templates.compact { flex-basis: calc(5 * var(--grid) - var(--gap)); }
+.templates :deep(.history-panel) { left: 0; }
+.templates :deep(.vertical .history-panel) { left: 100%; }
+.templates > .segment { align-self: center; }
 .stamp-err {
   flex: 1 1 100%;
   margin: 0;

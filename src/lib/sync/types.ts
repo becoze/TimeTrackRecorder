@@ -1,4 +1,4 @@
-/** Export bundle shape — format_version 5 (UTC instants; activity tags; station columns, V3.4 T62; their slots, T69). */
+/** Export bundle shape — format_version 6 (UTC instants; activity tags; station columns, V3.4 T62; their slots, T69). */
 
 export interface ExportActivity {
   uuid: string;
@@ -32,6 +32,7 @@ export interface ExportCategory {
 }
 
 export interface ExportTemplate {
+  duration_min: number | null;
   uuid: string;
   colour: string;
   topic: string;

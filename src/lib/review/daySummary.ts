@@ -1,3 +1,4 @@
+import { elapsedMinutes, type Span } from "../time/elapsed";
 import type { ActivityObject, Category } from "../models/types";
 import { buildCategoryTree, flattenTree } from "../categories/nest";
 import {
@@ -61,11 +62,13 @@ const PATH_SEPARATOR = " › ";
  * tags (as the Library usage counts do); untagged time goes to "Uncategorized".
  * Longest first, ties in category-tree order, "Uncategorized" last.
  */
-function bucketByTag(
-  day: ActivityObject[],
+export function bucketByTag(
+  day: Pick<ActivityObject, "category_ids">[],
+  spans: Span[],
   rows: DayActivityRow[],
   categories: Category[],
 ): Pick<DaySummary, "categories" | "segments"> {
+  const parts = new Map<CategoryBucket, Span[]>();
   const segments: DaySummary["segments"] = new Map();
   const byId = new Map(categories.map((c) => [c.id, c]));
   const pathOf = (c: Category): string => {
@@ -108,10 +111,13 @@ function bucketByTag(
       const list = segments.get(bucket.id) ?? [];
       list.push(rows[i]);
       segments.set(bucket.id, list);
-      bucket.durationMinutes += rows[i].durationMinutes;
+      const ranges = parts.get(bucket) ?? [];
+      ranges.push(spans[i]);
+      parts.set(bucket, ranges);
       bucket.activityCount += 1;
     }
   });
+  for (const [bucket, ranges] of parts) bucket.durationMinutes = elapsedMinutes(ranges);
   const out = [...tagged.values()]
     .sort(
       (x, y) =>
@@ -156,12 +162,12 @@ export function buildDaySummary(
     };
   });
 
-  const totalMinutes = rows.reduce((sum, r) => sum + r.durationMinutes, 0);
+  const spans = day.map(({ segment }) => segment);
 
   return {
     date,
-    totalMinutes,
-    ...bucketByTag(day.map(({ a }) => a), rows, categories),
+    totalMinutes: elapsedMinutes(spans),
+    ...bucketByTag(day.map(({ a }) => a), spans, rows, categories),
     activities: rows,
   };
 }

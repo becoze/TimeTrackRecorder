@@ -1,20 +1,21 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { ref } from "vue";
+import { useRouter } from "vue-router";
+import { libraryError, newGroup } from "../../views/library/collection";
 import type { InsertableGroup } from "../../composables/useGroupTemplates";
-import { currentTime } from "../../composables/useNowCluster";
-import { snapNowIso } from "../../lib/timeline/planMath";
-import { utcIsoToLocalParts } from "../../lib/timeline/aoInterval";
-import { formatLocalDate, formatMinutesToTime } from "../../lib/timeline/timeMath";
 import ClockMenu from "../Review/ClockMenu.vue";
 
 defineProps<{ card: HTMLElement; rows: InsertableGroup[] }>();
 defineEmits<{ pick: [id: number]; close: [by: "pointer" | "key"] }>();
-const start = computed(() => {
-  const now = currentTime.value;
-  const { date, minutes } = utcIsoToLocalParts(snapNowIso(now));
-  const day = date === formatLocalDate(now) ? "today" : "tomorrow";
-  return `Starts ${day} at ${formatMinutesToTime(minutes)}`;
-});
+const router = useRouter();
+const creating = ref(false);
+async function create(pomodoro: boolean) {
+  if (creating.value) return;
+  creating.value = true;
+  try { await router.push(await newGroup(pomodoro, true)); }
+  catch (e) { libraryError(e); }
+  finally { creating.value = false; }
+}
 </script>
 
 <template>
@@ -32,7 +33,11 @@ const start = computed(() => {
         </button>
       </li>
     </ul>
-    <p>{{ start }}</p>
+    <footer>
+      <button type="button" @click="create(false)">Create Group</button>
+      <button type="button" @click="create(true)">Create Pomodoro</button>
+      <button type="button" @click="router.push({ name: 'library-groups' })">Manage Groups</button>
+    </footer>
   </ClockMenu>
 </template>
 
@@ -69,12 +74,14 @@ const start = computed(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.span, p {
+.span {
   font-size: var(--size-body);
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
 }
-p {
+footer button { background: transparent; text-align: left; width: 100%; color: inherit; padding: var(--u-1); font-weight: 700; border-radius: var(--radius-control); corner-shape: var(--corner-shape); }
+footer button:hover { background: var(--color-bg); }
+footer {
   margin: var(--gap) 0 0;
   padding: var(--u-1) var(--u-1) 0;
   border-top: 1px solid var(--color-border);

@@ -1153,15 +1153,20 @@ async function shellScenes(page, manifest, dir) {
     await page.getByRole("button", { name: "Insert group / plan" }).click();
     await page.locator(".pop[data-insert-plan]").waitFor();
   });
+  await scene(page, dir, "library-group-preview", async () => {
+    await page.goto(`${DEV_URL}/library/groups`);
+    await page.locator("[data-group-row]").first().click();
+    await page.locator(".preview .summary").waitFor();
+  });
   await scene(page, dir, "sandbox-import", async () => {
     await openSandbox();
-    await page.locator("button", { hasText: "Import" }).click();
-    await page.locator(".import-pop").waitFor();
+    await page.getByLabel("Search Templates").fill("Walk");
+    await page.locator(".entries button").waitFor();
   });
   await scene(page, dir, "sandbox-pomodoro", async () => {
     await openSandbox();
-    await page.locator("button", { hasText: "Pomodoro Builder" }).click();
-    await page.locator("form.pop").waitFor();
+    await page.locator("[data-pomodoro-builder]").click();
+    await page.locator("form.builder").waitFor();
   });
   await scene(page, dir, "home-resized", async () => {
     await openHomeAt(page, manifest.editorActivityId, manifest.date);
@@ -1175,6 +1180,11 @@ async function shellScenes(page, manifest, dir) {
 
 /** Step 3: open each screen on the fixed date and screenshot it. */
 async function captureScenes(page, manifest, dir) {
+  if (only?.includes("routines")) {
+    const { verifyRoutines } = await import("./routines.mjs");
+    await verifyRoutines(page, dir, DEV_URL);
+    return;
+  }
   // Home + Review on the fixed day; editor opened from the Review list (a real user path),
   // then Home + Review at three zooms.
   if (["editor", "home-z100", "home-z50", "home-z200"].some(wanted)) {
@@ -1196,7 +1206,7 @@ async function captureScenes(page, manifest, dir) {
   // Evening of the same day: the plan (washed colour) and the overnight activity.
   await scene(page, dir, "home-evening", () => openHomeAt(page, manifest.eveningActivityId, manifest.date));
 
-  // Sandbox opens at 150% around noon; zoom out so every member (6h, 7–8h, 20h → Day 2) is on screen.
+  // Sandbox opens at 150% at 0h; zoom out so every member (6h, 7–8h, 20h → Day 2) is on screen.
   await scene(page, dir, "sandbox", async () => {
     await page.goto(`${DEV_URL}/library/groups/${manifest.groupId}`);
     await settle(page);

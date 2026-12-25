@@ -1,3 +1,4 @@
+import { lastCollection } from "../views/library/collection";
 import { createRouter, createWebHistory } from "vue-router";
 import HomeView from "../views/HomeView.vue";
 import LibraryView from "../views/LibraryView.vue";
@@ -25,7 +26,7 @@ export const router = createRouter({
     {
       path: "/library",
       component: LibraryView,
-      redirect: "/library/categories",
+      redirect: () => "/library/" + lastCollection.value.value,
       children: [
         {
           path: "categories",

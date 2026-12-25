@@ -9,6 +9,10 @@ import {
   watch,
 } from "vue";
 import { useRouter } from "vue-router";
+import LibraryOverview from "../../components/Library/LibraryOverview.vue";
+import { useTemplates } from "../../composables/useTemplates";
+import { useGroupTemplates } from "../../composables/useGroupTemplates";
+import { useCollection, expandedTags as expanded, seedTemplate, libraryError } from "./collection";
 import CategoryBranch from "../../components/Library/CategoryBranch.vue";
 import CategoryPanel from "../../components/Library/CategoryPanel.vue";
 import CategoryTag from "../../components/Library/CategoryTag.vue";
@@ -17,7 +21,7 @@ import Icon from "../../components/ui/Icon.vue";
 import { useCategories } from "../../composables/useCategories";
 import { useActivities } from "../../composables/useActivities";
 import { useListReorder } from "../../composables/useListReorder";
-import { libraryPanelTop, vGridAnchor, vGridBlock } from "../../composables/gridPlacement";
+import { vGridAnchor, vGridBlock } from "../../composables/gridPlacement";
 import {
   applyMoveInMemory,
   currentSlot,
@@ -52,11 +56,26 @@ const { load, tree, categories, create, update, remove, move, error } =
 const { activities, load: loadActivities } = useActivities();
 
 const treeCardRef = ref<HTMLElement | null>(null);
-const cardBodyRef = ref<HTMLElement | null>(null);
 const treeScrollRef = ref<HTMLElement | null>(null);
 const panelDockRef = ref<HTMLElement | null>(null);
-const expanded = ref<Record<number, boolean>>({});
-const openId = ref<number | null>(null);
+const { selected, adding, begin } = useCollection("categories", treeScrollRef);
+const { templates, load: loadTemplates } = useTemplates();
+const { allMembers } = useGroupTemplates();
+const members = ref<Awaited<ReturnType<typeof allMembers>>>([]);
+const openId = computed(() => categories.value.find(c => c.uuid === selected.value)?.id ?? null);
+async function createTag(name: string) {
+  try {
+    const tag = await create({ name });
+    selected.value = tag.uuid;
+    await nextTick();
+    treeScrollRef.value?.querySelector(`[data-cat-id="${tag.id}"]`)?.scrollIntoView({ block: "nearest" });
+  } catch (e) { libraryError(e); }
+}
+
+function makeTemplate() {
+  seedTemplate(openId.value);
+  void router.push("/library/templates");
+}
 const usageOpen = ref<Record<number, boolean>>({});
 const filterOpen = ref<number | null>(null);
 const filters = reactive<Record<number, UsageFilterState>>({});
@@ -71,12 +90,7 @@ const askSkip = ref(false);
 const jumpAsk = ref<{ id: number; x: number; y: number } | null>(null);
 const jumpAskEl = ref<HTMLElement | null>(null);
 const colourPickFor = ref<number | null>(null);
-const connector = ref<{
-  d: string;
-  width: number;
-  height: number;
-} | null>(null);
-const panelTop = ref(2);
+
 
 let expandSnap: { id: number; open: boolean } | null = null;
 let indentPx = 28;
@@ -97,7 +111,7 @@ const reorder = useListReorder<DropSlot>({
   landing: pillRect,
   onStart: collapseMover,
   onEnd: restoreMover,
-  onFrame: syncChrome,
+
 });
 const { movingId, previewSlot, ghost, insertLine, rowStyle } = reorder;
 /** The tag the ghost copies. */
@@ -116,13 +130,15 @@ function onDocColourDown(e: PointerEvent) {
 onMounted(() => {
   void load();
   void loadActivities();
+  void loadTemplates();
+  void allMembers().then(rows => { members.value = rows; }).catch(libraryError);
   reorder.listen(true);
-  window.addEventListener("resize", syncChrome);
+
   document.addEventListener("pointerdown", onDocColourDown, true);
 });
 onUnmounted(() => {
   reorder.stop();
-  window.removeEventListener("resize", syncChrome);
+
   document.removeEventListener("pointerdown", onDocColourDown, true);
   document.removeEventListener("pointerdown", onAskOutside, true);
 });
@@ -197,7 +213,7 @@ function toggleExpand(id: number, e: Event) {
   e.stopPropagation();
   if (movingId.value != null) return;
   expanded.value = { ...expanded.value, [id]: !isExpanded(id) };
-  void nextTick(syncChrome);
+
 }
 
 function isOpen(id: number): boolean {
@@ -205,17 +221,10 @@ function isOpen(id: number): boolean {
   return openId.value === id;
 }
 
-async function togglePanel(cat: Category) {
+function togglePanel(cat: Category) {
   if (movingId.value != null) return;
-  if (openId.value === cat.id) {
-    openId.value = null;
-    void nextTick(syncChrome);
-    return;
-  }
-  openId.value = cat.id;
-  initUsageFilter(cat);
-  await nextTick();
-  syncChrome();
+  selected.value = openId.value === cat.id ? undefined : cat.uuid;
+  if (selected.value) initUsageFilter(cat);
 }
 
 /** First open of a tag's usage: default filter from the colours in use. */
@@ -375,103 +384,26 @@ function onTagPointerDown(cat: Category, e: PointerEvent) {
   reorder.press(cat.id, e, pill ?? grip);
 }
 
-function syncConnector() {
-  const id = openId.value;
-  const body = cardBodyRef.value;
-  const scroll = treeScrollRef.value;
-  const dock = panelDockRef.value;
-  if (id == null || movingId.value != null || !body || !scroll || !dock) {
-    connector.value = null;
-    return;
-  }
-  const row = scroll.querySelector<HTMLElement>(
-    `[data-cat-row][data-cat-id="${id}"]`,
-  );
-  const handle = row?.querySelector<HTMLElement>(".grip");
-  const name = dock.querySelector<HTMLElement>("[data-name-row]");
-  if (!row || !handle || !name) {
-    connector.value = null;
-    return;
-  }
-  const a = handle.getBoundingClientRect();
-  const clip = scroll.getBoundingClientRect();
-  if (a.bottom < clip.top || a.top > clip.bottom) {
-    connector.value = null;
-    return;
-  }
-  const panel = dock.getBoundingClientRect();
-  if (
-    a.left >= panel.left &&
-    a.right <= panel.right &&
-    a.top >= panel.top &&
-    a.bottom <= panel.bottom
-  ) {
-    connector.value = null;
-    return;
-  }
-  const n = name.getBoundingClientRect();
-  const o = body.getBoundingClientRect();
-  const startX = a.right - o.left;
-  const startY = a.top + a.height / 2 - o.top;
-  const endX = panel.left - o.left;
-  const endY = n.top + n.height / 2 - o.top;
-  const gutterX = Math.max(startX, endX - 10);
-  const d =
-    Math.abs(startY - endY) < 2
-      ? `M ${startX} ${startY} H ${endX}`
-      : `M ${startX} ${startY} H ${gutterX} V ${endY} H ${endX}`;
-  connector.value = { d, width: o.width, height: o.height };
-}
-
-/** The usage list's top margin + 7 rows of 24px (CategoryPanel.vue `.usage`). */
-const USAGE_LIST_RESERVE_PX = 8 + 7 * 24;
-
-function panelMaxHeight(): number {
-  const dock = panelDockRef.value;
-  if (!dock) return 280;
-  const usage = dock.querySelector<HTMLElement>(".usage");
-  const dockH = dock.getBoundingClientRect().height;
-  const usageH = usage?.getBoundingClientRect().height ?? 0;
-  return dockH - usageH + USAGE_LIST_RESERVE_PX;
-}
-
-function syncPanelFollow() {
-  const id = openId.value;
-  panelTop.value = libraryPanelTop(
-    cardBodyRef.value,
-    treeScrollRef.value,
-    id == null || movingId.value != null ? null : `[data-cat-row][data-cat-id="${id}"]`,
-    panelMaxHeight,
-  );
-}
-
-function syncChrome() {
-  syncPanelFollow();
-  syncConnector();
-}
-
-function onTreeScroll() {
-  syncChrome();
-}
-
-watch(openCat, async () => {
+watch(openCat, (cat) => {
   closeAsk();
-  await nextTick();
-  syncChrome();
-});
+  if (cat) initUsageFilter(cat);
+}, { immediate: true });
 
 /** What deleting the open tag reaches past itself (T57 Q4): nested tags, activities that lose it. */
 const openDeleteReach = computed(() => {
   const cat = openCat.value;
   if (!cat) return null;
-  return tagDeleteReach(descendantIds(categories.value, cat.id).length, usage.value.family[cat.id] ?? 0);
+  const ids = new Set([cat.id, ...descendantIds(categories.value, cat.id)]);
+  const affected = (row: { category_ids: number[] }) => row.category_ids.some(id => ids.has(id));
+  return tagDeleteReach(ids.size - 1, usage.value.family[cat.id] ?? 0,
+    templates.value.filter(affected).length, members.value.filter(affected).length);
 });
 
 /** The tick on the panel's trash (T57): the panel closes, the tag and its nested tags go, a toast says so. */
 async function deleteTag(id: number) {
   const cat = categories.value.find((c) => c.id === id);
   const nested = descendantIds(categories.value, id).length;
-  if (openId.value === id) openId.value = null;
+  if (openId.value === id) selected.value = undefined;
   await remove(id);
   showDeleted(tagDeletedText(cat?.name ?? "", nested));
 }
@@ -486,8 +418,8 @@ async function deleteTag(id: number) {
     >
       <header class="tree-head">Tags</header>
       <p v-if="error" class="err error-line">{{ error }}</p>
-      <div ref="cardBodyRef" class="card-body">
-        <div ref="treeScrollRef" class="tree-scroll" @scroll="onTreeScroll">
+      <div class="card-body">
+        <div ref="treeScrollRef" class="tree-scroll">
           <EmptyState v-if="displayTree.length === 0">No tags yet.</EmptyState>
           <ul class="tree">
             <CategoryBranch
@@ -516,27 +448,18 @@ async function deleteTag(id: number) {
             }"
           />
         </div>
-        <svg
-          v-if="connector"
-          class="connector"
-          :viewBox="`0 0 ${connector.width} ${connector.height}`"
-          :width="connector.width"
-          :height="connector.height"
-          aria-hidden="true"
-        >
-          <path
-            :d="connector.d"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="square"
-            stroke-linejoin="miter"
-          />
-        </svg>
+
+      </div>
+      <footer class="tree-foot">
+        <button type="button" class="btn primary" @click="begin">
+          <Icon name="plus" />Create Tag
+        </button>
+      </footer>
+    </div>
+
         <div
-          v-if="openCat"
+          v-if="openCat && !adding"
           class="panel-layer"
-          :style="{ top: `${panelTop}px` }"
         >
           <div ref="panelDockRef" class="panel-dock">
           <CategoryPanel
@@ -549,6 +472,7 @@ async function deleteTag(id: number) {
             :filtered-usage="filteredUsage"
             :usage-row="usageRow"
             @toggle-panel="togglePanel"
+            @make-template="makeTemplate"
             @update-name="(id, name) => update(id, { name })"
             @update-colour="
               (id, hex) => {
@@ -560,7 +484,6 @@ async function deleteTag(id: number) {
               (id) => {
                 usageOpen[id] = !usageOpen[id];
                 if (!usageOpen[id] && filterOpen === id) filterOpen = null;
-                void nextTick(syncChrome);
               }
             "
             @toggle-filter="(id) => (filterOpen = filterOpen === id ? null : id)"
@@ -595,14 +518,11 @@ async function deleteTag(id: number) {
           </div>
           </div>
         </div>
-      </div>
-      <footer class="tree-foot">
-        <button type="button" class="btn primary" @click="create({})">
-          <Icon name="plus" />Add tags
-        </button>
-      </footer>
-    </div>
-
+    <LibraryOverview v-else :key="String(adding)" collection="Tags" :adding="adding" :count="categories.length"
+      :detail="tree.length + ' top level · ' + (categories.length - tree.length) + ' nested'"
+      @cancel="adding = false" @create="createTag">
+      <button type="button" class="btn primary" @click="begin">Create Tag</button>
+    </LibraryOverview>
     <Teleport to="body">
       <div
         v-if="ghost"
@@ -620,25 +540,7 @@ async function deleteTag(id: number) {
 <style scoped src="../../styles/shared/library.css"></style>
 
 <style scoped>
-/* The tag status panel is 19 squares, so its usage rows show the full time range (T25 CHK-15). */
-.panel-layer {
-  --panel-w: 304px;
-}
-.tree {
-  list-style: none;
-  margin: 0;
-  padding: 0 0 0 var(--u-2);
-}
-.connector {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  z-index: 2;
-  color: var(--color-border);
-  overflow: visible;
-}
+.tree { padding: 0; margin: 0; list-style: none; }
 .jump-ask {
   position: absolute;
   z-index: 6;

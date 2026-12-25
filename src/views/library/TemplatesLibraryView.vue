@@ -1,6 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
-import { onBeforeRouteLeave } from "vue-router";
+import { computed, nextTick, onMounted, onUnmounted, ref } from "vue";
+import { onBeforeRouteLeave, useRouter } from "vue-router";
+import LibraryOverview from "../../components/Library/LibraryOverview.vue";
+import { useCollection, libraryError, newGroup, tagForTemplate, seedTemplate } from "./collection";
+import { nextColour } from "../../lib/timeline/colourCycle";
+import { formatDuration } from "../../lib/review/daySummary";
 import LibraryRow from "../../components/Library/LibraryRow.vue";
 import TemplatePanel from "../../components/Library/TemplatePanel.vue";
 import { showDeleted } from "../../composables/deleteToast";
@@ -10,28 +14,29 @@ import { useCategories } from "../../composables/useCategories";
 import { useFlatListReorder } from "../../composables/useListReorder";
 import { useTemplateNote } from "../../composables/useTemplateNote";
 import { useTemplates } from "../../composables/useTemplates";
-import { libraryPanelTop, vGridBlock } from "../../composables/gridPlacement";
+import { vGridBlock } from "../../composables/gridPlacement";
 import type { Template } from "../../lib/models/types";
 
-const { load: loadTemplates, templates, create, update, remove, reorder: saveOrder, error } =
+const { load: loadTemplates, templates, createFrom, update, remove, reorder: saveOrder, error } =
   useTemplates();
 const { load: loadCategories } = useCategories();
 
 const treeCardRef = ref<HTMLElement | null>(null);
-const cardBodyRef = ref<HTMLElement | null>(null);
 const listScrollRef = ref<HTMLElement | null>(null);
-const panelDockRef = ref<HTMLElement | null>(null);
-const openId = ref<number | null>(null);
+const router = useRouter();
+let seed = tagForTemplate;
+seedTemplate(null);
+const { selected, adding, begin } = useCollection("templates", listScrollRef);
+const openId = computed(() => templates.value.find(t => t.uuid === selected.value)?.id ?? null);
+if (seed != null) begin();
 const colourPickOpen = ref(false);
-const panelTop = ref(2);
 
-// Drag or ↑ / ↓ to reorder (V3.4 T55, the shared flat-list drag); the panel follows its row.
+// Reordering leaves the selected Template open.
 const rows = useFlatListReorder({
   root: listScrollRef,
   area: treeCardRef,
   items: templates,
   save: saveOrder,
-  onFrame: syncPanelFollow,
 });
 const { movingId, shown, ghost, ghostItem: ghostTpl, rowStyle, insertLine, pressRow, nudge } = rows;
 
@@ -53,42 +58,19 @@ function onDocColourDown(e: PointerEvent) {
 onMounted(() => {
   void loadTemplates();
   void loadCategories();
-  window.addEventListener("resize", syncPanelFollow);
   document.addEventListener("pointerdown", onDocColourDown, true);
   rows.listen(true);
 });
 onUnmounted(() => {
   rows.stop();
-  window.removeEventListener("resize", syncPanelFollow);
   document.removeEventListener("pointerdown", onDocColourDown, true);
 });
 
 function togglePanel(tpl: Template) {
   if (movingId.value != null) return;
   colourPickOpen.value = false;
-  if (openId.value === tpl.id) {
-    openId.value = null;
-    void nextTick(syncPanelFollow);
-    return;
-  }
-  openId.value = tpl.id;
-  void nextTick(syncPanelFollow);
+  selected.value = selected.value === tpl.uuid ? undefined : tpl.uuid;
 }
-
-function syncPanelFollow() {
-  const id = openId.value;
-  panelTop.value = libraryPanelTop(
-    cardBodyRef.value,
-    listScrollRef.value,
-    id == null ? null : `[data-tpl-row][data-tpl-id="${id}"]`,
-    () => panelDockRef.value?.getBoundingClientRect().height ?? 280,
-  );
-}
-
-watch(openTpl, async () => {
-  await nextTick();
-  syncPanelFollow();
-});
 
 function closePanel() {
   const tpl = openTpl.value;
@@ -112,8 +94,34 @@ function onCategoryIdsUpdate(ids: number[]) {
   if (id != null) void update(id, { category_ids: ids });
 }
 
-async function addTemplate() {
-  await create();
+async function addTemplate(name: string) {
+  try {
+    const tpl = await createFrom({ topic: name, colour: nextColour(templates.value[templates.value.length - 1]?.colour),
+      note: null, category_ids: seed == null ? [] : [seed] });
+    seed = null;
+    selected.value = tpl.uuid;
+    await nextTick();
+    if (listScrollRef.value) listScrollRef.value.scrollTop = listScrollRef.value.scrollHeight;
+  } catch (e) { libraryError(e); }
+}
+
+async function duplicate() {
+  await flush();
+  const tpl = openTpl.value;
+  if (!tpl) return;
+  try {
+    selected.value = (await createFrom({ ...tpl, topic: tpl.topic + " copy" })).uuid;
+    await nextTick();
+    if (listScrollRef.value) listScrollRef.value.scrollTop = listScrollRef.value.scrollHeight;
+  } catch (e) { libraryError(e); }
+}
+
+async function makeGroup() {
+  await flush();
+  if (openTpl.value) {
+    try { await router.push(await newGroup(false, false, openTpl.value)); }
+    catch (e) { libraryError(e); }
+  }
 }
 
 /** The tick on the panel's trash (T57): the panel closes, the template goes, a toast says so. */
@@ -121,7 +129,7 @@ async function deleteOpen() {
   const tpl = openTpl.value;
   if (!tpl) return;
   const lastSave = discard();
-  openId.value = null;
+  selected.value = undefined;
   await lastSave;
   await remove(tpl.id);
   showDeleted(`Template “${tpl.topic}”`);
@@ -133,11 +141,10 @@ async function deleteOpen() {
     <div ref="treeCardRef" v-grid-block class="tree-card">
       <header class="tree-head">Templates</header>
       <p v-if="error" class="err error-line">{{ error }}</p>
-      <div ref="cardBodyRef" class="card-body">
+      <div class="card-body">
         <div
           ref="listScrollRef"
           class="tree-scroll"
-          @scroll="syncPanelFollow"
         >
           <EmptyState v-if="templates.length === 0">No templates yet.</EmptyState>
           <ul class="list">
@@ -157,6 +164,7 @@ async function deleteOpen() {
               >
                 <span class="swatch" :style="{ background: tpl.colour }" />
                 <span class="topic" :title="tpl.topic">{{ tpl.topic }}</span>
+                <template v-if="tpl.duration_min" #stat>{{ formatDuration(tpl.duration_min) }}</template>
               </LibraryRow>
             </li>
           </ul>
@@ -166,18 +174,29 @@ async function deleteOpen() {
             :style="{ top: `${insertLine.top}px`, left: `${insertLine.left}px`, width: `${insertLine.width}px` }"
           />
         </div>
+
+      </div>
+      <footer class="tree-foot">
+        <button type="button" class="btn primary" @click="begin">
+          <Icon name="plus" />Create Template
+        </button>
+      </footer>
+    </div>
+
         <div
-          v-if="openTpl"
+          v-if="openTpl && !adding"
           class="panel-layer"
-          :style="{ top: `${panelTop}px` }"
         >
-          <div ref="panelDockRef" class="panel-dock">
+          <div class="panel-dock">
             <TemplatePanel
               :key="openTpl.id"
               v-model:note="note"
               :template="openTpl"
               :colour-pick-open="colourPickOpen"
               @close="closePanel"
+              @make-group="makeGroup"
+              @duplicate="duplicate"
+              @update-duration="update(openTpl.id, { duration_min: $event }).catch(libraryError)"
               @delete="deleteOpen"
               @update-topic="onTopicUpdate"
               @update-colour="onColourUpdate"
@@ -187,14 +206,12 @@ async function deleteOpen() {
             />
           </div>
         </div>
-      </div>
-      <footer class="tree-foot">
-        <button type="button" class="btn primary" @click="addTemplate">
-          <Icon name="plus" />Add
-        </button>
-      </footer>
-    </div>
-
+    <LibraryOverview
+      v-else :key="String(adding)" collection="Templates" :count="templates.length" :adding="adding"
+      :detail="templates.filter(t => t.duration_min).length + ' with a default duration'"
+      @cancel="adding = false; seed = null" @create="addTemplate">
+      <button type="button" class="btn primary" @click="begin">Create Template</button>
+    </LibraryOverview>
     <Teleport to="body">
       <div
         v-if="ghost && ghostTpl"

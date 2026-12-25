@@ -1,10 +1,11 @@
+import { elapsedMinutes } from "../time/elapsed";
 // The group sandbox's maths (V3.3 T45: was groupSpan, groupImport and groupSummary): the span,
 // the group end, the summary numbers and where an Import stamp lands.
 import type { GroupTemplateMember } from "../models/types";
 import type { AoKind } from "./aoInterval";
 import { formatRelStamp } from "./relAxis";
 import { MINUTES_PER_DAY } from "./timeMath";
-import { snapAbsMinutes } from "./canvasKit/clock";
+
 
 /** Floor length of the group sandbox (workspace, not stored). */
 export const GROUP_SPAN_DAYS = 7;
@@ -20,11 +21,12 @@ export const GROUP_DAY_NOON = MINUTES_PER_DAY / 2;
 /** GroupDayRail ± neighbours; day-pick empty pads on each end of the canvas. */
 export const GROUP_DAY_RAIL_RADIUS = 3;
 
-/** Line lengths only; Dots (`duration_min = 0`) add nothing. Gaps don't count. */
 export function trackedMinutes(members: GroupTemplateMember[]): number {
-  let sum = 0;
-  for (const m of members) sum += Math.max(0, m.duration_min);
-  return sum;
+  return elapsedMinutes(members.map(memberSpan));
+}
+
+export function memberSpan({ offset_min, duration_min }: GroupTemplateMember) {
+  return { startMinutes: offset_min, endMinutes: offset_min + duration_min };
 }
 
 /**
@@ -103,11 +105,8 @@ export function memberKind(m: Pick<GroupTemplateMember, "duration_min">): AoKind
 
 export const GROUP_IMPORT_DURATION_MIN = 30;
 
-/** Next Import stamp start. Fits → after latest end. Else park ending at 168h. */
-export function importStampOffset(
-  members: { offset_min: number; duration_min: number }[],
-): number {
-  const start = snapAbsMinutes(latestMinutes(members));
-  if (start + GROUP_IMPORT_DURATION_MIN <= GROUP_MAX_ABS_MIN) return start;
-  return snapAbsMinutes(GROUP_MAX_ABS_MIN - GROUP_IMPORT_DURATION_MIN);
+export function memberTiming(start: number, duration: number) {
+  if (!Number.isInteger(start) || !Number.isInteger(duration) || start < 0 || duration < 0 ||
+    start + duration > GROUP_MAX_ABS_MIN) return null;
+  return { offset_min: start, duration_min: duration };
 }

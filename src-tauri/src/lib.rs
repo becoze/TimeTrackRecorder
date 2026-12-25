@@ -44,6 +44,7 @@ pub fn migrations() -> Vec<Migration> {
         migration(26, "drop_schema_migrations", include_str!("../migrations/0026_drop_schema_migrations.sql")),
         migration(27, "line_columns", include_str!("../migrations/0027_line_columns.sql")),
         migration(28, "station_slots", include_str!("../migrations/0028_station_slots.sql")),
+        migration(29, "template_duration", include_str!("../migrations/0029_template_duration.sql")),
     ]
 }
 

@@ -2,6 +2,7 @@
 import { AXIS_WIDTH } from "../../lib/timeline/canvasKit/metrics";
 
 defineProps<{
+  waiting?: boolean;
   hms: string;
   topic: string;
 }>();
@@ -13,7 +14,7 @@ defineProps<{
     :style="{ left: `${AXIS_WIDTH}px` }"
     aria-hidden="true"
   >
-    <p class="countdown__topic">doing "{{ topic }}"</p>
+    <p class="countdown__topic">{{ waiting ? topic : 'doing "' + topic + '"' }}</p>
     <div class="countdown__time">
       <template v-for="(part, i) in hms.split(':')" :key="i">
         <span v-if="i > 0" class="clock-colon" aria-hidden="true"></span>

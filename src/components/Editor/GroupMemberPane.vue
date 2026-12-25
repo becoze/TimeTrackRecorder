@@ -3,12 +3,14 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { pendingFieldSave } from "../../composables/pendingFieldSave";
 import DeleteButton from "../ui/DeleteButton.vue";
 import TagPicker from "../ui/TagPicker.vue";
-import Icon from "../ui/Icon.vue";
+import ActivityBand from "./ActivityBand.vue";
+import MetroLine from "./MetroLine.vue";
+import { useToasts } from "../../composables/useToasts";
 import AoNoteEditor from "./AoNoteEditor.vue";
 import { useCategories } from "../../composables/useCategories";
-import { COLOUR_CYCLE } from "../../lib/timeline/colourCycle";
 import { formatRelStamp } from "../../lib/timeline/relAxis";
-import { GROUP_MAX_ABS_MIN } from "../../lib/timeline/group";
+import { useTemplates } from "../../composables/useTemplates";
+import { memberTiming } from "../../lib/timeline/group";
 import { useGroupMembers } from "../../composables/useGroupMembers";
 import { deleteMember } from "../../composables/deleteActivity";
 import { closeHistoryBurst, groupHistory } from "../../composables/canvasHistory";
@@ -23,8 +25,13 @@ const props = defineProps<{
 const emit = defineEmits<{
   deleted: [id: number];
   close: [];
+  show: [];
 }>();
 
+const { templates } = useTemplates();
+const templateOptions = computed(() => templates.value.map(t => ({ key: t.uuid, label: t.topic, swatch: t.colour })));
+const trashReach = ref(0);
+const { show } = useToasts();
 const { load: loadCategories } = useCategories();
 const {
   update: updateMember,
@@ -105,13 +112,14 @@ async function onFocusOut() {
 // An undo, redo or jump may have changed this member: show it as stored (V3.4 T63 Q9).
 watch(useCanvasHistory().revision, () => hydrate());
 
-async function onSaveToBank() {
+async function onSaveTemplate() {
   await flushPending();
   try {
     saveError.value = null;
-    await saveAsTemplate(props.member.id);
+    const saved = await saveAsTemplate(props.member.id);
+    show({ kind: "success", title: "Saved as Template", description: saved.topic });
   } catch (e) {
-    showSaveError(e, "Save to bank failed");
+    showSaveError(e, "Save as Template failed");
   }
 }
 
@@ -146,7 +154,8 @@ function saveNote(md = note.value) {
   return persist({ note: md.trim() ? md : null }, `note:${props.member.id}`);
 }
 
-function onTopicInput() {
+function onTopicInput(value: string) {
+  topic.value = value;
   if (!syncing) topicSave.schedule();
 }
 
@@ -172,11 +181,35 @@ function onDot() {
 
 function onLine() {
   if (!isDot.value) return;
-  if (props.member.offset_min >= GROUP_MAX_ABS_MIN) {
-    saveError.value = "Move the Dot earlier to leave room for a Line.";
+  setTiming(props.member.offset_min, 30);
+}
+
+function setTiming(start: number, duration: number) {
+  const timing = memberTiming(start, duration);
+  if (!timing) {
+    saveError.value = "Use whole minutes from 0h through Day 7. End must follow start.";
     return;
   }
-  void persist({ duration_min: 30 });
+  void persist(timing);
+}
+
+function changeTime(field: "start" | "duration" | "end", event: Event) {
+  const input = event.target as HTMLInputElement;
+  const value = input.valueAsNumber;
+  const { offset_min: start, duration_min: duration } = props.member;
+  input.value = String({ start, end: start + duration, duration }[field]);
+  if (field === "start") setTiming(value, duration);
+  else setTiming(start, field === "end" ? value - start : value);
+}
+
+async function applyTemplate(uuid: string) {
+  const template = templates.value.find(t => t.uuid === uuid);
+  if (!template) return;
+  await flushPending();
+  topic.value = template.topic;
+  colour.value = template.colour;
+  categoryIds.value = [...template.category_ids];
+  await persist({ topic: topic.value, colour: colour.value, category_ids: categoryIds.value });
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -222,102 +255,47 @@ async function confirmDeleteAction() {
     @pointerdown.capture="leaveCanvas"
     @focusin="leaveCanvas"
   >
-    <header class="editor-head">
-      <div class="editor-title">
-        <span class="eyebrow">Member</span>
-        <span class="kind">{{ isDot ? "Dot" : "Line" }}</span>
-      </div>
-      <button
-        type="button"
-        class="icon-btn"
-        title="Close (Esc)"
-        aria-label="Close editor"
-        @click="emit('close')"
-      >
-        <Icon name="close" />
-      </button>
-    </header>
-
-    <div class="editor-body">
-      <label class="field">
-        <span class="label">Topic</span>
-        <input
-          v-model="topic"
-          type="text"
-          class="input"
-          autocomplete="off"
-          spellcheck="true"
-          @input="onTopicInput"
-        />
-      </label>
-
-      <div class="field">
-        <span class="label">Colour</span>
-        <div class="swatches" role="listbox" aria-label="Colour">
-          <button
-            v-for="hex in COLOUR_CYCLE"
-            :key="hex"
-            type="button"
-            class="swatch"
-            :class="{ active: colour.toLowerCase() === hex.toLowerCase() }"
-            :style="{ background: hex }"
-            :title="hex"
-            :aria-label="`Colour ${hex}`"
-            role="option"
-            @click="onColourPick(hex)"
-          />
-        </div>
-      </div>
-
-      <TagPicker ref="tagPicker" class="field" :model-value="categoryIds" @update:model-value="persistTagIds">
-        <template #label><span class="label">Tag</span></template>
-      </TagPicker>
-
-      <div class="field">
-        <span class="label">Note</span>
-        <AoNoteEditor :model-value="note" @update:model-value="onNoteMarkdown" />
-      </div>
-
-      <div class="field">
-        <span class="label">Offset</span>
-        <p class="stamp">{{ formatRelStamp(member.offset_min) }}</p>
-      </div>
-      <div class="field">
-        <span class="label">Duration</span>
-        <p class="stamp">{{ formatRelStamp(member.duration_min) }}</p>
-      </div>
-
-      <div class="kind-switches">
-        <button
-          type="button"
-          class="kind-switch"
-          :class="{ on: !isDot }"
-          @click="onLine"
-        >
-          Line
-        </button>
-        <button
-          type="button"
-          class="kind-switch"
-          :class="{ on: isDot }"
-          @click="onDot"
-        >
-          Dot
-        </button>
-      </div>
-
-      <p v-if="saveError" class="error error-line">{{ saveError }}</p>
-      <p class="hint">Changes save automatically. Esc closes.</p>
-
-      <button type="button" class="btn-bank" @click="onSaveToBank">
-        Save to bank
-      </button>
-
-      <div class="danger-zone">
-        <DeleteButton label="Delete member" @confirm="confirmDeleteAction" />
-      </div>
+    <ActivityBand :topic="topic" :colour="colour" :kind="isDot ? 'Dot' : 'Line'" :locked="false" :folded="false"
+      :template-options="templateOptions" :trash-reach="trashReach" @update:topic="onTopicInput"
+      @pick-colour="onColourPick" @pick-template="applyTemplate" @show="emit('show')" @close="emit('close')">
+      <template #delete>
+        <DeleteButton look="on-colour" label="Delete member" within=".member-pane" align="end"
+          @open="(_open, reach) => trashReach = reach" @confirm="confirmDeleteAction" />
+      </template>
+    </ActivityBand>
+    <p v-if="saveError" role="alert" class="error-line">{{ saveError }}</p>
+    <div class="body">
+      <MetroLine :colour="colour" :end="isDot ? 'none' : 'ring'">
+        <template v-for="(value, field) in { start: member.offset_min, duration: member.duration_min, end: member.offset_min + member.duration_min }"
+          :key="field" #[field]>
+          <label class="station" :class="{ duration: field === 'duration' }">
+            <span class="label">{{ field }} (min)</span>
+            <input class="input" type="number" min="0" step="1" :value="value" :aria-label="field + ' in minutes'"
+              @change="changeTime(field, $event)" @keydown.enter="($event.target as HTMLInputElement).blur()" />
+            <span class="stamp">{{ formatRelStamp(value) }}</span>
+          </label>
+        </template>
+        <template #tags>
+          <TagPicker ref="tagPicker" class="field" :model-value="categoryIds" @update:model-value="persistTagIds">
+            <template #label><span class="label">Tags</span></template>
+          </TagPicker>
+        </template>
+        <template #kind>
+          <span class="label">Kind</span>
+          <div class="kind-switches">
+            <button type="button" class="kind-switch" :class="{ on: !isDot }" @click="onLine">Line</button>
+            <button type="button" class="kind-switch" :class="{ on: isDot }" @click="onDot">Dot</button>
+          </div>
+        </template>
+        <template #note>
+          <span class="label">Note</span>
+          <AoNoteEditor :model-value="note" @update:model-value="onNoteMarkdown" />
+        </template>
+        <template #hint>
+          <button type="button" class="btn-bank" @click="onSaveTemplate">Save as Template</button>
+        </template>
+      </MetroLine>
     </div>
-
   </aside>
 </template>
 
@@ -329,14 +307,16 @@ async function confirmDeleteAction() {
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  background: var(--color-bg);
+  background: var(--color-surface);
 }
 
-.kind-switches {
-  display: flex;
-  gap: 8px;
-}
-
+.error-line { margin: var(--u-1) var(--pad); }
+.body { min-height: 0; overflow: auto; scrollbar-width: thin; }
+.kind-switches { display: flex; gap: var(--gap); }
+.station { display: grid; grid-template-columns: minmax(0, 1fr) 1fr; align-items: center; gap: 0 var(--gap); }
+.station .label { grid-column: 1 / -1; line-height: var(--u-3); }
+.station .input { min-width: 0; width: 100%; padding: 0 var(--u-1); height: calc(5 * var(--unit)); font-size: var(--size-title); font-weight: 700; }
+.duration .input { font-size: var(--size-body); height: var(--control-h); }
 .stamp {
   margin: 0;
   font-size: var(--size-body);

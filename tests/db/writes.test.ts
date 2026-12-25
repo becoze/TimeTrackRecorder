@@ -8,6 +8,7 @@ import { createActivity, listActivities, listAllActivities, softDeleteActivity, 
 import { createCategory, softDeleteCategoryTree, updateCategory } from "../../src/lib/db/categories";
 import { createTemplate, softDeleteTemplate, updateTemplate } from "../../src/lib/db/templates";
 import {
+  copyGroup,
   createGroup,
   getGroupById,
   insertMember,
@@ -72,6 +73,22 @@ describe("a write to a missing or deleted row throws (T36 D5)", () => {
     await softDeleteGroup(g.id);
     await expect(updateGroupName(g.id, "x")).rejects.toThrow(`group ${g.id} not found`);
   });
+});
+
+test("a group copy owns its stations and notes and shares its Tags", async () => {
+  const tag = await createCategory({ name: "Focus" });
+  const group = await createGroup();
+  const original = await insertMember(group.id, { topic: "Write", category_ids: [tag.id],
+    colour: "#225566", note: "Draft", offset_min: 20, duration_min: 50,
+    start_col: 1, end_col: 3, turn_min: 15, start_slot: -1, end_slot: 1 });
+  const copy = await copyGroup("Variation", [original]);
+  const [member] = await listLiveMembers(copy.id);
+  expect(member.uuid).not.toBe(original.uuid);
+  expect(member).toMatchObject({ topic: "Write", offset_min: 20, duration_min: 50,
+    category_ids: [tag.id], start_col: 1, end_col: 3, turn_min: 15,
+    start_slot: -1, end_slot: 1, note: "Draft" });
+  await updateMember(member.id, { note: "Revision" });
+  expect((await listLiveMembers(group.id))[0].note).toBe("Draft");
 });
 
 describe("members (CQ-1.7, CQ-5.6e)", () => {

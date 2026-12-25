@@ -5,11 +5,7 @@ import { vGridBlock } from "../composables/gridPlacement";
 
 <template>
   <section class="library">
-    <h1 v-grid-block>Library</h1>
-    <p v-grid-block class="lede">
-      Tags, templates, and other experience presets. App behaviour stays
-      in Settings.
-    </p>
+    <h1>Library</h1>
     <nav v-grid-block class="nav subnav" aria-label="Library sections">
       <RouterLink to="/library/categories" active-class="active">
         Tags
@@ -29,25 +25,20 @@ import { vGridBlock } from "../composables/gridPlacement";
 
 <style scoped>
 .library {
-  max-width: 72rem;
-  padding: var(--pad) var(--pad) var(--u-3);
+  display: flex;
+  flex-direction: column;
+  padding: var(--pad);
+  height: 100%;
+  min-width: 0;
 }
-
 .library h1 {
   margin: 0 0 var(--gap);
   font-size: var(--size-page);
-  font-weight: 700;
   line-height: var(--lh-page);
 }
-
-.lede {
-  margin: 0 0 var(--gap);
-  color: var(--color-text-muted);
-  line-height: var(--lh-prose);
-}
-
 .subnav {
-  margin: 0 0 var(--gap);
+  flex: none;
+  margin-bottom: var(--pad);
 }
 
 .subnav a {

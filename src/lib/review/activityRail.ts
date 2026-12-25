@@ -1,4 +1,4 @@
-import type { ActivityObject } from "../models/types";
+import type { ActivityObject, GroupTemplateMember } from "../models/types";
 import { laneSpineX, stationX } from "../timeline/canvasKit/laneGeometry";
 import { storedSpanAbs } from "../timeline/dayIndex";
 import type { GapGhost } from "../timeline/gapGhosts";
@@ -33,8 +33,11 @@ interface Route extends Member {
   gap?: { ghost: GapGhost; a: RailStop; b?: RailStop };
 }
 
-function routeFor(row: DayActivityRow, ao: ActivityObject, date: string, now: Date) {
-  const { startAbs, endAbs } = storedSpanAbs(ao, date, now);
+type RailItem = ActivityObject | GroupTemplateMember;
+function routeFor(row: DayActivityRow, ao: RailItem, date: string, now: Date) {
+  const { startAbs, endAbs } = "offset_min" in ao
+    ? { startAbs: ao.offset_min, endAbs: ao.offset_min + ao.duration_min }
+    : storedSpanAbs(ao, date, now);
   // The minute clock may still be behind a Doing started seconds ago.
   const end = row.kind === "doing" ? Math.max(startAbs + JUNCTION_EPS, endAbs) : endAbs;
   const lane = ao.start_col ?? 0;
@@ -53,7 +56,7 @@ type Placed = ReturnType<typeof routeFor>;
 
 // Use the canvas's exact joins, including same-role joins and side slots. Keep the
 // full times: the clipped ends of overnight rows are not stations at midnight.
-function connect(routes: Placed[], byId: Map<number, ActivityObject>) {
+function connect(routes: Placed[], byId: ReadonlyMap<number, RailItem>) {
   const spans = routes.filter(r => byId.get(r.id)?.start_col != null).map(r => r.span);
   const index = new Map(routes.map(r => [r.id, r]));
   for (const node of layoutJunctions(spans, laneSpineX).nodes) {
@@ -155,7 +158,7 @@ function arrange(routes: Route[], stops: RailStop[]) {
   return { times, tail: Math.max(0, space - LEVEL) };
 }
 
-export function activityRail(day: DaySummary, byId: Map<number, ActivityObject>, now: Date, gaps: GapGhost[], midnight: number) {
+export function activityRail(day: DaySummary, byId: ReadonlyMap<number, RailItem>, now: Date, gaps: GapGhost[], midnight: number) {
   const routes = day.activities.map(row => routeFor(row, byId.get(row.id)!, day.date, now));
   connect(routes, byId);
   pack(routes);

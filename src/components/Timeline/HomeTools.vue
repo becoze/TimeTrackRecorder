@@ -5,6 +5,7 @@ import ZoomControls from "./ZoomControls.vue";
 import Icon from "../ui/Icon.vue";
 import { HOME_HISTORY } from "../../composables/canvasHistory";
 
+const props = defineProps<{ groupKey?: string }>();
 const compact = defineModel<boolean>("compact", { required: true });
 </script>
 
@@ -12,15 +13,15 @@ const compact = defineModel<boolean>("compact", { required: true });
   <section class="map-tools" aria-label="Map controls">
     <div class="arrange">
       <button type="button" class="icon-btn layout-toggle" :aria-pressed="compact"
-        :title="compact ? 'Restore full activities' : 'Compact activities and move controls left'"
-        aria-label="Compact activities" @click="compact = !compact">
+        :title="groupKey ? (compact ? 'Show Templates' : 'Hide Templates') : compact ? 'Restore full activities' : 'Compact activities and move controls left'"
+        :aria-label="groupKey ? 'Collapse Templates' : 'Compact activities'" @click="compact = !compact">
         <Icon name="chevron" />
       </button>
-      <StyleButton kind="sort" :history-key="HOME_HISTORY" />
-      <StyleButton kind="curve" :history-key="HOME_HISTORY" />
+      <StyleButton kind="sort" :history-key="props.groupKey ?? HOME_HISTORY" />
+      <StyleButton kind="curve" :history-key="props.groupKey ?? HOME_HISTORY" />
     </div>
-    <HistoryControls :history-key="HOME_HISTORY" />
-    <ZoomControls />
+    <HistoryControls :history-key="props.groupKey ?? HOME_HISTORY" />
+    <ZoomControls :sandbox="!!groupKey" />
   </section>
 </template>
 

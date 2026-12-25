@@ -52,6 +52,8 @@ export interface StationMenusHost {
   /** Home's now (absolute minutes); absent in the sandbox, which has no Now and no Doing (Q10). */
   nowAbs?: () => number;
   canPlay?: (id: number) => boolean;
+  focusAction?: (id: number) => "focus" | "release" | undefined;
+  onFocus?: (id: number) => void;
   onDoing?: (id: number, action: "play" | "pause") => void;
   /** One held move of a row (T68). */
   persist(id: number, before: StationSpan, after: StationSpan): void;
@@ -81,6 +83,7 @@ export function createStationMenus(host: StationMenusHost) {
       turned: !isStraight(span),
       clock: host.nowAbs != null,
       canPlay: host.canPlay?.(id) ?? false,
+      focus: host.focusAction?.(id),
       junction: host.junction?.(id, station) ?? null,
     };
   }
@@ -144,11 +147,18 @@ export function createStationMenus(host: StationMenusHost) {
     const span = host.span(id);
     if (!span || menuColumns(facts(id, station, span)).greyed.includes(action)) return;
     host.pick(id, station);
+    if (["focus", "release"].includes(action)) {
+      host.onFocus?.(id);
+      return;
+    }
     if (action === "junction") {
       host.toggleJunction?.(id, station);
       return;
     }
-    if (actOnJunction(id, station, span, action, shift)) return;
+    if (!actOnJunction(id, station, span, action, shift)) actOnRow(id, station, span, action, shift);
+  }
+
+  function actOnRow(id: number, station: StationKey, span: StationSpan & RowFacts, action: MenuAction, shift: boolean) {
     if (action === "up" || action === "down") {
       moveTo(id, station, span, atStation(span, station) + nudgeMinutes(action, shift));
     } else if (action === "now") {

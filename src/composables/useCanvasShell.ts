@@ -8,7 +8,7 @@ import { useLastStyle } from "./canvasStyles";
 import { useCanvasMotion } from "./useCanvasMotion";
 import { endSession } from "./positionSession";
 import { overlayOwnsKeys } from "./keyGuard";
-import { createStationMenus, type MenuAnchors } from "./stationMenus";
+import { createStationMenus, type MenuAnchors, type StationMenusHost } from "./stationMenus";
 import { createGapGhosts, type GapSource } from "./gapGhosts";
 import type { CreateMethod } from "./useCreateMethod";
 import { buildLoadInRoster, createAxisLoadIn } from "../lib/timeline/canvasKit/axisLoadIn";
@@ -141,7 +141,7 @@ export interface CreatePoints {
   toX: number;
 }
 
-export interface CanvasShellOptions<R> {
+export interface CanvasShellOptions<R> extends Pick<StationMenusHost, "canPlay" | "focusAction" | "onFocus" | "onDoing"> {
   scrollEl: Readonly<Ref<HTMLElement | null>>;
   canvasEl: Readonly<Ref<HTMLCanvasElement | null>>;
   camera: CanvasCamera;
@@ -183,10 +183,6 @@ export interface CanvasShellOptions<R> {
   keepDrawing?: () => boolean;
   /** Home's now, absolute minutes: the station menus' Now (V3.4 T65 Q10; the sandbox has none). */
   nowAbs?: () => number;
-  /** Doing may start on this row (`canStartDoing`): its menus show play (Home). */
-  canPlay?: (id: number) => boolean;
-  /** Play or pause from a station menu (Home, T65 Q16). */
-  onDoing?: (id: number, action: "play" | "pause") => void;
   /** The ghosts over empty time (Home only, V3.4 T80). */
   gaps?: GapSource;
   /**
@@ -1290,6 +1286,8 @@ export function useCanvasShell<R>(opts: CanvasShellOptions<R>) {
     range: () => ({ min: 0, max: opts.clock.maxAbs() }),
     nowAbs: opts.nowAbs,
     canPlay: opts.canPlay,
+    focusAction: opts.focusAction,
+    onFocus: opts.onFocus,
     onDoing: opts.onDoing,
     persist: persistMove,
     junction: (id, station) => {

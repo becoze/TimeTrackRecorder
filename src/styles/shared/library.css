@@ -2,13 +2,19 @@
 
 .page {
   position: relative;
+  display: grid;
+  grid-template-columns: calc(round(down, 44%, var(--grid)) - var(--gap)) minmax(0, 1fr);
+  gap: var(--gap);
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
 }
 
 .tree-card {
   display: flex;
   flex-direction: column;
-  width: calc(round(down, 50% + var(--gap), var(--grid)) - var(--gap));
-  max-height: min(36rem, calc(100vh - 12rem));
+  min-width: 0;
+  min-height: 0;
   background: var(--color-surface);
   border-radius: var(--radius-block);
   corner-shape: var(--corner-shape);
@@ -35,6 +41,9 @@
 }
 
 .tree-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap);
   flex: 0 0 auto;
   padding: var(--u-1) var(--pad);
   border-top: 1px solid var(--color-border);
@@ -46,24 +55,25 @@
   padding: 0 var(--u-1);
 }
 
-/* The side panel's width, one value for the layer and the panel in it: 17 squares (T25 CHK-3);
-   a page may set its own `--panel-w`. */
 .panel-layer {
-  --panel-w: 272px;
-  position: absolute;
-  top: 2px;
-  right: 8px;
-  width: min(var(--panel-w), calc(100% - 16px));
-  z-index: 3;
-  pointer-events: none;
+  min-width: 0;
+  position: relative;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  border-radius: var(--radius-block);
+  corner-shape: var(--corner-shape);
+  background: var(--color-surface);
 }
-
 .panel-dock {
   position: relative;
-  z-index: 1;
   width: 100%;
-  min-width: 0;
-  pointer-events: auto;
+}
+
+@media (max-width: 720px) {
+  .page {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 2fr) minmax(0, 3fr);
+  }
 }
 
 .tree-scroll {
@@ -72,7 +82,7 @@
   width: 100%;
   min-width: 0;
   /* +3px with the margin below, so the floor's bottom edge stays where it was. */
-  min-height: calc(8rem + 3px);
+  min-height: 0;
   overflow: auto;
   /* Inset 16 like the head, so the rows start on a line (T25). The box reaches 3px up into the
      head's gap, so the first tag's active ring (3px outside its chip) isn't cut (V3.4 T54). */

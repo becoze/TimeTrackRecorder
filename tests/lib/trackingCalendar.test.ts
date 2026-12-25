@@ -166,6 +166,21 @@ test("preview counts use the same Unicode case rules as the live name filter", (
   expect(namePreviews(names, "ΟΣ")[2].entries).toEqual([{ label: "οσ", count: 4 }]);
 });
 
+test("parallel Work and Pomodoro preserve activity counts and individual lengths", async () => {
+  const date = "2026-09-01";
+  const tag = await createCategory({ name: "Work" });
+  for (const [start, end] of [[0, 120], [0, 30], [30, 40], [40, 70], [70, 80], [80, 110], [110, 120]]) {
+    const row = await createActivity({ start_at: at(date, start), end_at: at(date, end) });
+    await updateActivity(row.id, { category_ids: [tag.id] });
+  }
+  const rows = await listActivities();
+  const day = buildDaySummary(rows, date, [tag]);
+  expect(day.totalMinutes).toBe(120);
+  expect(day.categories[0]).toMatchObject({ durationMinutes: 120, activityCount: 7 });
+  expect(day.activities.reduce((sum, row) => sum + row.durationMinutes, 0)).toBe(240);
+  expect(trackingDays(rows, date, tag.id, new Date()).get(date)).toMatchObject({ minutes: 120, count: 7 });
+});
+
 test("tracking and Review agree on overlaps, local midnights, Dots and a running Doing", async () => {
   const now = new Date(2026, 8, 1, 2, 30);
   const month = "2026-09-01";
@@ -181,13 +196,13 @@ test("tracking and Review agree on overlaps, local midnights, Dots and a running
   const summary = buildDaySummary(rows, month, [work, office], now);
   const all = trackingDays(rows, month, null, now);
   expect(all.size).toBe(1);
-  expect(all.get(month)).toMatchObject({ minutes: 180, first: 0 });
+  expect(all.get(month)).toMatchObject({ minutes: 150, first: 0 });
   expect(all.get(month)).toMatchObject({ count: 3, incoming: ["Deploy"], outgoing: [], doing: ["Deploy"] });
   expect(all.get(month)?.minutes).toBe(summary.totalMinutes);
   expect(trackingDays(rows, month, work.id, now).get(month)?.minutes).toBe(60);
   expect(trackingDays(rows, month, nameFilter("Milestone", "exact"), now).get(month)).toMatchObject({ minutes: 0, first: 45 });
   expect(trackingDays(rows, month, "uncategorized", now).get(month)).toMatchObject({ minutes: 120, first: 30 });
-  expect(trackingDays(rows, month, nameFilter("Deploy", "word"), now).get(month)?.minutes).toBe(180);
+  expect(trackingDays(rows, month, nameFilter("Deploy", "word"), now).get(month)?.minutes).toBe(150);
   expect(trackingDays(rows, month, nameFilter("deploy", "exact"), now).size).toBe(1);
 });
 

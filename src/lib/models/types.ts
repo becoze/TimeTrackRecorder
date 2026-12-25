@@ -41,6 +41,7 @@ export interface Category {
 }
 
 export interface Template {
+  duration_min?: number | null;
   id: number;
   uuid: string;
   /** Pick order. Hydrated from template_categories; not a column. */

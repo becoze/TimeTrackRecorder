@@ -5,6 +5,7 @@ import { tagDeletedText, tagDeleteReach } from "../../src/lib/categories/deleteR
 describe("a tag delete's reach", () => {
   test("only the tag itself: no warning", () => {
     expect(tagDeleteReach(0, 0)).toBeNull();
+    expect(tagDeleteReach(0, 0, 1, 2)).toBe("1 template loses this tag · 2 group members lose this tag");
   });
 
   test("nested tags, used activities, or both, counted", () => {

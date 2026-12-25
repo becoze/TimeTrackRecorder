@@ -28,12 +28,7 @@ export function useTemplates() {
 
   async function update(
     id: number,
-    patch: {
-      topic?: string;
-      colour?: string;
-      category_ids?: number[];
-      note?: string | null;
-    },
+    patch: Parameters<typeof updateTemplate>[1],
   ): Promise<Template> {
     const row = await updateTemplate(id, patch);
     templates.value = templates.value.map((t) => (t.id === id ? row : t));

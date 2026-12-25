@@ -62,6 +62,17 @@ async function nextGroupSortOrder(): Promise<number> {
   return (rows[0]?.m ?? 0) + 1;
 }
 
+/** New identities keep the original group's history, members and tag links independent. */
+export async function copyGroup(name: string, rows: MemberFields[]): Promise<GroupTemplate> {
+  const uuid = crypto.randomUUID();
+  const updated_at = new Date().toISOString();
+  const sort_order = await nextGroupSortOrder();
+  const members = rows.map(row => ({ ...row, uuid: crypto.randomUUID() }));
+  await runBatch(insertGroupStatements({ uuid, name, updated_at, deleted_at: null, members }, sort_order));
+  const [created] = await getDb().select<GroupTemplate[]>(`SELECT ${GROUP_COLS} FROM group_templates WHERE uuid = $1`, [uuid]);
+  return created;
+}
+
 export async function createGroup(): Promise<GroupTemplate> {
   const sort = await nextGroupSortOrder();
   return insertReturning<GroupTemplate>(

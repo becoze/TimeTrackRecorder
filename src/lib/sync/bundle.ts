@@ -11,10 +11,10 @@ import { assertAoEndAt, assertAoStartAt, isUtcIsoInstant } from "../timeline/doi
 import { GROUP_MAX_ABS_MIN } from "../timeline/group";
 import { MAX_CATEGORY_DEPTH } from "../categories/nest";
 
-/** What export writes: version 4 adds each Line's station columns and bend (V3.4 T62); version 5 their slots (T69). */
-export const EXPORT_FORMAT_VERSION = 5;
+/** Version 6 adds template durations. Version 4 adds each Line's station columns and bend (V3.4 T62); version 5 their slots (T69). */
+export const EXPORT_FORMAT_VERSION = 6;
 /** What import reads: version 3 rows arrive unplaced (columns null), and the app places them; 3 and 4 arrive in the centre slot. */
-const READABLE_VERSIONS = [3, 4, 5] as const;
+const READABLE_VERSIONS = [3, 4, 5, 6] as const;
 type ReadableVersion = (typeof READABLE_VERSIONS)[number];
 
 /** The station columns and bend a version 4 record carries (V3.4 T62). */
@@ -68,8 +68,8 @@ function parseLineFields(
     start_col: asCountOrNull(raw.start_col, `${field}.start_col`),
     end_col: asCountOrNull(raw.end_col, `${field}.end_col`),
     turn_min: asCountOrNull(raw.turn_min, `${field}.turn_min`),
-    start_slot: version === 5 ? asSlot(raw.start_slot, `${field}.start_slot`) : 0,
-    end_slot: version === 5 ? asSlot(raw.end_slot, `${field}.end_slot`) : 0,
+    start_slot: version >= 5 ? asSlot(raw.start_slot, `${field}.start_slot`) : 0,
+    end_slot: version >= 5 ? asSlot(raw.end_slot, `${field}.end_slot`) : 0,
   };
 }
 
@@ -203,11 +203,15 @@ function asStringArray(v: unknown, field: string): string[] {
   return out;
 }
 
-function parseTemplate(raw: unknown, index: number): ExportTemplate {
+function parseTemplate(raw: unknown, index: number, version: ReadableVersion): ExportTemplate {
   if (!isRecord(raw)) {
     throw new Error(`Invalid bundle: templates[${index}] must be an object`);
   }
-  assertExactKeys(raw, TEMPLATE_KEYS, `templates[${index}]`);
+  assertExactKeys(raw, version >= 6 ? [...TEMPLATE_KEYS, "duration_min"] : TEMPLATE_KEYS, `templates[${index}]`);
+  const duration = version >= 6 ? asCountOrNull(raw.duration_min, "templates.duration_min") : null;
+  if (duration !== null && (duration < 1 || duration > GROUP_MAX_ABS_MIN)) {
+    throw new Error("Invalid template duration_min (expected 1 to 10080 minutes)");
+  }
   const topic = asString(raw.topic, `templates[${index}].topic`);
   if (!topic.trim()) {
     throw new Error(
@@ -221,6 +225,7 @@ function parseTemplate(raw: unknown, index: number): ExportTemplate {
     );
   }
   return {
+    duration_min: duration,
     uuid: asString(raw.uuid, `templates[${index}].uuid`),
     colour,
     topic,
@@ -468,7 +473,7 @@ function assertUniqueMemberUuids(groups: ExportGroup[]): void {
   assertUniqueUuids(members, (i) => paths[i]);
 }
 
-/** Parse and validate an export bundle of format_version 3, 4 or 5 (others are rejected); returns it as version 5. */
+/** Parse and validate an export bundle from versions 3 through 6. */
 export function parseExportBundle(jsonText: string): ExportBundle {
   let parsed: unknown;
   try {
@@ -506,7 +511,7 @@ export function parseExportBundle(jsonText: string): ExportBundle {
   assertUniqueUuids(parsedCategories, (i) => `categories[${i}]`);
   const categories = sortCategoriesParentFirst(parsedCategories);
   const categoryUuids = new Set(categories.map((c) => c.uuid));
-  const templates = parsed.templates.map(parseTemplate);
+  const templates = parsed.templates.map((row, i) => parseTemplate(row, i, readable));
   assertUniqueUuids(templates, (i) => `templates[${i}]`);
   const group_templates = parsed.group_templates.map((raw, i) => parseGroup(raw, i, readable));
   assertUniqueUuids(group_templates, (i) => `group_templates[${i}]`);

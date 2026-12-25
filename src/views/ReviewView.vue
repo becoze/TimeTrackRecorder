@@ -15,6 +15,7 @@ import ClockSkinPicker from "../components/Review/ClockSkinPicker.vue";
 import { useGroupTemplates, type InsertableGroup } from "../composables/useGroupTemplates";
 import { utcIsoToLocalParts } from "../lib/timeline/aoInterval";
 import { formatWeekdayShort, parseLocalDate } from "../lib/timeline/timeMath";
+import { reopenPlans } from "./library/collection";
 import InsertPlanOverlay from "../components/Editor/InsertPlanOverlay.vue";
 import CategoryBreakdown from "../components/Review/CategoryBreakdown.vue";
 import DayDial from "../components/Review/DayDial.vue";
@@ -145,7 +146,13 @@ function measure() {
 
 let resize: ResizeObserver;
 onMounted(async () => {
-  void loadGroups();
+  void loadGroups().then(() => {
+    if (reopenPlans.value) {
+      reopenPlans.value = false;
+      if (shelf.value) shelf.value.scrollTop = 0;
+      menu.value = "plans";
+    }
+  });
   resize = new ResizeObserver(measure);
   resize.observe(shelf.value!);
   resize.observe(categories.value!);
@@ -206,7 +213,7 @@ watch(focusedDate, async () => {
               title="Insert group / plan"
               aria-haspopup="dialog"
               :aria-expanded="menu === 'plans'"
-              :disabled="groups.length === 0 || inserting"
+              :disabled="inserting"
               @click="menu = menu === 'plans' ? null : 'plans'"
             >
               <Icon name="plan" />

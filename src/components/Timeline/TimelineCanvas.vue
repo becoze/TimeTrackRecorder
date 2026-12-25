@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import CanvasViewport from "./CanvasViewport.vue";
 import NowCluster from "./NowCluster.vue";
@@ -10,7 +10,7 @@ import { useCanvasShell, type ShellHooks } from "../../composables/useCanvasShel
 import { canvasViewport, useCanvasHost } from "../../composables/useCanvasHost";
 import { useCreateMethod } from "../../composables/useCreateMethod";
 import { useGapLimit } from "../../composables/useGapLimit";
-import { useNowCluster } from "../../composables/useNowCluster";
+import { useNowCluster, currentTime } from "../../composables/useNowCluster";
 import { usePlans } from "../../composables/usePlans";
 import { deleteActivity, type DeleteChoice } from "../../composables/deleteActivity";
 import { HOME_HISTORY } from "../../composables/canvasHistory";
@@ -38,12 +38,13 @@ import {
   fromAbsoluteMinutes,
 } from "../../lib/timeline/aoInterval";
 import { DOING_END, canStartDoing, isDoingEnd } from "../../lib/timeline/doing";
-import { chargingIds, pruneDoingCharge } from "../../lib/timeline/doingPaint/charge";
+import { pruneDoingCharge } from "../../lib/timeline/doingPaint/charge";
 import { paintDoingChrome } from "../../lib/timeline/doingPaint/chrome";
 import { headAt } from "../../lib/timeline/doingPaint/geometry";
 import type { ArrowHead, DoingMetrics } from "../../lib/timeline/doingPaint/types";
 import { chargeLive, paintCharges } from "../../lib/timeline/doingPaint/charges";
-import { planDragCommit } from "../../lib/timeline/planMath";
+import { paintPlanMark } from "../../lib/timeline/planMark";
+import { planDragCommit, ongoing, resolveFocus, type FocusChoice } from "../../lib/timeline/planMath";
 import { paintPlanEntry, washNode, washPlanColour, type DoingWrap } from "../../lib/timeline/planPaint";
 import {
   addDays,
@@ -94,7 +95,17 @@ const {
   stopDoing,
   showSaveError,
 } = useActivities();
-const { linkOf, holdShift } = usePlans();
+const { linkOf, holdShift, plans, planOf } = usePlans();
+const choice = ref<FocusChoice>();
+const timer = computed(() => resolveFocus(activities.value, plans.value, currentTime.value.getTime(), choice.value));
+const focused = computed(() => timer.value?.id);
+const selectedPlan = computed(() => selectedId.value == null ? null : linkOf(selectedId.value));
+function focusAction(id: number) {
+  const row = activityIndex.value.byId.get(id);
+  if (!row || !ongoing(row, currentTime.value.getTime())) return;
+  return timer.value?.manual && focused.value === id ? "release" as const : "focus" as const;
+}
+watch(timer, next => { if (!next?.manual) choice.value = undefined; });
 
 const { createMethod, precisionBusy } = useCreateMethod();
 const { gapHours } = useGapLimit();
@@ -228,17 +239,9 @@ function dayEntries(viewDate: string): DayEntry[] {
   return dayEntriesFrom(activityIndex.value, originDate.value, viewDate, liveSpans());
 }
 
-/**
- * Activities that may paint a Doing charge this frame, in store order: every Doing, today's
- * lines (only they can contain now) and any charge still draining. Not the whole history (T40).
- */
 function chargeCandidates(): ActivityObject[] {
-  const index = activityIndex.value;
-  const ids = new Set<number>(index.doing.map((a) => a.id));
-  for (const en of index.byDate.get(todayLocal()) ?? []) ids.add(en.ao.id);
-  for (const id of chargingIds()) if (index.byId.has(id)) ids.add(id);
-  const pos = (id: number) => index.order.get(id) ?? 0;
-  return [...ids].sort((a, b) => pos(a) - pos(b)).flatMap((id) => index.byId.get(id) ?? []);
+  const row = focused.value == null ? null : activityIndex.value.byId.get(focused.value);
+  return row ? [row] : [];
 }
 
 // ── Lane bands: one per calendar day ─────────────────────────────────────────
@@ -351,7 +354,7 @@ function addWrap(id: number, wrap: DoingWrap) {
 }
 
 function doingBlock(frame: PaintFrame, en: CanvasEntry<ActivityObject>, selected: boolean) {
-  if (!isDoingEnd(en.row.end_at) || en.seg.isDot) return undefined;
+  if (en.id !== focused.value || !isDoingEnd(en.row.end_at) || en.seg.isDot) return undefined;
   const colour = en.colour || frame.c.accent;
   return (a: { cx: number; y0: number; y1: number; paintStart: boolean; paintEnd: boolean; alphaMul: number }) =>
     paintDoingChrome({
@@ -366,12 +369,22 @@ function doingBlock(frame: PaintFrame, en: CanvasEntry<ActivityObject>, selected
     });
 }
 
+function markPlan(frame: PaintFrame, en: CanvasEntry<ActivityObject>, geom: EntryGeom) {
+  const plan = linkOf(en.id);
+  if (plan == null) return;
+  const highlight = selectedPlan.value === plan;
+  const ink = highlight ? frame.c.select : en.colour || frame.c.accent;
+  paintPlanMark(frame.ctx, geom, ink, highlight, selectedId.value === en.id && !en.seg.openTop);
+}
+
 function paintEntryChrome(frame: PaintFrame, en: CanvasEntry<ActivityObject>, geom: EntryGeom) {
   if (!en.seg.openTop) chargeSpine.set(en.id, geom.spine);
   if (geom.rail) chargeRail.set(en.id, geom.rail);
   const discAtStart = !geom.omitStart && !en.seg.openTop;
   const discAtEnd = !geom.omitEnd && !en.seg.openBottom;
+  markPlan(frame, en, geom);
   if (isDoingEnd(en.row.end_at)) {
+    if (en.id !== focused.value) return;
     addWrap(en.id, { wrapStart: discAtStart, wrapEnd: discAtEnd });
     if (discAtEnd) nowHeads.push(headOn(geom, geom.drawY1));
   } else {
@@ -390,6 +403,7 @@ function paintEntryChrome(frame: PaintFrame, en: CanvasEntry<ActivityObject>, ge
       yNow: frame.yView(frameNowAbs),
       colour: en.colour || frame.c.accent,
       selected: selectedId.value === en.id,
+      quiet: en.id !== focused.value,
       selectAccent: frame.c.select,
       shadowColour: frame.c.shadow,
       metrics: DOING_METRICS,
@@ -423,7 +437,7 @@ function paintHomeCharges(frame: PaintFrame) {
     colourFallback: frame.c.accent,
     metrics: DOING_METRICS,
   });
-  pruneDoingCharge(activityIndex.value.byId); // charges of deleted activities go
+  pruneDoingCharge({ has: id => id === focused.value });
   for (const paint of pendingSelections) paint(frame.ctx);
 }
 
@@ -508,6 +522,11 @@ const shell = useCanvasShell<ActivityObject>({
     const ao = activityIndex.value.byId.get(id);
     return !!ao && canStartDoing(ao, { inPlan: linkOf(id) != null });
   },
+  focusAction,
+  onFocus: id => {
+    const row = activityIndex.value.byId.get(id);
+    choice.value = row && focusAction(id) === "focus" ? { activity: row.uuid, plan: planOf(id)?.uuid } : undefined;
+  },
   onDoing: (id, action) => {
     if (action === "play") {
       startDoing(id, { inPlan: linkOf(id) != null }).catch((e) => showSaveError(e, "Start Doing failed"));
@@ -537,6 +556,7 @@ const shell = useCanvasShell<ActivityObject>({
 watch(originDate, () => shell.forgetRows());
 // Shallow: the store replaces the array on every change; rows on screen ease to what changed.
 watch(activities, () => shell.syncRows());
+watch([focused, choice, plans, () => timer.value?.manual, () => selectedId.value != null && focusAction(selectedId.value)], () => shell.invalidate());
 watch([review.hovered, review.filter, () => newName.value?.topic], () => shell.invalidate());
 watch(() => shell.hoverHit.value?.id, id => { review.hovered.value = id ?? null; });
 review.gaps.value = { forDay: shell.listGaps, fill: shell.fillGap };
@@ -604,6 +624,8 @@ const selectedInPlan = computed(() => selectedId.value != null && linkOf(selecte
       @delete="onMenuDelete"
     />
     <NowCluster
+      :face="timer?.face ?? null"
+      :waiting="timer?.id === null"
       :viewport-y="nowViewportY"
       :visible="clockVisible"
       :busy="markBusy"

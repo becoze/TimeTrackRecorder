@@ -4,7 +4,8 @@ import type { ActivityObject, GroupTemplateMember } from "../../../src/lib/model
 import {
   addMinutesIso,
   buildPomodoroRows,
-  countdownFace,
+  resolveFocus,
+  type FocusChoice,
   groupSpanMinutes,
   planDragCommit,
   pomodoroFits,
@@ -15,10 +16,9 @@ import { formatRelHourLabel, formatRelStamp } from "../../../src/lib/timeline/re
 import {
   activityBlocks,
   formatMemberRange,
-  GROUP_IMPORT_DURATION_MIN,
   GROUP_MAX_ABS_MIN,
   GROUP_SPAN_DAYS,
-  importStampOffset,
+  memberTiming,
   latestMinutes,
   memberKind,
   startDayNumber,
@@ -27,6 +27,8 @@ import {
 import { maxLabelWidth } from "../../../src/lib/timeline/labelLayout";
 import { COLOUR_CYCLE, nextColour } from "../../../src/lib/timeline/colourCycle";
 import { localDateMinutesToUtcIso } from "../../../src/lib/timeline/aoInterval";
+
+const countdownFace = (rows: ActivityObject[], now: Date) => resolveFocus(rows, [], now.getTime())?.face ?? null;
 
 const member = (id: number, offset_min: number, duration_min: number): GroupTemplateMember => ({
   id,
@@ -88,9 +90,9 @@ describe("planMath", () => {
     expect(() => addMinutesIso("nope", 1)).toThrow("Bad instant");
   });
 
-  test("groupSpanMinutes = latest end - earliest start", () => {
+  test("groupSpanMinutes = latest end including initial gap", () => {
     expect(groupSpanMinutes([])).toBe(0);
-    expect(groupSpanMinutes([{ offset_min: 30, duration_min: 60 }, { offset_min: 200, duration_min: 0 }])).toBe(170);
+    expect(groupSpanMinutes([{ offset_min: 30, duration_min: 60 }, { offset_min: 200, duration_min: 0 }])).toBe(200);
   });
 
   const draft: PomodoroDraft = {
@@ -143,6 +145,29 @@ describe("planMath", () => {
   });
 });
 
+test("Plan focus follows short intervals and gaps independently from an ordinary Doing", () => {
+  const at = (minutes: number) => new Date(Date.UTC(2026, 0, 1, 9, minutes)).toISOString();
+  const make = (id: number, topic: string, start: number, end?: number) => ({
+    id, uuid: String(id), topic, start_col: id, start_at: at(start), end_at: end == null ? "open" : at(end),
+  }) as ActivityObject;
+  const rows = [make(1, "Work", 0), make(2, "Focus", 0, 30), make(3, "Break", 30, 40), make(4, "Focus", 45, 75)];
+  const plan = { uuid: "P", origin_at: at(0), member_ids: [2, 3, 4] };
+  const check = (minute: number, choice?: FocusChoice) => resolveFocus(rows, [plan], Date.parse(at(minute)), choice);
+  const follow = { activity: "2", plan: "P" };
+  expect(check(34)?.face).toEqual({ topic: "Break", hms: "00:06:00" });
+  expect(check(34, { activity: "1" })?.face).toEqual({ topic: "Work", hms: "00:34:00" });
+  expect(check(30, follow)?.id).toBe(3);
+  expect(check(41, follow)).toMatchObject({ id: null, manual: true, face: { hms: "00:04:00", topic: "Next · Focus" } });
+  expect(check(45, follow)?.id).toBe(4);
+  expect(check(75, follow)).toMatchObject({ id: 1, manual: false });
+  rows.push(make(5, "Overlap", 5, 10));
+  plan.member_ids.push(5);
+  expect(check(6)?.id).toBe(5);
+  expect(check(6, follow)?.id).toBe(2);
+  expect(check(10, { activity: "5", plan: "P" })?.id).toBe(2);
+  expect(check(10, { activity: "5" })?.manual).toBe(false);
+});
+
 describe("relative axis labels", () => {
   test("hour ticks and stamps", () => {
     expect(formatRelHourLabel(0)).toBe("0h");
@@ -157,8 +182,8 @@ describe("relative axis labels", () => {
 describe("group summary", () => {
   const ms = [member(1, 0, 60), member(2, 1440 + 360, 0), member(3, 30, 1440)];
 
-  test("tracked = sum of lines; latest = last end", () => {
-    expect(trackedMinutes(ms)).toBe(1500);
+  test("tracked = elapsed time; latest = last end", () => {
+    expect(trackedMinutes(ms)).toBe(1470);
     expect(latestMinutes(ms)).toBe(1800); // the Day 2 Dot at 1440 + 360
     expect(latestMinutes([])).toBe(0);
   });
@@ -180,11 +205,12 @@ describe("group summary", () => {
     ]);
   });
 
-  test("import stamp goes after the latest end, or parks at the floor's end", () => {
-    expect(importStampOffset([{ offset_min: 0, duration_min: 62 }])).toBe(62); // whole minutes (T60; was 60)
-    expect(importStampOffset([{ offset_min: GROUP_MAX_ABS_MIN - 10, duration_min: 0 }])).toBe(
-      GROUP_MAX_ABS_MIN - GROUP_IMPORT_DURATION_MIN,
-    );
+  test("placement preserves the chosen time and rejects overflow past Day 7", () => {
+    expect(memberTiming(62, 45)).toEqual({ offset_min: 62, duration_min: 45 });
+    expect(memberTiming(GROUP_MAX_ABS_MIN - 10, 30)).toBeNull();
+    expect(memberTiming(GROUP_MAX_ABS_MIN, 0)).toBeTruthy();
+    expect(memberTiming(-1, 30)).toBeNull();
+    expect(memberTiming(0, -1)).toBeNull();
   });
 });
 

@@ -4,10 +4,12 @@
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** The warning, or null when only the tag itself goes (no bubble). `used`: activities with it or a nested tag. */
-export function tagDeleteReach(nested: number, used: number): string | null {
+export function tagDeleteReach(nested: number, used: number, templates = 0, members = 0): string | null {
   const parts: string[] = [];
   if (nested > 0) parts.push(`Deletes ${count(nested, "nested tag", "nested tags")}`);
   if (used > 0) parts.push(`${count(used, "activity loses", "activities lose")} this tag`);
+  if (templates) parts.push(`${count(templates, "template loses", "templates lose")} this tag`);
+  if (members) parts.push(`${count(members, "group member loses", "group members lose")} this tag`);
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 

@@ -26,6 +26,24 @@ vi.mock("@tauri-apps/plugin-fs", () => ({ readTextFile: vi.fn(), writeTextFile: 
 beforeEach(() => { vi.clearAllMocks(); });
 beforeEach(freshDb);
 
+test("template duration survives replace and merge, including clearing a duration", async () => {
+  const row = await createTemplate();
+  await updateTemplate(row.id, { duration_min: 35 });
+  const bundle = parseExportBundle(stringifyExportBundle(await buildExportBundle()));
+  expect(bundle.templates[0].duration_min).toBe(35);
+  await freshDb();
+  await applyImportBundle(bundle, "replace");
+  expect((await listLiveTemplates())[0].duration_min).toBe(35);
+  bundle.templates[0].duration_min = null;
+  bundle.templates[0].updated_at = "2099-01-01T00:00:00.000Z";
+  await applyImportBundle(bundle, "merge");
+  expect((await listLiveTemplates())[0].duration_min).toBeNull();
+  for (const duration_min of [-1, 0, 1.5, 10081]) {
+    bundle.templates[0].duration_min = duration_min;
+    expect(() => parseExportBundle(JSON.stringify(bundle))).toThrow(/duration_min/);
+  }
+});
+
 async function seed() {
   const work = await createCategory({ name: "Work" });
   const dev = await createCategory({ name: "Dev", parent_id: work.id, colour: "#126734" });
@@ -167,7 +185,7 @@ describe("export → replace import", () => {
     expect(before.groups[0].members[0]).toMatchObject({ uuid: run.uuid, tags: [dev.uuid, work.uuid], line: [1, 3, 12, -1, 1] });
     expect(before.plans[0].members).toEqual([b.uuid, a.uuid]);
     const text = stringifyExportBundle(await buildExportBundle());
-    expect(JSON.parse(text).format_version).toBe(5);
+    expect(JSON.parse(text).format_version).toBe(6);
     await freshDb();
     await seed(); // unrelated local rows in every table, so Replace must actually wipe them
     await setSetting("create_method", "precision");
@@ -201,6 +219,7 @@ describe("export → replace import", () => {
     await seed();
     const v3 = JSON.parse(stringifyExportBundle(await buildExportBundle()));
     v3.format_version = 3;
+    delete v3.templates[0].duration_min;
     const unplace = (row: Record<string, unknown>) => ["start_col", "end_col", "turn_min", "start_slot", "end_slot"].forEach((k) => delete row[k]);
     v3.activities.forEach(unplace);
     v3.group_templates[0].members.forEach(unplace);

@@ -1,5 +1,6 @@
 import {
   createGroup,
+  copyGroup,
   listAllLiveMembers,
   listLiveGroups,
   reorderGroups,
@@ -38,6 +39,12 @@ export function useGroupTemplates() {
     return row;
   }
 
+  async function copy(name: string, rows: Parameters<typeof copyGroup>[1]) {
+    const row = await copyGroup(name, rows);
+    groups.value = [...groups.value, row];
+    return row;
+  }
+
   async function rename(id: number, name: string): Promise<GroupTemplate> {
     const row = await updateGroupName(id, name);
     groups.value = groups.value.map((g) => (g.id === id ? row : g));
@@ -65,8 +72,8 @@ export function useGroupTemplates() {
   }
 
   /** Each live group's size for the Library row (V3.4 T55): "4 members · 3h 20m"; members read fresh. */
-  async function sizes(): Promise<Record<number, string>> {
-    const members = await listAllLiveMembers();
+  async function sizes(snapshot?: Awaited<ReturnType<typeof listAllLiveMembers>>): Promise<Record<number, string>> {
+    const members = snapshot ?? await listAllLiveMembers();
     return Object.fromEntries(
       groups.value.map((g) => {
         const own = members.filter((m) => m.group_id === g.id);
@@ -97,6 +104,8 @@ export function useGroupTemplates() {
     refresh,
     load,
     create,
+    copy,
+    allMembers: listAllLiveMembers,
     rename,
     remove,
     reorder,

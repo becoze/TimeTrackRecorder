@@ -7,9 +7,9 @@ import { activityTitle } from "../../lib/review/dayDial";
 import Chevron from "../ui/Chevron.vue";
 import Icon from "../ui/Icon.vue";
 
-const props = defineProps<{ day: DaySummary }>();
+const props = defineProps<{ day: DaySummary; context?: Pick<ReturnType<typeof useHomeReview>, "filter" | "hovered" | "select"> }>();
 const expanded = defineModel<boolean>("expanded", { required: true });
-const { filter, hovered, select } = useHomeReview();
+const { filter, hovered, select } = props.context ?? useHomeReview();
 const { categories } = useCategories();
 
 const groups = computed(() => {

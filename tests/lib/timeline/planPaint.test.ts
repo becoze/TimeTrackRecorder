@@ -2,6 +2,7 @@
 import { beforeAll, describe, expect, test } from "vitest";
 import { chargeLive, lineContainsNow, paintCharges } from "../../../src/lib/timeline/doingPaint/charges";
 import { DOING_END } from "../../../src/lib/timeline/doing";
+import { paintPlanMark } from "../../../src/lib/timeline/planMark";
 import { paintPlanEntry, washNode, washPlanColour, type PlanEntry } from "../../../src/lib/timeline/planPaint";
 import type { ActivityObject } from "../../../src/lib/models/types";
 import { recordingCtx, stubTokens } from "../../support/canvas";
@@ -32,6 +33,28 @@ const planEntry = (patch: Partial<PlanEntry>): PlanEntry => ({
 const arcs = (log: string[]) => log.filter((l) => l.startsWith("arc(")).length;
 
 describe("plan wash", () => {
+  test("a short mark at rest, the whole bent member and its lock when selected", () => {
+    const quiet = recordingCtx();
+    paintPlanMark(quiet.ctx, planEntry({}), "grey", false, false);
+    expect(quiet.log).toContain("lineTo(96,108)");
+    expect(quiet.log).not.toContain("fill()");
+    const selected = recordingCtx();
+    const rail = [{ x: 110, y: 100 }, { x: 110, y: 130 }, { x: 150, y: 170 }, { x: 150, y: 200 }];
+    paintPlanMark(selected.ctx, planEntry({ rail }), "red", true, true);
+    expect(selected.log).toContain("lineTo(136,200)");
+    expect(selected.log).toContain("roundRect(84,98,10,8,2)");
+    expect(selected.log).toContain("restore()");
+    const dot = recordingCtx();
+    paintPlanMark(dot.ctx, planEntry({ isDot: true }), "grey", false, false);
+    expect(arcs(dot.log)).toBe(1);
+  });
+
+  test("a quiet ongoing Line keeps its future portion and no Doing head", () => {
+    const { ctx, log } = recordingCtx();
+    expect(paintPlanEntry(ctx, planEntry({ nowAbs: 650, yNow: 150, quiet: true }))).toBeNull();
+    expect(log).toContain("moveTo(110,150)");
+  });
+
   test("washed colour: 40% toward white; anything but #rrggbb is kept", () => {
     expect(washPlanColour("#000000")).toBe("rgb(102, 102, 102)");
     expect(washPlanColour("#ffffff")).toBe("rgb(255, 255, 255)");

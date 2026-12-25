@@ -69,20 +69,42 @@ test("Home and the sandbox keep independent scroll requests and day selection", 
 });
 
 describe("sandbox camera (relative days, spacer)", () => {
-  test("ordinary sandbox scrolling and zoom keep their original spring", async () => {
+  test("sandbox scroll and zoom follow the Home navigation springs", async () => {
     const { group } = await fresh(false);
+    const { navigationSpring, SpringValue } = await import("../../src/lib/timeline/spring");
+    function firstFrame(from: number, to: number, stiffness: number) {
+      const s = new SpringValue(from, navigationSpring(stiffness));
+      s.setTarget(to);
+      s.step(0.016);
+      return s.value;
+    }
     group.resetSession();
     group.scrollBy(100);
     group.scrollBy(100);
     runFrames();
     land(group);
-    expect(group.scrollTop.value).toBeCloseTo(200 * 280 * 0.016 ** 2, 4);
+    expect(group.scrollTop.value).toBeCloseTo(firstFrame(0, 200, 150), 4);
     settle(group);
     expect(group.scrollTop.value).toBe(200);
     group.setZoom(100);
     runFrames();
-    expect(group.zoomPercent.value).toBeCloseTo(150 - 50 * 280 * 0.016 ** 2, 4);
+    expect(group.zoomPercent.value).toBeCloseTo(firstFrame(150, 100, 210), 4);
     settle(group);
+  });
+
+  test("the Group opens at 0h and follows a member into another day", async () => {
+    const { group } = await fresh(true);
+    group.resetSession();
+    group.setViewportHeight(1000);
+    group.jumpToDay(1, 0);
+    land(group);
+    expect(group.absAtY(group.scrollTop.value + 500)).toBeCloseTo(0);
+    group.animateJumpToAbs(1600);
+    land(group);
+    expect(group.focusedDay.value).toBe(2);
+    group.setScrollTop(0);
+    group.syncFocusedDayFromScroll();
+    expect(group.focusedDay.value).toBe(1);
   });
 
   test("jump to a day centres its noon; zoom keeps the minute under the anchor; zoom caps at 200%", async () => {

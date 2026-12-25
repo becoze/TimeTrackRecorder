@@ -6,7 +6,7 @@ import { placeStation, type StationKey, type StationSpan } from "./stationMoves"
 import { stationTraits, type RowFacts } from "./stationTraits";
 
 /** A menu button, in the order it shows (T64 Q15); `junction` toggles junction mode (Q27a); `straighten` (T66 Q18); `autoTurn` (T67 Q6); `delete` (V3.4 T70 Q2). */
-export type MenuAction = "up" | "down" | "play" | "pause" | "now" | "straighten" | "autoTurn" | "spread-up" | "spread-down" | "junction" | "delete";
+export type MenuAction = "focus" | "release" | "up" | "down" | "play" | "pause" | "now" | "straighten" | "autoTurn" | "spread-up" | "spread-down" | "junction" | "delete";
 
 /** What a station's menus depend on. */
 export interface MenuFacts extends RowFacts {
@@ -15,6 +15,7 @@ export interface MenuFacts extends RowFacts {
   clock: boolean;
   /** Doing may start here (`canStartDoing`): no play on a future activity or a plan member (Q15). */
   canPlay: boolean;
+  focus?: "focus" | "release";
   /** The station is in a junction: its mode's facts (Q36); absent otherwise. */
   junction?: JunctionFacts | null;
   /** The Line turns (its stations in two places): Straighten shows (T66 Q18). */
@@ -61,6 +62,7 @@ function baseColumns(f: MenuFacts): { left: MenuAction[]; right: MenuAction[] } 
  */
 export function menuColumns(f: MenuFacts): MenuColumns {
   const { left, right } = baseColumns(f);
+  if (f.focus && f.station !== "dot") right.unshift(f.focus);
   const j = f.junction;
   if (!j) return { left, right, greyed: [], pressed: [] };
   left.push("junction");

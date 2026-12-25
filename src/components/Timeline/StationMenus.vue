@@ -68,6 +68,10 @@ function label(action: MenuAction, station: StationKey): string {
       return `${name} 1 min later (↓)`;
     case "now":
       return `${name} to now`;
+    case "focus":
+      return props.inPlan ? "Focus this plan" : "Focus this activity";
+    case "release":
+      return "Return to automatic focus";
     case "play":
       return "Play";
     case "pause":
@@ -91,6 +95,8 @@ const GLYPH: Record<MenuAction, IconName<"canvas">> = {
   up: "up",
   down: "down",
   now: "now",
+  focus: "focus",
+  release: "focus",
   play: "play",
   pause: "pause",
   "spread-up": "spread-up",
@@ -232,9 +238,9 @@ function onPress(e: PointerEvent) {
             type="button"
             tabindex="-1"
             class="station-menu__btn"
-            :class="{ 'station-menu__btn--on': c.pressed.includes(action) }"
+            :class="{ 'station-menu__btn--on': c.pressed.includes(action) || action === 'release' }"
             :disabled="c.greyed.includes(action)"
-            :aria-pressed="action === 'junction' ? c.pressed.includes(action) : undefined"
+            :aria-pressed="action === 'release' ? true : action === 'focus' ? false : action === 'junction' ? c.pressed.includes(action) : undefined"
             :aria-label="label(action, c.station)"
             :title="label(action, c.station)"
             @pointerdown="onPress"

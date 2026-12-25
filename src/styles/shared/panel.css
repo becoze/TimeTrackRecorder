@@ -1,21 +1,23 @@
 /* Library side panels shared by the tag editor panel and the template editor (V3.3 T44). Included scoped in each. */
 
-/* The panel frame: as wide as its layer (`--panel-w`, library.css). */
+/* The editor occupies the detail pane. */
 .panel {
   position: relative;
   width: 100%;
   box-sizing: border-box;
-  padding: var(--u-1) var(--pad) var(--pad);
+  padding: var(--u-3);
 }
 
 .chrome {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
+  flex-wrap: wrap;
+  gap: var(--gap);
+  margin-bottom: var(--u-3);
 }
 
 .icon-btn {
+  margin-right: auto;
   width: var(--control-h);
   height: var(--control-h);
   display: inline-flex;

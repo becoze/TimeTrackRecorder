@@ -249,6 +249,7 @@ async function saveAsTemplate(id: number): Promise<Template> {
   const row = rows.value.find((r) => r.id === id);
   if (!row) throw new Error(`member ${id} not found`);
   return useTemplates().createFrom({
+    duration_min: row.duration_min || null,
     colour: row.colour,
     topic: row.topic.trim() || "untitled",
     note: row.note?.trim() ? row.note : null,
@@ -282,6 +283,7 @@ export function useGroupMembers() {
     create,
     insert,
     addPomodoro,
+    preview: (list: NewMember[]) => placed(list, rows.value),
     update,
     hold,
     holdMany,

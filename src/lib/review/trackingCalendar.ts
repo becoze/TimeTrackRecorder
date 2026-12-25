@@ -1,3 +1,4 @@
+import { elapsedMinutes, type Span } from "../time/elapsed";
 import type { ActivityObject, Category } from "../models/types";
 import { todayIso, validIso } from "../time/datePicker";
 import { aoDaySegments } from "../timeline/aoInterval";
@@ -118,7 +119,6 @@ function dayParts(ao: ActivityObject, now: Date) {
 }
 
 function addPart(day: TrackingDay, part: ReturnType<typeof aoDaySegments>[number], name: string, running: boolean) {
-  day.minutes += Math.max(0, Math.round(part.endMinutes - part.startMinutes));
   day.count++;
   day.first = Math.min(day.first, part.startMinutes);
   if (part.role === "end-stub" || part.role === "mid-stub") day.incoming.push(name);
@@ -129,11 +129,12 @@ function addPart(day: TrackingDay, part: ReturnType<typeof aoDaySegments>[number
 /** Use the same local days as Review. Include an independently inspected date outside the visible month. */
 export function trackingDays(activities: ActivityObject[], month: string, filter: HomeFilter, now: Date, inspected: string | null = null) {
   const days = new Map<string, TrackingDay>();
+  const spans = new Map<TrackingDay, Span[]>();
   const today = todayIso(now);
   const boundary = parseLocalDate(month);
   const from = boundary.getTime();
   const to = boundary.setMonth(boundary.getMonth() + 1);
-  const extra = inspected && !inspected.startsWith(month.slice(0, 7)) ? parseLocalDate(inspected) : null;
+  const extra = inspected?.startsWith(month.slice(0, 7)) === false ? parseLocalDate(inspected) : null;
   const start = extra?.getTime();
   const end = extra?.setDate(extra.getDate() + 1);
   for (const ao of activities) {
@@ -144,10 +145,14 @@ export function trackingDays(activities: ActivityObject[], month: string, filter
     for (const part of dayParts(ao, now)) {
       if (part.date !== inspected && !part.date.startsWith(month.slice(0, 7))) continue;
       const day = days.get(part.date) ?? { minutes: 0, first: part.startMinutes, count: 0, incoming: [], outgoing: [], doing: [] };
+      const ranges = spans.get(day) ?? [];
+      ranges.push(part);
+      spans.set(day, ranges);
       addPart(day, part, ao.topic || "Untitled", part.date === today && isDoingEnd(ao.end_at));
       days.set(part.date, day);
     }
   }
+  for (const [day, ranges] of spans) day.minutes = elapsedMinutes(ranges);
   return days;
 }
 

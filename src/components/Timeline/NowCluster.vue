@@ -1,7 +1,4 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
-import { useActivities } from "../../composables/useActivities";
-import { countdownFace } from "../../lib/timeline/planMath";
 import type { NowMarkOffset } from "../../lib/timeline/nowCluster";
 import CountdownClock from "./CountdownClock.vue";
 import NowClock from "./NowClock.vue";
@@ -10,6 +7,8 @@ import NowMarkBar from "./NowMarkBar.vue";
 defineProps<{
   viewportY: number;
   visible: boolean;
+  face: { hms: string; topic: string } | null;
+  waiting?: boolean;
   busy?: boolean;
 }>();
 
@@ -18,30 +17,10 @@ defineEmits<{
   doing: [];
 }>();
 
-const { activities } = useActivities();
-const now = ref(new Date());
-let tickTimer: ReturnType<typeof setInterval> | null = null;
-
-const face = computed(() => {
-  void now.value;
-  return countdownFace(activities.value, now.value);
-});
-
-onMounted(() => {
-  now.value = new Date();
-  tickTimer = setInterval(() => {
-    now.value = new Date();
-  }, 1000);
-});
-
-onUnmounted(() => {
-  if (tickTimer) clearInterval(tickTimer);
-  tickTimer = null;
-});
 </script>
 
 <template>
-  <CountdownClock v-if="face" :hms="face.hms" :topic="face.topic" />
+  <CountdownClock v-if="face" :hms="face.hms" :waiting="waiting" :topic="face.topic" />
   <NowClock v-else :viewport-y="viewportY" :visible="visible" />
   <NowMarkBar
     :viewport-y="viewportY"

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
+import { useGroupCreateMethod } from "../composables/useGroupCreateMethod";
 import { useDatabase } from "../composables/useDatabase";
 import SegmentControl from "../components/ui/SegmentControl.vue";
 import DialogShell from "../components/ui/DialogShell.vue";
@@ -28,6 +29,9 @@ import { exportToFile, importFromFile } from "../lib/sync/fileDialogs";
 import { endSession } from "../composables/positionSession";
 import type { ImportMode } from "../lib/sync/types";
 
+const { createMethod: groupMethod, setCreateMethod: setGroupMethod } = useGroupCreateMethod();
+const sections = ["Timeline", "Appearance", "Desktop", "Data and backup"] as const;
+const active = ref<typeof sections[number]>("Timeline");
 const dbPath = useDatabase().path;
 const { createMethod, setCreateMethod } = useCreateMethod();
 const { reduceMotion, setReduceMotion } = useReduceMotion();
@@ -157,20 +161,28 @@ function confirmReplaceImport() {
 
 <template>
   <section class="settings">
-    <h1 v-grid-block>Settings</h1>
+    <nav aria-label="Settings">
+      <h1 v-grid-block>Settings</h1>
+      <button v-for="section in sections" :key="section" :aria-pressed="section === active" @click="active = section">{{ section }}</button>
+    </nav>
+    <div class="options">
+    <div v-show="active === 'Timeline'">
 
     <section v-grid-block class="card">
       <h2 class="card-title">Create method</h2>
       <p class="card-desc">
-        How new activities are placed on the timeline. Does not change existing
-        blocks.
+        Choose how to place new activities on each canvas. Existing activities keep their times.
       </p>
+      <h3>Home</h3>
       <SegmentControl
         :model-value="createMethod"
         :options="CREATE_METHOD_OPTIONS"
         label="Create method"
         @update:model-value="onPick"
       />
+      <h3>Group editor</h3>
+      <SegmentControl :model-value="groupMethod" :options="CREATE_METHOD_OPTIONS" label="Group create method"
+        @update:model-value="saveSetting(setGroupMethod($event))" />
       <ul class="hints">
         <li>
           <strong>Draw</strong> — click-drag a line, or click for a dot.
@@ -210,6 +222,8 @@ function confirmReplaceImport() {
       </div>
     </section>
 
+    </div>
+    <div v-show="active === 'Appearance'">
     <section v-grid-block class="card">
       <h2 class="card-title">Motion</h2>
       <p class="card-desc">
@@ -244,6 +258,8 @@ function confirmReplaceImport() {
       />
     </section>
 
+    </div>
+    <div v-show="active === 'Desktop'">
     <section v-grid-block class="card">
       <h2 class="card-title">Desktop</h2>
       <p class="card-desc">
@@ -264,6 +280,8 @@ function confirmReplaceImport() {
       </p>
     </section>
 
+    </div>
+    <div v-show="active === 'Data and backup'">
     <section v-grid-block class="card">
       <h2 class="card-title">Data</h2>
       <p class="card-desc">
@@ -304,12 +322,10 @@ function confirmReplaceImport() {
           entry wins. Groups take the newer whole snapshot.
         </li>
         <li>
-          Export before importing if you want a backup of this device.
+          Before importing, Desktop saves a database backup beside the file below. It keeps the latest five copies. Export to keep a separate copy.
         </li>
         <li>
-          <strong>Replace</strong> wipes local activities / categories /
-          templates / groups, then loads the file. Settings (e.g. create method)
-          are kept.
+          <strong>Replace</strong> removes local activities, Tags, Templates, Groups and Plans before loading the file. Your settings stay on this device.
         </li>
       </ul>
     </section>
@@ -317,15 +333,17 @@ function confirmReplaceImport() {
     <section v-grid-block class="card">
       <h2 class="card-title">Database</h2>
       <p class="db-line">
-        <span class="db-state">DB connected</span>
+        <span class="db-state">Connected</span>
         <span class="db-path">{{ dbPath }}</span>
       </p>
     </section>
 
+    </div>
+    </div>
+
     <DialogShell v-if="confirmReplace" title="Replace all local data?" @cancel="cancelReplace">
       <p>
-        This deletes activities, categories, and templates on this device,
-        then imports the file. Create-method and other settings stay.
+        This replaces all activities, Tags, Templates, Groups and Plans on this device with the file’s contents. Your settings stay. Export a backup first if you need the current data.
       </p>
       <template #actions>
         <button type="button" class="btn" @click="cancelReplace">
@@ -347,11 +365,19 @@ function confirmReplaceImport() {
 
 <style scoped>
 .settings {
-  max-width: 36rem;
+  display: grid;
+  grid-template-columns: calc(16 * var(--grid) - var(--gap)) minmax(0, 1fr);
+  gap: var(--gap);
+  max-width: calc(60 * var(--grid));
   padding: var(--pad) var(--pad) var(--u-3);
   position: relative;
 }
 
+.settings nav { display: flex; flex-direction: column; align-items: stretch; gap: var(--u-1); }
+.settings nav button { text-align: left; background: transparent; padding: var(--u-1) var(--u-2); border-radius: var(--radius-control); corner-shape: var(--corner-shape); font-size: var(--size-body); color: inherit; }
+.settings nav button:hover, .settings nav button[aria-pressed="true"] { background: var(--color-surface); font-weight: 700; }
+.options { min-width: 0; }
+.options h3 { margin: var(--u-2) 0 var(--u-1); font-size: var(--size-body); }
 .settings h1 {
   margin: 0 0 var(--gap);
   font-size: var(--size-page);
@@ -424,7 +450,7 @@ function confirmReplaceImport() {
   font: inherit;
   font-size: var(--size-body);
   font-weight: 700;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-control); corner-shape: var(--corner-shape);
   cursor: pointer;
   line-height: var(--lh-body);
   corner-shape: var(--corner-shape);

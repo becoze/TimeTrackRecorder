@@ -30,6 +30,14 @@ function rail(rows: ActivityObject[], gaps = false) {
   return activityRail(buildDaySummary(rows, date, [], now), new Map(rows.map(a => [a.id, a])), now, empty, 1440);
 }
 
+test("Group rails join relative stations without a real calendar date", () => {
+  const rows = [ao(1, 0, 30, 0), ao(2, 30, 60, 0)];
+  const members = rows.map((r, i) => ({ ...r, offset_min: 1440 + 30 * i, duration_min: 30, group_id: 1, sort_order: null }));
+  const { routes } = activityRail(buildDaySummary(rows, date, [], now), new Map(members.map(m => [m.id, m])), now, [], 0);
+  expect(routes[0].to.minute).toBe(1470);
+  expect(routes[0].to).toBe(routes[1].from);
+});
+
 describe("Home Activities", () => {
   test("real stations connect across slots, but a shared clock label or an adjacent row never suffices", () => {
     const early = ao(2, 60, 120, 0);

@@ -727,7 +727,7 @@ onUnmounted(() => {
             </template>
           </template>
           <template v-if="plan" #group>
-            <span class="label">Group · {{ plan.name }}</span>
+            <span class="label">Locked Plan · {{ plan.name }}</span>
             <div class="group-start">
               <span class="label-sub">Starts</span>
               <DatePicker

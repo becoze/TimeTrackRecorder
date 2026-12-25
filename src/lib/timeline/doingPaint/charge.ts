@@ -239,11 +239,6 @@ function railPts(cx: number, y0: number, y1: number): PathPoint[] {
   ];
 }
 
-/** Activities with charge state (sending, or still draining after Doing stopped). */
-export function chargingIds(): number[] {
-  return [...pulses.keys()];
-}
-
 export function hasDoingCharge(aoId: number): boolean {
   return pulses.has(aoId);
 }

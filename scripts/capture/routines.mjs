@@ -1,0 +1,167 @@
+// Opt-in walkthrough on the disposable capture database. Run capture.mjs --only routines.
+import { join } from "node:path";
+import assert from "node:assert/strict";
+
+export async function verifyRoutines(page, dir, base) {
+  const errors = [];
+  page.on("pageerror", e => { errors.push(e.message); console.error(e.message); });
+  page.setDefaultTimeout(7000);
+  const button = name => page.getByRole("button", { name, exact: true });
+  const wait = ms => page.waitForTimeout(ms);
+  async function see(name) {
+    await wait(800);
+    await page.screenshot({ animations: "disabled", path: join(dir, name + ".png") });
+    console.log("Checked", name);
+  }
+  try {
+    await page.goto(base + "/library/categories");
+    await page.locator("[data-cat-row] .tag-btn").first().click();
+    await button("Create Template").waitFor();
+    await see("tag");
+    await button("Create Template").click();
+    const field = page.locator(".overview input");
+    await field.fill("Review the draft");
+    await field.press("Enter");
+    const minutes = page.locator(".panel input[type=number]");
+    await minutes.fill("35");
+    await minutes.blur();
+    await see("template");
+    await button("Create Group").click();
+    await page.locator(".activity-row").first().waitFor();
+    assert.match(await page.locator(".dur-grid").innerText(), /35m/);
+    await page.locator(".entries button", { hasText: "Walk" }).first().click();
+    await page.locator(".member-pane").waitFor();
+    const duration = page.getByLabel("duration in minutes");
+    await duration.fill("15");
+    await duration.blur();
+    await see("member");
+    await button("Close editor").click();
+    await page.locator(".activity-row").nth(1).waitFor();
+    assert.match(await page.locator(".dur-grid").innerText(), /50m/);
+    await see("sandbox");
+    await button("Groups").click();
+    await page.locator(".preview").waitFor();
+    await see("group");
+    await page.setViewportSize({ width: 1060, height: 680 });
+    await see("group-compact");
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await button("Duplicate").click();
+    await page.locator(".preview h1", { hasText: "copy" }).waitFor();
+    await page.goto(base + "/settings");
+    await button("Data and backup").click();
+    await see("backup");
+    await button("Timeline").click();
+    await see("settings");
+    await page.goto(base + "/");
+    await button("Insert group / plan").click();
+    await see("menu");
+    await button("Create Pomodoro").click();
+    const builder = page.locator(".builder");
+    await builder.waitFor();
+    await page.getByLabel("Group name").fill("Writing blocks");
+    await builder.getByLabel("Long breaks").check();
+    await builder.getByLabel("Include a final break").check();
+    await see("pomodoro");
+    await button("Cancel").click();
+    await button("Keep editing").click();
+    await button("Create").click();
+    await page.locator(".member-pane").waitFor();
+    await page.locator(".map-tools [aria-label^='Undo']").first().click();
+    await page.locator(".summary").waitFor();
+    assert.equal(await page.locator(".summary .activity-row").count(), 0);
+    await page.locator(".map-tools [aria-label^='Redo']").first().click();
+    await page.locator(".summary .activity-row").nth(7).waitFor();
+    await page.locator(".sandbox-head .back").click();
+    const plan = page.locator(".pop[data-insert-plan] .row", { hasText: "Writing blocks" });
+    await plan.waitFor();
+    await see("return");
+    await plan.click();
+    await page.locator(".plan-members").waitFor();
+    await wait(1400);
+    await see("plan");
+    await page.getByTitle("Focus this plan", { exact: true }).first().click();
+    await page.getByTitle("Return to automatic focus").first().waitFor();
+    await page.clock.setFixedTime(new Date(2026, 9, 1, 12, 26, 0));
+    await wait(1300);
+    assert.match(await page.locator(".countdown__topic").innerText(), /Break/i);
+    await see("handover");
+    await page.locator(".plan-member", { hasText: "Break" }).first().click();
+    await page.getByTitle("Return to automatic focus").first().click();
+    await page.getByTitle("Focus this plan", { exact: true }).first().waitFor();
+    await page.goto(base + "/library");
+    await page.locator("[data-group-row]", { hasText: "Writing blocks" }).dblclick();
+    await page.locator(".activity-row").nth(7).waitFor();
+    await page.locator(".sandbox [data-pomodoro-builder]").click();
+    await builder.waitFor();
+    assert.equal(await builder.getByLabel("Start (min)").inputValue(), "130");
+    assert.equal(await builder.getByLabel("Long breaks").isChecked(), true);
+    await button("Cancel").click();
+    await page.locator(".summary").waitFor();
+    await page.locator(".sandbox-head .back").click();
+    await page.locator(".sandbox").waitFor({ state: "detached" });
+    await page.locator(".tree-foot").getByText("Create Group").click();
+    await page.locator(".sandbox .summary").waitFor();
+    await page.locator(".library").waitFor({ state: "detached" });
+    await wait(400);
+    const box = await page.locator(".timeline-canvas-wrap").boundingBox();
+    const walk = await page.locator(".entries button", { hasText: "Walk" }).boundingBox();
+    await page.mouse.move(walk.x + 10, walk.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 190, box.y + box.height / 2 + 90, { steps: 12 });
+    await page.mouse.up();
+    await page.locator(".member-pane").waitFor();
+    assert.ok(Number(await page.getByLabel("start in minutes").inputValue()) > 0);
+    const start = page.getByLabel("start in minutes");
+    await start.fill("10070");
+    await start.blur();
+    await page.getByText(/whole minutes from 0h/).waitFor();
+    assert.ok(Number(await start.inputValue()) < 10070);
+    await button("Collapse Templates").click();
+    await see("drop");
+    await button("Save as Template").click();
+    await page.getByText("Saved as Template", { exact: true }).waitFor();
+    await button("Close editor").click();
+    await page.locator(".map-tools [aria-label^='Undo']").first().click();
+    await wait(400);
+    assert.equal(await page.locator(".summary .activity-row").count(), 0);
+    await page.locator(".sandbox-head .back").click();
+    await page.locator("[data-group-row]").first().waitFor();
+    assert.equal(await page.locator("[data-group-row]").count(), 4);
+    await page.locator(".sandbox").waitFor({ state: "detached" });
+    await verifyEmptyLibrary(page, base, see);
+    assert.deepEqual(errors, []);
+  } catch (error) {
+    await see("failure");
+    throw error;
+  }
+}
+
+// Delete only the test Groups on the disposable capture database. The inserted Plan must survive.
+async function verifyEmptyLibrary(page, base, see) {
+  const groups = page.locator("[data-group-row]");
+  for (let i = 3; i >= 0; i--) {
+    await groups.nth(i).click();
+    await page.locator(".preview .del__trash").click();
+    await page.locator(".preview .confirm-btn--tick").click();
+    await groups.nth(i).waitFor({ state: "detached" });
+  }
+  await see("empty-groups");
+  await page.goto(base + "/");
+  await page.locator(".countdown__topic", { hasText: "Break" }).waitFor();
+  await page.getByRole("button", { name: "Insert group / plan" }).click();
+  const menu = page.locator(".pop[data-insert-plan]");
+  await menu.waitFor();
+  assert.equal(await menu.locator(".row").count(), 0);
+  await see("empty-menu");
+  await menu.getByText("Create Group").click();
+  await page.locator(".sandbox .summary").waitFor();
+  await page.locator(".sandbox-head .back").click();
+  await menu.getByText("Create Pomodoro").click();
+  await page.locator(".builder").waitFor();
+  await page.locator(".sandbox-head .back").click();
+  await menu.waitFor();
+  assert.equal(await menu.locator(".row").count(), 0);
+  await menu.getByText("Manage Groups").click();
+  await page.locator(".library .overview").waitFor();
+  assert.equal(await groups.count(), 0);
+}

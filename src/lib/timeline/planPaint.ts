@@ -83,6 +83,7 @@ export interface PlanEntry {
   yNow: number;
   colour: string;
   selected: boolean;
+  quiet?: boolean;
   selectAccent: string;
   shadowColour: string;
   metrics: DoingMetrics;
@@ -130,9 +131,9 @@ function paintLineAcrossNow(ctx: CanvasRenderingContext2D, e: PlanEntry): DoingW
   const yElapsedEnd = Math.min(e.drawY1, e.yNow);
   const elapsed = yElapsedEnd - e.drawY0 > 0.5;
   const head = elapsed && Math.abs(yElapsedEnd - e.yNow) < 0.6;
-  if (futureBot - futureTop > 0.5) paintWashedRail(ctx, e, futureTop, futureBot, head);
+  if (futureBot - futureTop > 0.5) paintWashedRail(ctx, e, futureTop, futureBot, head && !e.quiet);
   if (e.discAtEnd) paintWashedDisc(ctx, e, e.drawY1);
-  if (!elapsed) return null;
+  if (!elapsed || e.quiet) return null;
   const wrap = { wrapStart: e.discAtStart, wrapEnd: head };
   paintDoingChrome({
     ctx,

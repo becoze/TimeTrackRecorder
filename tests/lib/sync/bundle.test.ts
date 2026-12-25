@@ -62,7 +62,7 @@ const withGroup = (patch: Record<string, unknown>) => ({ ...valid(), group_templ
 describe("parseExportBundle", () => {
   test("valid v3 bundle; tag uuids keep pick order and are de-duplicated", () => {
     const b = parse(valid());
-    expect(b.format_version).toBe(5); // read as the current version
+    expect(b.format_version).toBe(6); // read as the current version
     expect(b.activities[0]).toMatchObject({ start_col: null, end_col: null, turn_min: null, start_slot: 0, end_slot: 0 }); // unplaced
     expect(b.group_templates[0].members[0]).toMatchObject({ start_col: null, end_col: null, turn_min: null });
     expect(b.activities[0].category_uuids).toEqual(["c2", "c1"]);
@@ -73,7 +73,7 @@ describe("parseExportBundle", () => {
 
   test("valid v4 bundle keeps each record's columns and bend; its stations arrive in the centre slot", () => {
     const b = parse(v4());
-    expect(b.format_version).toBe(5);
+    expect(b.format_version).toBe(6);
     expect(b.activities[0]).toMatchObject({ start_col: 2, end_col: 0, turn_min: 30, start_slot: 0, end_slot: 0 });
     expect(b.group_templates[0].members[0]).toMatchObject({ start_col: 1, end_col: 1, turn_min: null, start_slot: 0, end_slot: 0 });
   });
@@ -86,8 +86,8 @@ describe("parseExportBundle", () => {
 
   test.each([
     ["not json", "{", "Invalid JSON file"],
-    ["v2 file", { ...valid(), format_version: 2 }, "Unsupported format_version: 2 (expected 3, 4 or 5)"],
-    ["v6 file", { ...valid(), format_version: 6 }, "Unsupported format_version: 6"],
+    ["v2 file", { ...valid(), format_version: 2 }, "Unsupported format_version: 2 (expected 3, 4, 5 or 6)"],
+    ["v7 file", { ...valid(), format_version: 7 }, "Unsupported format_version: 7"],
     ["v4 with a slot", { ...v4(), activities: [{ ...v4().activities[0], start_slot: 0 }] }, "activities[0] has unknown field start_slot"],
     ["v5 without a slot", { ...v5(), activities: [{ ...v5().activities[0], end_slot: undefined }] }, "activities[0].end_slot is required"],
     ["v5 slot out of range", { ...v5(), activities: [{ ...v5().activities[0], start_slot: 2 }] }, "start_slot must be -1, 0 or 1"],
@@ -216,6 +216,6 @@ describe("helpers", () => {
 
   test("filename uses the local date; stringify is pretty JSON with a trailing newline", () => {
     expect(defaultExportFilename(new Date(2026, 0, 5))).toBe("timetrack-export-20260105.json");
-    expect(stringifyExportBundle(parse(valid()))).toMatch(/^\{\n {2}"format_version": 5,[\s\S]*\}\n$/);
+    expect(stringifyExportBundle(parse(valid()))).toMatch(/^\{\n {2}"format_version": 6,[\s\S]*\}\n$/);
   });
 });

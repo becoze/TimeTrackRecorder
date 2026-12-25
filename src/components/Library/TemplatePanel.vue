@@ -16,6 +16,9 @@ const note = defineModel<string>("note", { required: true });
 
 const emit = defineEmits<{
   close: [];
+  makeGroup: [];
+  duplicate: [];
+  updateDuration: [value: number | null];
   delete: [];
   updateTopic: [topic: string];
   updateColour: [hex: string];
@@ -23,6 +26,11 @@ const emit = defineEmits<{
   toggleColourPick: [];
   closeColourPick: [];
 }>();
+
+function changeDuration(input: HTMLInputElement) {
+  if (input.reportValidity()) emit("updateDuration", input.value ? input.valueAsNumber : null);
+  else input.value = String(props.template.duration_min ?? "");
+}
 
 const tagPicker = ref<InstanceType<typeof TagPicker> | null>(null);
 
@@ -44,7 +52,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
 </script>
 
 <template>
-  <div v-grid-block class="panel surface-float">
+  <div v-grid-block class="panel">
     <div class="chrome">
       <button
         type="button"
@@ -54,6 +62,8 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
       >
         <Icon name="close" />
       </button>
+      <button class="btn primary" type="button" @click="emit('makeGroup')">Create Group</button>
+      <button class="btn" type="button" @click="emit('duplicate')">Duplicate</button>
       <DeleteButton label="Delete template" within=".panel" @confirm="emit('delete')" />
     </div>
     <div class="field-row" data-name-row>
@@ -89,6 +99,12 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
         </div>
       </div>
     </div>
+    <div class="field-row">
+      <label class="inline name">Default duration
+        <input class="inp" type="number" min="1" max="10080" step="1" placeholder="Optional"
+          :value="template.duration_min ?? ''" @change="changeDuration($event.target as HTMLInputElement)" /> min
+      </label>
+    </div>
     <TagPicker
       ref="tagPicker"
       class="field-block"
@@ -106,6 +122,7 @@ onUnmounted(() => window.removeEventListener("keydown", onKeydown));
   </div>
 </template>
 
+<style scoped src="../../styles/shared/buttons.css"></style>
 <style scoped src="../../styles/shared/panel.css"></style>
 
 <style scoped>

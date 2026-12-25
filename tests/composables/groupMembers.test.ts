@@ -14,6 +14,7 @@ import { endSession } from "../../src/composables/positionSession";
 import { onRowPresence } from "../../src/composables/rowPresence";
 import { useActivities } from "../../src/composables/useActivities";
 import { useCategories } from "../../src/composables/useCategories";
+import { pomodoroSetting } from "../../src/composables/pomodoroSetting";
 import { useGroupMembers } from "../../src/composables/useGroupMembers";
 import { useGroupTemplates } from "../../src/composables/useGroupTemplates";
 import { useTemplates } from "../../src/composables/useTemplates";
@@ -57,6 +58,34 @@ beforeEach(freshDb);
 beforeEach(clearAllHistories);
 afterEach(() => {
   vi.useRealTimers();
+});
+
+test("preview, duplicate and save a member without changing the source Group", async () => {
+  const original = await openGroup();
+  const groups = useGroupTemplates();
+  const members = useGroupMembers();
+  const rows = [blank(15), blank(15, "Parallel")];
+  const preview = members.preview(rows);
+  expect(preview.map(m => m.start_col)).toEqual([0, 1]);
+  expect(await groups.allMembers()).toEqual([]);
+  const saved = await members.addPomodoro(rows);
+  expect(saved.map(m => m.start_col)).toEqual([0, 1]);
+  const copy = await groups.copy("Copy", saved);
+  await groups.rename(copy.id, "Second");
+  expect(groups.groups.value.map(g => g.name)).toEqual(["untitled", "Second"]);
+  expect((await groups.sizes(await groups.allMembers()))[copy.id]).toBe("2 members · 0h 45m");
+  expect((await listLiveMembers(original.id))[0].uuid).not.toBe((await listLiveMembers(copy.id))[0].uuid);
+  const templates = useTemplates();
+  const tpl = await members.saveAsTemplate(saved[0].id);
+  expect(tpl.duration_min).toBe(30);
+  await templates.remove(tpl.id);
+  const dot = await members.insert({ ...blank(45), duration_min: 0 });
+  expect((await members.saveAsTemplate(dot.id)).duration_min).toBeNull();
+  await expect(members.saveAsTemplate(99999)).rejects.toThrow("not found");
+  expect(templates.templates.value).toHaveLength(1);
+  await pomodoroSetting.set('{"cycles":3}');
+  await pomodoroSetting.load();
+  expect(pomodoroSetting.value.value).toBe('{"cycles":3}');
 });
 
 describe("opening a group (QA-N18)", () => {

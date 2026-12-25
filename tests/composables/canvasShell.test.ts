@@ -1184,6 +1184,17 @@ describe("useCanvasShell", () => {
       expect(running.persisted).toEqual([{ start: 399, end: 400 }]);
     });
 
+    test("the ongoing station offers focus and releases it without moving the activity", () => {
+      const picked: number[] = [];
+      for (const action of ["focus", "release"] as const) {
+        const s = mount([line], { nowAbs: () => 350, focusAction: () => action, onFocus: id => picked.push(id) });
+        expect(s.shell.menus.value?.menus[0].right).toContain(action);
+        s.shell.menuAct("start", action, false);
+        expect(s.persisted).toEqual([]);
+      }
+      expect(picked).toEqual([1, 1]);
+    });
+
     test("play and pause go to the canvas; Spread turns a Dot into a 10-minute Line and selects its new station", () => {
       const doing: string[] = [];
       const s = mount([{ ...line, end: 300 }], { nowAbs: () => 2000, canPlay: () => true, onDoing: (id, a) => doing.push(`${a}:${id}`) });

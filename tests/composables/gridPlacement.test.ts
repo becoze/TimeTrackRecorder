@@ -2,7 +2,7 @@
 // their content or their min-size, a hand-run ResizeObserver, frames and window resizes.
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { DirectiveBinding } from "vue";
-import { gridOrigin, libraryPanelTop, vGridAnchor, vGridBlock, type GridAnchor } from "../../src/composables/gridPlacement";
+import { gridOrigin, vGridAnchor, vGridBlock, type GridAnchor } from "../../src/composables/gridPlacement";
 
 let frames = new Map<number, FrameRequestCallback>();
 let nextFrame = 1;
@@ -231,33 +231,6 @@ test("one element may carry both directives; each unmount stops only its own wor
   expect([observed[0].disconnected, observed[1].disconnected, resizeListeners.length]).toEqual([true, false, 1]);
   vGridAnchor.unmounted?.(asEl(el), binding<GridAnchor>({ align: "end" }), null as never, null);
   expect([observed[1].disconnected, resizeListeners.length]).toEqual([true, 0]);
-});
-
-describe("libraryPanelTop", () => {
-  test("the panel follows its row, clamps to the card, then rounds down on the scrolling page's grid", () => {
-    const page = fake({ width: 800, height: 700 }, { left: 0, top: 48 });
-    page.overflow = "auto";
-    const body = fake({ width: 400, height: 400 }, { left: 0, top: 96 }, page);
-    const list = fake({ width: 400, height: 156 }, { left: 0, top: 168 }, body);
-    const row = fake({ width: 300, height: 32 });
-    const scroll = Object.assign(list, { querySelector: (selector: string) => selector === ".open" ? row : null });
-    const top = (rowTop: number, height = 160, selector: string | null = ".open") => {
-      row.at.top = rowTop;
-      return libraryPanelTop(asEl(body), asEl(scroll), selector, () => height);
-    };
-
-    expect(top(128)).toBe(0); // above the list
-    expect(top(136)).toBe(32); // the bottom of the row touches the top edge
-    expect(top(214)).toBe(112);
-    expect(top(324)).toBe(224); // the top of the row touches the bottom edge
-    expect(top(325)).toBe(240); // below the list
-    expect(top(318, 280)).toBe(112); // room for a taller panel
-    expect(top(260, 640)).toBe(0);
-    page.scrollTop = 37;
-    expect(top(214)).toBe(107);
-    expect(top(214, 160, ".missing")).toBe(2);
-    expect(top(214, 160, null)).toBe(2);
-  });
 });
 
 describe("gridOrigin", () => {

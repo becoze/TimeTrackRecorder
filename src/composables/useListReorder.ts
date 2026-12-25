@@ -48,7 +48,7 @@ export type ReorderOptions<S> = {
   onStart?: (id: number) => void;
   onEnd?: (id: number) => void;
   /** Redraw what else follows the rows (side panel, connector). */
-  onFrame: () => void;
+  onFrame?: () => void;
 };
 
 type Press = { id: number; x: number; y: number; ox: number; oy: number };
@@ -93,7 +93,7 @@ export function useListReorder<S>(opts: ReorderOptions<S>) {
 
   function frame() {
     syncLine();
-    opts.onFrame();
+    opts.onFrame?.();
   }
 
   function rowElOf(id: number): HTMLElement | undefined {

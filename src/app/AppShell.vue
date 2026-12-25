@@ -81,7 +81,7 @@ const dateLabel = computed(() => (isSandbox.value ? "—" : focusedDate.value));
         </button>
       </div>
 
-      <ZoomControls v-if="!isHome" class="toolbar-right" :sandbox="isSandbox" :disabled="!isSandbox" />
+      <ZoomControls v-if="!isHome && !isSandbox" class="toolbar-right" disabled />
     </header>
 
     <main
