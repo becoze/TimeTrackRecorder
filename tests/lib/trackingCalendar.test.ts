@@ -196,6 +196,17 @@ test("tracking and Review agree on overlaps, local midnights, Dots and a running
   const summary = buildDaySummary(rows, month, [work, office], now);
   const all = trackingDays(rows, month, null, now);
   expect(all.size).toBe(1);
+  expect(all.get(month)?.entries).toEqual([]);
+  const entries = trackingDays(rows, month, null, now, month).get(month)?.entries;
+  expect(entries).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: overnight.id, topic: "Deploy", colour: overnight.colour, startMinutes: 0, endMinutes: 60, role: "end-stub", kind: "line" }),
+    expect.objectContaining({ topic: "Deploy", startMinutes: 30, endMinutes: 150, kind: "doing" }),
+    expect.objectContaining({ topic: "Milestone", startMinutes: 45, endMinutes: 45, kind: "dot" }),
+  ]));
+  const prior = trackingDays(rows, month, work.id, now, "2026-08-31");
+  expect(prior.get("2026-08-31")?.entries).toMatchObject([{ id: overnight.id, startMinutes: 1380, endMinutes: 1440, role: "start-stub" }]);
+  expect(prior.get(month)?.entries).toEqual([]);
+  expect(trackingDays(rows, month, work.id, now, month).get(month)?.entries).toMatchObject([{ id: overnight.id }]);
   expect(all.get(month)).toMatchObject({ minutes: 150, first: 0 });
   expect(all.get(month)).toMatchObject({ count: 3, incoming: ["Deploy"], outgoing: [], doing: ["Deploy"] });
   expect(all.get(month)?.minutes).toBe(summary.totalMinutes);
@@ -236,27 +247,31 @@ test("a running AO counts immediately and crosses midnight even before the first
     expect(trackingDays([fresh], day, null, now).get(day)).toMatchObject({ count: 1, minutes: 0, doing: ["Reading"] });
   }
   const old = { ...row, start_at: at("2026-09-29", 1380) };
-  const prior = trackingDays([old], "2026-09-01", null, now);
+  const prior = trackingDays([old], "2026-09-01", null, now, "2026-09-30");
+  expect(prior.get("2026-09-30")?.entries).toMatchObject([{ kind: "line", role: "mid-stub", endMinutes: 1440 }]);
   expect(prior.get("2026-09-29")).toMatchObject({ count: 1, minutes: 60, outgoing: ["Reading"], incoming: [], doing: [] });
   expect(prior.get("2026-09-30")).toMatchObject({ count: 1, incoming: ["Reading"], outgoing: ["Reading"] });
   expect(trackingDays([old], day, null, now).get(day)).toMatchObject({ count: 1, minutes: 0, incoming: ["Reading"], doing: ["Reading"] });
+  expect(trackingDays([old], day, null, now, day).get(day)?.entries).toMatchObject([{ kind: "doing", startMinutes: 0, role: "end-stub" }]);
   const closed = { ...old, end_at: at(day, 0) };
   expect(trackingDays([closed], day, null, now).size).toBe(0);
   expect(trackingDays([closed], "2026-09-01", null, now).get("2026-09-30")?.outgoing).toEqual([]);
 });
 
-test("rings fill inside out, the tip advances past three, overflow uses separate tolerances", () => {
+test("rings fill inside out, the tip advances past two, overflow uses separate tolerances", () => {
   const progress = (value: number) => goalProgress(value, 10, "duration");
   expect(progress(0).laps).toEqual([]);
   expect(progress(5).laps).toEqual([0.5]);
   expect(progress(10).laps).toEqual([1]);
-  expect(progress(27).laps).toEqual([1, 1, 0.7]);
-  expect(progress(30).extra).toBe("");
-  expect(progress(33).extra).toBe("");
-  expect(progress(34).extra).toBe("+");
-  expect(progress(40).extra).toBe("+1");
-  expect(progress(55)).toMatchObject({ extra: "+2", laps: [1, 1, 1], turn: 0.5 });
-  expect(goalProgress(31, 10, "count").extra).toBe("+");
-  expect(goalProgress(30, 10, "count").extra).toBe("");
-  expect(goalProgress(4, 1, "count").extra).toBe("+1");
+  expect(progress(17).laps).toEqual([1, 0.7]);
+  expect(progress(20)).toEqual({ extra: "", laps: [1, 1], turn: 0 });
+  expect(progress(23).extra).toBe("");
+  expect(progress(24).extra).toBe("+");
+  expect(progress(30).extra).toBe("+1");
+  expect(progress(40).extra).toBe("+2");
+  expect(progress(55)).toEqual({ extra: "+3", laps: [1, 1], turn: 0.5 });
+  expect(goalProgress(20, 10, "count").extra).toBe("");
+  expect(goalProgress(21, 10, "count").extra).toBe("+");
+  expect(goalProgress(30, 10, "count").extra).toBe("+1");
+  expect(goalProgress(55, 10, "count").extra).toBe("+3");
 });

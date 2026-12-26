@@ -10,7 +10,6 @@ import { showDeleted } from "../../composables/deleteToast";
 import { errorText } from "../../composables/listStore";
 import { useToasts } from "../../composables/useToasts";
 import { datePickerMotionCssVars } from "../../lib/motion/pickerMotion";
-import { arcClip } from "../../lib/review/dayDial";
 import { formatDuration, sharePercent } from "../../lib/review/daySummary";
 import { nameModes } from "../../lib/review/homeFilter";
 import { calendarChoice, goalProgress, trackingDays, trackingOptions, type TrackingDay, type TrackingSettings, type TrackingTab } from "../../lib/review/trackingCalendar";
@@ -19,7 +18,7 @@ import { MINUTES_PER_DAY } from "../../lib/timeline/timeMath";
 import Chevron from "../ui/Chevron.vue";
 import DeleteButton from "../ui/DeleteButton.vue";
 import Icon from "../ui/Icon.vue";
-import AoMark from "../ui/AoMark.vue";
+import TrackingRings from "./TrackingRings.vue";
 import TrackingEditor from "./TrackingEditor.vue";
 import TrackingDetails from "./TrackingDetails.vue";
 
@@ -33,6 +32,7 @@ const { book, current, switchTab, addTab, updateTab, removeTab } = useTrackingCa
 const { show } = useToasts();
 const tags = computed(() => trackingOptions(flat.value));
 const choice = computed(() => calendarChoice(current.value, tags.value));
+const colour = computed(() => choice.value?.swatch ?? "var(--color-mark)");
 const { inspecting } = reviewPosition;
 const today = computed(() => todayIso(now.value));
 const todayText = computed(() => now.value.toLocaleDateString("en-GB", { day: "numeric", month: "short" }).replace("Sept", "Sep"));
@@ -160,18 +160,12 @@ function moveFocus(event: KeyboardEvent, iso: string) {
   void nextTick(() => grid.value?.querySelector<HTMLElement>(`[data-date="${next}"]`)?.focus());
 }
 
-function lapClip(progress: number, lap: number) {
-  const outer = 34 + lap * 7;
-  return arcClip(0, progress * MINUTES_PER_DAY, outer - 5, outer);
-}
-const rings = [0, 1, 2].map((i) => lapClip(1, i));
 function cellStats(iso: string) {
   const stats = days.value.get(iso);
   const total = measured(stats);
   const progress = goalProgress(total, goal.value, current.value.measure);
-  const laps = progress.laps.map((lap, i) => lap < 1 ? lapClip(lap, i) : rings[i]);
   const tip = `${amount(total)} · ${sharePercent(total, goal.value)}%`;
-  return { stats, laps, tip, extra: progress.extra, turn: progress.turn };
+  return { stats, progress, tip };
 }
 
 const cells = computed(() =>
@@ -190,7 +184,7 @@ const entryDay = computed(() => selection.value ?? cells.value.find(cell => cell
     class="card tracking-calendar"
     aria-label="Tracking calendar"
     :class="{ still: effectiveReduce }"
-    :style="[dateMotion, { '--tracking-colour': choice?.swatch ?? 'var(--color-mark)' }]"
+    :style="[dateMotion, { '--tracking-colour': colour }]"
     @keydown.esc.stop="dismiss"
   >
     <div class="tools">
@@ -266,7 +260,7 @@ const entryDay = computed(() => selection.value ?? cells.value.find(cell => cell
                 @click="goMonth(year + '-' + String(index + 1).padStart(2, '0') + '-01')"
               >{{ month }}</button>
             </div>
-            <button type="button" class="btn" @click="panel = null">Cancel</button>
+            <button type="button" class="btn" @click="panel = null"><Icon name="close" />Cancel</button>
           </template>
 
           <template v-else>
@@ -274,7 +268,7 @@ const entryDay = computed(() => selection.value ?? cells.value.find(cell => cell
               <button type="button" class="edit" :aria-label="'Edit calendar ' + title(current)" title="Change filter or daily goal" @click="panel = 'edit'">
                 <Icon name="filter" /><span>{{ amount(goal) }}</span><Icon name="pen" />
               </button>
-              <button type="button" class="btn today" @click="goToday">Today · {{ todayText }}</button>
+              <button type="button" class="btn today" @click="goToday">Today <span>{{ todayText }}</span></button>
             </div>
             <div class="tools month">
               <button type="button" class="icon-btn" title="Previous month" aria-label="Previous month" :disabled="current.month === '1000-01-01'" @click="goMonth(addMonths(current.month, -1))">
@@ -307,23 +301,11 @@ const entryDay = computed(() => selection.value ?? cells.value.find(cell => cell
                   @dblclick="navigate"
                   @keydown="moveFocus($event, cell.iso)"
                 >
-                  <span class="disc" aria-hidden="true">
-                    <template v-for="(clip, i) in cell.laps" :key="i">
-                      <i v-if="clip !== rings[i]" class="track" :style="{ clipPath: rings[i] }" />
-                      <i :style="{ clipPath: clip }" />
-                    </template>
-                    <span
-                      v-if="cell.stats?.doing.length"
-                      class="runner"
-                      :style="{ transform: 'rotate(' + cell.turn + 'turn)', '--radius': (31.5 + Math.max(0, cell.laps.length - 1) * 7) + '%' }"
-                    >
-                      <AoMark head kind="doing" :size="12" colour="var(--tracking-colour)" />
-                    </span>
-                  </span>
+                  <TrackingRings v-if="cell.stats" :progress="cell.progress" :doing="!!cell.stats.doing.length" />
                   <i v-if="cell.stats?.incoming.length" class="incoming" aria-hidden="true" />
                   <i v-if="cell.stats?.outgoing.length" class="outgoing" aria-hidden="true" />
                   <b :class="{ recorded: cell.stats }">{{ cell.day }}</b>
-                  <small v-if="cell.extra" aria-hidden="true">{{ cell.extra }}</small>
+                  <small v-if="cell.progress.extra" :class="{ wide: cell.progress.extra.length > 3 }" aria-hidden="true">{{ cell.progress.extra }}</small>
                   <span class="tip surface-float" :class="{ start: cell.column <= 2, end: cell.column >= 6 }" aria-hidden="true">{{ cell.tip }}</span>
                 </button>
               </div>
@@ -333,23 +315,26 @@ const entryDay = computed(() => selection.value ?? cells.value.find(cell => cell
       </Transition>
     </div>
   </section>
-  <TrackingDetails
-    v-if="inspecting && choice && !panel"
-    :date="current.selected"
-    :label="description(current)"
-    :day="inspected"
-    :counting="current.measure === 'count'"
-    :amount="amount(measured(inspected))"
-    :value="measured(inspected)"
-    :goal="goal"
-    :target="amount(goal)"
-    @navigate="navigate"
-    @close="inspecting = false"
-  />
+  <Transition name="details-fold" :css="!effectiveReduce" @before-leave="(el: Element) => el.setAttribute('inert', '')">
+    <TrackingDetails
+      v-if="inspecting && choice && !panel"
+      :date="current.selected"
+      :label="description(current)"
+      :day="inspected"
+      :style="{ '--tracking-colour': colour }"
+      :counting="current.measure === 'count'"
+      :amount="amount(measured(inspected))"
+      :value="measured(inspected)"
+      :goal="goal"
+      :target="amount(goal)"
+      @navigate="navigate"
+      @close="inspecting = false"
+    />
+  </Transition>
 </template>
 
 <style scoped src="../../styles/shared/card.css"></style>
-<style scoped src="../../styles/shared/buttons.css"></style>
+<style scoped src="../../styles/shared/actions.css"></style>
 <style scoped src="../../styles/shared/icon-button.css"></style>
 <style scoped>
 .tracking-calendar {
@@ -367,8 +352,8 @@ const entryDay = computed(() => selection.value ?? cells.value.find(cell => cell
 /* The tabs stay put. Reserve the visible month's space even when the form is shorter,
    so the scroll position at the bottom of Review survives opening and closing it. */
 .pages {
-  --cell-size: clamp(calc(6 * var(--unit)), round(nearest, 16cqi, var(--unit)), calc(7 * var(--unit)));
-  --diameter: min(86%, calc(var(--cell-size) - var(--u-2)));
+  --cell-size: calc(6 * var(--unit));
+  --diameter: min(100%, calc(5 * var(--unit)));
   --weekday-height: var(--u-3);
   --row-height: var(--u-4);
   min-height: calc(2 * (var(--row-height) + var(--u-1)) + var(--weekday-height) + var(--weeks) * var(--cell-size));
@@ -465,6 +450,7 @@ const entryDay = computed(() => selection.value ?? cells.value.find(cell => cell
   opacity: 0;
 }
 .calendar-month-leave-active { display: none; }
+.still { --choice-ms: 0ms; }
 .still :deep(.chev-icon) { transition: none; }
 .tracking-calendar .day {
   position: relative;
@@ -473,83 +459,54 @@ const entryDay = computed(() => selection.value ?? cells.value.find(cell => cell
   outline-offset: -2px;
   color: var(--color-text-muted);
 }
+.tracking-calendar .day:hover { background: transparent; }
+.day::before {
+  content: "";
+  position: absolute;
+  inset: calc(var(--unit) / 2) 1px;
+  border-radius: var(--radius-control);
+  corner-shape: var(--corner-shape);
+}
+.day:hover::before { background: var(--color-bg); }
+.day[aria-pressed=true] { --track-colour: var(--color-surface); }
+.day[aria-pressed=true]::before { background: var(--color-border); }
 .day b {
   position: relative;
-  z-index: 2;
   font-weight: 400;
-  display: grid;
-  place-items: center;
-  width: calc(var(--diameter) * .52);
-  aspect-ratio: 1;
-  border-radius: 50%;
+  line-height: var(--lh-body);
 }
-.day .recorded { font-weight: 700; color: var(--color-text); }
-.day[aria-pressed=true] b {
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-  font-weight: 700;
-}
-.disc {
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  width: var(--diameter);
-  aspect-ratio: 1;
-  pointer-events: none;
-}
-.disc i {
-  position: absolute;
-  inset: 0;
-  background-color: var(--tracking-colour);
-}
-.disc .track { opacity: .16; }
+.day .recorded, .day[aria-pressed=true] b { font-weight: 700; color: var(--color-text); }
 .day small {
   position: absolute;
-  top: 0;
+  top: -2px;
   right: 0;
   font-size: var(--size-label);
   line-height: 1;
+  font-weight: 700;
   color: var(--color-text);
-  background: var(--color-surface);
+}
+@container (max-width: 288px) {
+  .day small.wide { transform-origin: right; scale: .8 1; font-variant-numeric: proportional-nums; }
+  .day[aria-current=date]:has(.wide)::after { left: 0; }
 }
 .day[aria-current=date]::after {
   content: "";
   position: absolute;
-  bottom: 0;
-  width: var(--u-2);
-  height: 2px;
+  top: 1px;
+  left: 3px;
+  width: calc(var(--unit) * .75);
+  aspect-ratio: 1;
+  border-radius: 50%;
   background: var(--color-mark);
 }
 .incoming, .outgoing {
   position: absolute;
-  width: calc((100% - var(--diameter)) / 2 + 1px);
+  width: calc(50% - var(--diameter) * .375);
   height: 2px;
   background: var(--tracking-colour);
 }
 .incoming { left: 0; }
 .outgoing { right: 0; }
-.runner {
-  position: absolute;
-  inset: 0;
-  z-index: 3;
-}
-.runner .ao-mark {
-  position: absolute;
-  top: calc(50% - var(--radius));
-  left: 50%;
-  width: 36%;
-  height: 36%;
-  translate: -50% -50%;
-  stroke: var(--color-surface);
-  stroke-width: 1;
-  paint-order: stroke;
-}
-.tracking-calendar:not(.still) .runner .ao-mark {
-  animation: doing-pulse 1.6s ease-in-out infinite alternate;
-}
-@keyframes doing-pulse {
-  to { opacity: .5; }
-}
 .tip {
   position: absolute;
   bottom: 100%;
@@ -603,11 +560,28 @@ input {
 }
 .tracking-calendar .btn {
   padding: 0 var(--u-1);
-  background: var(--color-bg);
+  --action-h: var(--row-height);
   align-self: flex-start;
-  height: var(--u-4);
 }
-.today { white-space: nowrap; font-weight: 700; }
+.tracking-calendar .btn:focus-visible { background: var(--color-bg); }
+.tracking-calendar .today {
+  white-space: nowrap;
+  gap: calc(var(--unit) * .75);
+}
+.today::before {
+  content: "";
+  width: var(--unit);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--color-mark);
+}
+.today span, .edit span { color: var(--color-text-muted); font-weight: 400; }
+.tracking-calendar:not(.still) :is(.icon-btn, .edit, .month-label) {
+  transition: background-color 160ms ease, scale 100ms ease;
+}
+.tracking-calendar:not(.still) :is(.icon-btn, .edit, .month-label):active:enabled { scale: .97; }
+.still :deep(.btn) { transition: none; }
+.still :deep(.btn:active:enabled) { scale: 1; }
 .edit span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .year input { text-align: center; }
 .months {
@@ -620,6 +594,10 @@ input {
 @container (min-width: 280px) {
   .day b { font-size: var(--size-body); }
 }
+@container (max-width: 248px) {
+  .tracking-calendar .today { font-size: var(--size-label); padding-inline: 0; }
+  .tracking-calendar .edit { padding-inline: 0; gap: calc(var(--unit) / 2); }
+}
 @media (max-height: 840px) {
   .tracking-calendar .icon-btn,
   .tabs button {
@@ -627,7 +605,6 @@ input {
   }
   .pages {
     --row-height: var(--u-3);
-    --cell-size: calc(6 * var(--unit));
     --weekday-height: var(--u-2);
   }
 }
@@ -636,6 +613,5 @@ input {
     min-height: calc(36 * var(--unit));
     padding-block: var(--u-1);
   }
-  .day b { font-size: var(--size-label); }
 }
 </style>

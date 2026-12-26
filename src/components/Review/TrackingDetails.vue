@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { useReduceMotion } from "../../composables/useReduceMotion";
 import { sharePercent } from "../../lib/review/daySummary";
-import type { TrackingDay } from "../../lib/review/trackingCalendar";
+import { goalProgress, type TrackingDay } from "../../lib/review/trackingCalendar";
 import { spokenDate } from "../../lib/time/datePicker";
+import Chevron from "../ui/Chevron.vue";
 import Icon from "../ui/Icon.vue";
+import TrackingRings from "./TrackingRings.vue";
+import TrackingTimeline from "./TrackingTimeline.vue";
 
 const props = defineProps<{
   date: string | null;
@@ -17,40 +21,37 @@ const props = defineProps<{
 }>();
 defineEmits<{ close: []; navigate: [] }>();
 const hint = "Double-click a calendar date to jump directly to it on the timeline.";
-const groups = computed(() => [
-  { label: "Doing", names: props.day?.doing },
-  { label: "Continued from yesterday", names: props.day?.incoming },
-  { label: "Continues into tomorrow", names: props.day?.outgoing },
-].filter(group => group.names?.length));
-const goals = computed(() => (props.value / props.goal).toLocaleString("en", { maximumFractionDigits: 2 }));
+const { effectiveReduce } = useReduceMotion();
+const progress = computed(() => goalProgress(props.value, props.goal, props.counting ? "count" : "duration"));
+const percent = computed(() => sharePercent(props.value, props.goal) + "%");
 </script>
 
 <template>
-  <section class="inspection" aria-label="Calendar details" @keydown.esc.stop="$emit('close')">
+  <section class="inspection" :class="{ still: effectiveReduce }" aria-label="Calendar details" @keydown.esc.stop="$emit('close')">
     <div class="card">
       <header>
         <strong>{{ date ? spokenDate(date) : "Select a date to view details." }}</strong>
-        <button class="icon-btn quiet" type="button" aria-label="Close details" @click="$emit('close')"><Icon name="close" /></button>
+        <button class="btn icon" type="button" aria-label="Close details" title="Close details" @click="$emit('close')"><Icon name="close" /></button>
       </header>
       <template v-if="date">
-        <strong class="name">{{ label }}</strong>
-        <div class="totals">
-          <span>{{ counting ? value : amount }} / {{ target }}</span>
-          <strong>{{ sharePercent(value, goal) }}%</strong>
+        <div class="totals" aria-live="polite" :aria-label="label">
+          <div class="gauge">
+            <TrackingRings large :progress="progress" :doing="!!day?.doing.length" />
+            <strong :class="{ compact: percent.length > 4, long: percent.length > 5, wide: percent.length > 6 }">{{ percent }}</strong>
+          </div>
+          <div class="amount">
+            <strong>{{ amount }}</strong>
+            <span>Daily goal · {{ target }}</span>
+          </div>
         </div>
-        <span class="muted">{{ goals }} {{ value === goal ? "goal" : "goals" }}</span>
-        <span v-if="!day">No matching activities.</span>
-        <span v-else-if="!counting">{{ day.count }} matching {{ day.count === 1 ? "activity" : "activities" }}</span>
-        <section v-for="group in groups" :key="group.label">
-          <strong>{{ group.label }}</strong>
-          <ul><li v-for="(name, index) in group.names" :key="index">{{ name }}</li></ul>
-        </section>
+        <TrackingTimeline v-if="day?.entries.length" :key="date" :entries="day.entries" :counting="counting" />
+        <span v-else class="empty">No matching activities</span>
         <footer>
-          <button type="button" class="icon-btn quiet hint" :aria-label="hint">
+          <button type="button" class="btn icon hint" :aria-label="hint">
             <Icon name="info" />
             <span role="tooltip" class="surface-float">{{ hint }}</span>
           </button>
-          <button type="button" class="btn primary" @click="$emit('navigate')">Navigate</button>
+          <button type="button" class="btn emphasis" @click="$emit('navigate')">Navigate<Chevron dir="right" /></button>
         </footer>
       </template>
     </div>
@@ -58,8 +59,7 @@ const goals = computed(() => (props.value / props.goal).toLocaleString("en", { m
 </template>
 
 <style scoped src="../../styles/shared/card.css"></style>
-<style scoped src="../../styles/shared/buttons.css"></style>
-<style scoped src="../../styles/shared/icon-button.css"></style>
+<style scoped src="../../styles/shared/actions.css"></style>
 <style scoped>
 /* Keep the expansion outside the flex sizing that puts spare room above the calendar. */
 .inspection {
@@ -67,6 +67,23 @@ const goals = computed(() => (props.value / props.goal).toLocaleString("en", { m
   top: 100%;
   width: 100%;
   padding-top: var(--space);
+}
+
+/* Slide and reveal the card from its top edge. Keep the scroll area at its
+    natural height so opening, closing and changing dates never move the grid. */
+.details-fold-enter-active, .details-fold-leave-active {
+  clip-path: inset(0);
+  transition: transform 220ms var(--info-ease), clip-path 220ms var(--info-ease), opacity 220ms ease-out;
+}
+.details-fold-leave-active {
+  transition-duration: 160ms;
+  transition-timing-function: ease-in;
+  pointer-events: none;
+}
+.details-fold-enter-from, .details-fold-leave-to {
+  clip-path: inset(var(--u-2) 0 100%);
+  transform: translateY(calc(-1 * var(--u-2)));
+  opacity: 0;
 }
 .card {
   width: 100%;
@@ -76,6 +93,7 @@ const goals = computed(() => (props.value / props.goal).toLocaleString("en", { m
   margin: 0;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
+  container-type: inline-size;
 }
 header, .totals, footer {
   display: flex;
@@ -83,12 +101,40 @@ header, .totals, footer {
   justify-content: space-between;
   gap: var(--u-1);
 }
-header { font-size: var(--size-section); line-height: var(--lh-section); }
-.icon-btn { flex: none; }
-.name, .card > section, footer { margin-top: var(--u-1); }
-.muted { color: var(--color-text-muted); }
-ul { margin: 0; padding-left: var(--u-2); line-height: var(--lh-section); }
-footer { justify-content: flex-end; position: relative; }
+header { font-size: var(--size-section); line-height: var(--lh-section); letter-spacing: -.025em; }
+header .btn { --action-h: var(--u-4); }
+.totals { justify-content: flex-start; gap: var(--u-2); }
+.gauge {
+  --diameter: 100%;
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: calc(12 * var(--unit));
+  aspect-ratio: 1;
+  font-size: var(--size-section);
+}
+.gauge .compact { font-size: var(--size-body); }
+.gauge .long { font-size: var(--size-label); }
+.gauge:has(.wide) { width: calc(14 * var(--unit)); }
+.amount { display: grid; gap: var(--u-1); color: var(--color-text-muted); }
+.amount strong {
+  color: var(--color-text);
+  font-size: var(--size-page);
+  line-height: var(--lh-page);
+  letter-spacing: -.04em;
+}
+@container (max-width: 280px) {
+  header { font-size: var(--size-body); }
+  .totals { gap: var(--u-1); }
+  .gauge:not(:has(.long)) { width: calc(10 * var(--unit)); font-size: var(--size-body); }
+  .gauge .compact { font-size: var(--size-label); }
+  .amount strong { font-size: var(--size-title); line-height: var(--lh-title); }
+}
+.empty { text-align: center; padding: var(--pad) 0; color: var(--color-text-muted); }
+footer { justify-content: flex-end; position: relative; margin-top: var(--u-1); }
+.still :deep(.btn) { transition: none; }
+.still :deep(.btn:active:enabled) { scale: 1; }
 .hint span {
   position: absolute;
   inset: auto 0 calc(100% + var(--u-1)) auto;
@@ -97,6 +143,8 @@ footer { justify-content: flex-end; position: relative; }
   corner-shape: var(--corner-shape);
   color: var(--color-text);
   text-align: left;
+  font-weight: 400;
+  z-index: 1;
   display: none;
 }
 .hint:is(:hover,:focus-visible) span { display: block; }

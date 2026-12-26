@@ -55,6 +55,24 @@ function submit() {
   });
 }
 
+// Use the shared control's radio buttons. Arrow keys move focus and activate
+// the new choice without submitting the enclosing form.
+function moveChoice(event: KeyboardEvent) {
+  if (event.defaultPrevented || !(event.currentTarget instanceof HTMLElement)) return;
+  const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+  const index = buttons.findIndex(button => button === event.target);
+  if (index < 0) return;
+  const next: Record<string, number> = {
+    ArrowLeft: index - 1, ArrowUp: index - 1, ArrowRight: index + 1, ArrowDown: index + 1,
+    Home: 0, End: buttons.length - 1,
+  };
+  if (!(event.key in next)) return;
+  event.preventDefault();
+  const button = buttons[(next[event.key] + buttons.length) % buttons.length];
+  button.focus();
+  button.click();
+}
+
 function collapsePreview(event: KeyboardEvent) {
   if (method.value !== "topic" || expanded.value === null) return;
   event.stopPropagation();
@@ -64,9 +82,10 @@ function collapsePreview(event: KeyboardEvent) {
 
 <template>
   <form class="calendar-editor" @submit.prevent="submit" @keydown.esc="collapsePreview">
-    <strong>{{ !props.initial ? "New calendar" : "Edit calendar" }}</strong>
+    <strong class="heading">{{ !props.initial ? "New calendar" : "Edit calendar" }}</strong>
     <span class="caption">Filter by</span>
-    <SegmentControl v-model="method" class="methods" label="Filter by" :options="filters" />
+    <SegmentControl v-model="method" class="choices methods" label="Filter by" :options="filters"
+      :style="{ '--columns': filters.length, '--selected': filters.findIndex(f => f.value === method) }" @keydown="moveChoice" />
     <template v-if="method === 'category'">
       <ListPicker label="Tag" :options="tags" :disabled="!tags.length" :prompt="tag?.label ?? 'Choose a tag'" @pick="tagKey = $event" />
       <span v-if="!tags.length">No tags yet.</span>
@@ -98,28 +117,28 @@ function collapsePreview(event: KeyboardEvent) {
       </template>
     </template>
     <span class="caption">Measure by</span>
-    <SegmentControl v-model="measure" label="Measure by" :options="measures" />
+    <SegmentControl v-model="measure" class="choices" label="Measure by" :options="measures"
+      :style="{ '--columns': measures.length, '--selected': measures.findIndex(m => m.value === measure) }" @keydown="moveChoice" />
     <span class="caption">Daily goal</span>
     <div v-if="measure === 'duration'" class="row duration">
       <label><input v-model.number="hours" type="number" required min="0" max="24" />hours</label>
       <label><input v-model.number="minutes" type="number" required min="0" max="59" />min</label>
     </div>
     <div v-else class="row count">
-      <button class="icon-btn" type="button" aria-label="Decrease goal" :disabled="!validCount || count <= 1" @click="count--"><Icon name="minus" /></button>
+      <button class="btn icon" type="button" aria-label="Decrease goal" :disabled="!validCount || count <= 1" @click="count--"><Icon name="minus" /></button>
       <input v-model.number="count" type="number" required min="1" aria-label="Daily activity goal" />
-      <button class="icon-btn" type="button" aria-label="Increase goal" :disabled="count >= Number.MAX_SAFE_INTEGER" @click="count = validCount ? count + 1 : 1"><Icon name="plus" /></button>
+      <button class="btn icon" type="button" aria-label="Increase goal" :disabled="count >= Number.MAX_SAFE_INTEGER" @click="count = validCount ? count + 1 : 1"><Icon name="plus" /></button>
       activities
     </div>
     <span v-if="!validGoal">{{ measure === "duration" ? "Choose 1 minute to 24 hours." : "Enter a whole number of at least 1." }}</span>
     <div class="row actions">
-      <button type="button" class="btn" @click="emit('cancel')">Cancel</button>
-      <button type="submit" class="btn primary" :disabled="!validGoal || !validFilter">{{ props.initial ? "Save" : "Add calendar" }}</button>
+      <button type="button" class="btn" @click="emit('cancel')"><Icon name="close" />Cancel</button>
+      <button type="submit" class="btn emphasis" :disabled="!validGoal || !validFilter"><Icon name="success" />{{ props.initial ? "Save" : "Add calendar" }}</button>
     </div>
   </form>
 </template>
 
-<style scoped src="../../styles/shared/buttons.css"></style>
-<style scoped src="../../styles/shared/icon-button.css"></style>
+<style scoped src="../../styles/shared/actions.css"></style>
 <style scoped>
 .calendar-editor, .match, label {
   display: grid;
@@ -131,7 +150,36 @@ function collapsePreview(event: KeyboardEvent) {
   font-size: var(--size-label);
 }
 .caption { margin-top: var(--u-1); }
-.methods :deep(.segment-btn) { padding: 0; }
+.heading { font-size: var(--size-section); line-height: var(--lh-section); }
+.calendar-editor .choices {
+  position: relative;
+  padding: 0;
+  gap: 0;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  background: transparent;
+}
+.choices::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  height: 2px;
+  width: calc(100% / var(--columns));
+  transform: translateX(calc(100% * var(--selected)));
+  transition: transform var(--choice-ms, 170ms) ease;
+  background: var(--color-mark);
+  pointer-events: none;
+}
+
+.choices :deep(.segment-btn) {
+  padding: 0;
+  min-height: var(--action-h);
+  font-weight: 400;
+}
+.choices :deep(.segment-btn.active) {
+  background: transparent;
+  font-weight: 700;
+}
+.choices :deep(.segment-btn:hover:not(.active)) { background: var(--color-bg); }
 @container (max-width: 288px) {
   .methods :deep(.segment-btn) { font-size: var(--size-label); }
 }
@@ -145,7 +193,7 @@ input:not([type=radio]) {
   padding: 0 var(--u-1);
   min-width: 0;
   width: 100%;
-  height: var(--u-4);
+  height: var(--action-h);
   background: var(--color-bg);
   font-variant-numeric: tabular-nums;
 }
@@ -155,14 +203,13 @@ input:not([type=radio]) {
   align-items: center;
 }
 .duration label { flex: 1; min-width: 0; }
-.count .icon-btn { flex: none; width: var(--u-4); height: var(--u-4); }
-.count input { text-align: center; }
+.count input { text-align: center; max-width: calc(10 * var(--unit)); font-weight: 700; }
 .count input::-webkit-inner-spin-button { appearance: none; }
 .actions { margin-top: var(--u-1); justify-content: space-between; }
-.actions button { height: var(--u-4); }
+.actions button { padding-inline: var(--u-1); }
 button:disabled { cursor: default; opacity: .45; }
 .option { cursor: pointer; min-height: var(--u-3); }
-.option input { accent-color: var(--color-text); margin: 0; width: var(--u-2); height: var(--u-2); }
+.option input { accent-color: var(--color-mark); margin: 0; width: var(--u-2); height: var(--u-2); }
 .option .muted { margin-left: auto; }
 .match { gap: 0; }
 ul { margin: 0; padding: 0 0 0 var(--u-3); color: var(--color-text-muted); }

@@ -314,12 +314,6 @@ watch(focusedDate, async () => {
   top: 0;
   height: var(--minimum);
   z-index: 2;
-}
-
-.clock-slot::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 calc(-1 * var(--space));
   background: var(--color-bg);
 }
 
@@ -329,6 +323,16 @@ watch(focusedDate, async () => {
   corner-shape: var(--corner-shape);
   background: var(--color-surface);
   container-type: size;
+}
+
+/* Follow the moving bottom edge of the clock. Only its existing gap fades. */
+.clock-card::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  height: var(--space);
+  background: linear-gradient(to bottom, var(--color-bg), transparent);
+  pointer-events: none;
 }
 
 .clock-actions,
