@@ -29,13 +29,16 @@ function boxOf(el: HTMLElement): Box {
 }
 
 /** Re-runs `apply` on the next frame whenever the element's size changes, until stopped. */
-function watchSize(el: HTMLElement, apply: () => void): () => void {
+function watchSize(el: HTMLElement, apply: () => void, observeContent = false): () => void {
   let frame = 0;
   const observer = new ResizeObserver(() => {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(apply);
   });
   observer.observe(el);
+  // A stretched min-height can mask shrinking content. For blocks with stable
+  // sections (such as Tag details), watch those sections with the same observer.
+  if (observeContent) Array.from(el.children).forEach(child => observer.observe(child));
   return () => {
     observer.disconnect();
     cancelAnimationFrame(frame);
@@ -63,11 +66,11 @@ function stretch(el: HTMLElement, gap: number) {
 
 /** `v-grid-block` (or `v-grid-block="16"` when a 16px gap follows): visible height 16n − gap. */
 export const vGridBlock: ObjectDirective<HTMLElement, number | undefined> = {
-  mounted(el, { value }) {
+  mounted(el, { value, modifiers }) {
     const gap = value ?? GAP_PX;
     el.dataset.grid = "block";
     stretch(el, gap);
-    blockStops.set(el, watchSize(el, () => stretch(el, gap)));
+    blockStops.set(el, watchSize(el, () => stretch(el, gap), modifiers.content));
   },
   unmounted: stopper(blockStops),
 };

@@ -29,9 +29,11 @@ export function useTimeWheel(
   read: () => number,
   write: (n: number) => void,
   row = ROW,
+  bounded = false,
 ) {
   const ITEM = row;
   const offset = ref(read() * ITEM);
+  const bound = (v: number) => bounded ? Math.max(0, Math.min((count - 1) * ITEM, v)) : v;
   let dragging = false;
   let moved = false;
   let startY = 0;
@@ -45,7 +47,7 @@ export function useTimeWheel(
     const out: { step: number; index: number }[] = [];
     for (let i = -(PAD + 1); i <= PAD + 1; i++) {
       const step = base + i;
-      out.push({ step, index: mod(step, count) });
+      out.push({ step, index: bounded && (step < 0 || step >= count) ? -1 : mod(step, count) });
     }
     return out;
   });
@@ -71,6 +73,7 @@ export function useTimeWheel(
 
   function springTo(target: number) {
     stopAnim();
+    target = bound(target);
     const index = mod(Math.round(target / ITEM), count);
     if (prefersReducedMotion()) {
       offset.value = target;
@@ -100,7 +103,7 @@ export function useTimeWheel(
       const step = integrateCoast(v, COAST_RATE_PICKER, now - last);
       last = now;
       v = step.velocity;
-      offset.value += step.delta;
+      offset.value = bound(offset.value + step.delta);
       if (Math.abs(v) < 0.03) {
         raf = 0;
         springTo(Math.round(offset.value / ITEM) * ITEM);
@@ -126,7 +129,7 @@ export function useTimeWheel(
     if (!dragging) return;
     const dy = startY - e.clientY;
     if (Math.abs(dy) > 3) moved = true;
-    offset.value = startOffset + dy;
+    offset.value = bound(startOffset + dy);
     tracker.note(offset.value);
   }
 
@@ -162,8 +165,7 @@ export function useTimeWheel(
     if (prefersReducedMotion()) {
       const dir = e.deltaY > 0 ? 1 : -1;
       const step = Math.round(offset.value / ITEM) + dir;
-      offset.value = step * ITEM;
-      write(mod(step, count));
+      springTo(step * ITEM);
       return;
     }
     coast(Math.max(-1.6, Math.min(1.6, e.deltaY * 0.012)));

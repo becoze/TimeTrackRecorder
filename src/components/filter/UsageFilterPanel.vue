@@ -1,7 +1,9 @@
 <script setup lang="ts">
 /** Public filter UI. In: the value and the colour reset set. Out: the next value, and apply when the user leaves. */
 import { computed, onMounted, onUnmounted, ref } from "vue";
-import Chevron from "../ui/Chevron.vue";
+import { useDismiss } from "../../composables/useDismiss";
+import { pickerMotionCssVars } from "../../lib/motion/pickerMotion";
+import FilterSwatch from "./FilterSwatch.vue";
 import Icon from "../ui/Icon.vue";
 import DatePicker from "../ui/DatePicker.vue";
 import TimePicker from "../ui/TimePicker.vue";
@@ -16,7 +18,7 @@ import {
   type UsageFilterState,
 } from "../../lib/filter/usageFilter";
 
-const ROW1_CAP = 9;
+const motion = pickerMotionCssVars();
 
 const props = defineProps<{
   modelValue: UsageFilterState;
@@ -25,13 +27,18 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   "update:modelValue": [v: UsageFilterState];
-  apply: [];
+  apply: [by: "pointer" | "key"];
 }>();
 
 const root = ref<HTMLElement | null>(null);
 const dayPair = ref<HTMLElement | null>(null);
 const timePair = ref<HTMLElement | null>(null);
-const colourOpen = ref(false);
+const calendarOpen = ref(false);
+
+function showCalendar(open: boolean) {
+  calendarOpen.value = open;
+  if (open && root.value) root.value.scrollTop = 0;
+}
 
 function patch(partial: Partial<UsageFilterState>) {
   emit("update:modelValue", { ...props.modelValue, ...partial });
@@ -67,30 +74,14 @@ function setTime(which: "from" | "to", hm: string) {
 }
 
 function toggleColour(hex: string) {
-  const up = hex.toUpperCase();
-  const sel = props.modelValue.selectedColours.map((c) => c.toUpperCase());
-  const i = sel.indexOf(up);
-  const next = i >= 0 ? sel.filter((c) => c !== up) : [...sel, up];
-  patch({ selectedColours: next });
+  const next = new Set(selected.value);
+  if (!next.delete(hex)) next.add(hex);
+  patch({ selectedColours: [...next] });
 }
 
-function selectedSide(): string[] {
-  return props.modelValue.selectedColours.map((c) => c.toUpperCase());
-}
-
-function otherSide(): string[] {
-  const sel = new Set(selectedSide());
-  return COLOUR_CYCLE.map((c) => c.toUpperCase()).filter((c) => !sel.has(c));
-}
-
-const row1Selected = computed(() => selectedSide().slice(0, ROW1_CAP));
-const row1OtherSlots = computed(() => ROW1_CAP - row1Selected.value.length);
-const row1Others = computed(() => otherSide().slice(0, row1OtherSlots.value));
-const extraSelected = computed(() => selectedSide().slice(ROW1_CAP));
-const extraOthers = computed(() => otherSide().slice(row1OtherSlots.value));
-const colourOverflow = computed(
-  () => extraSelected.value.length + extraOthers.value.length > 0,
-);
+const selected = computed(() => new Set(props.modelValue.selectedColours.map(c => c.toUpperCase())));
+// Retain any colours already in use outside today's standard palette, even when deselected.
+const palette = computed(() => [...new Set([...COLOUR_CYCLE, ...props.defaultColours])]);
 
 const durMinText = computed(() => {
   const n = props.modelValue.durationMin;
@@ -104,26 +95,33 @@ const durMaxText = computed(() => {
   return String(n);
 });
 
-function isToggle(el: EventTarget | null): boolean {
-  return el instanceof Element && !!el.closest("[data-filter-toggle]");
+function leavePairs(e?: Event) {
+  const target = e?.target as Node | null;
+  if (!target || !dayPair.value?.contains(target)) fillDayIfNeeded();
+  if (!target || !timePair.value?.contains(target)) fillTimeIfNeeded();
 }
 
-function onDocDown(e: PointerEvent) {
-  const t = e.target as Node;
-  if (dayPair.value && !dayPair.value.contains(t)) fillDayIfNeeded();
-  if (timePair.value && !timePair.value.contains(t)) fillTimeIfNeeded();
+function apply(by: "pointer" | "key") {
   if (!root.value) return;
-  if (root.value.contains(t)) return;
-  if (isToggle(e.target)) return;
-  emit("apply");
+  leavePairs();
+  emit("apply", by);
 }
 
-onMounted(() => {
-  document.addEventListener("pointerdown", onDocDown, true);
+defineExpose({ apply });
+
+const dismissal = useDismiss({
+  inside: t => !!root.value?.contains(t) || !!t.closest("[data-filter-toggle], .panel-handle"),
+  dismiss(by) {
+    // The field handles the first Escape. On an outside press let its own listener
+    // confirm the draft (or the duration input blur) before unmounting the panel.
+    if (by === "key" && root.value?.querySelector('[role="spinbutton"]')) return;
+    if (by === "pointer") requestAnimationFrame(() => apply(by));
+    else apply(by);
+  },
 });
-onUnmounted(() => {
-  document.removeEventListener("pointerdown", onDocDown, true);
-});
+
+onMounted(() => dismissal.listen(true));
+onUnmounted(() => dismissal.listen(false));
 
 function setDur(which: "min" | "max", raw: string) {
   const t = raw.trim();
@@ -159,11 +157,9 @@ function resetDur() {
   patch({ durationMin: null, durationMax: null });
 }
 function resetColour() {
-  colourOpen.value = false;
   patch({ selectedColours: [...props.defaultColours] });
 }
 function resetAll() {
-  colourOpen.value = false;
   emit("update:modelValue", {
     ...emptyUsageFilter(),
     selectedColours: [...props.defaultColours],
@@ -172,29 +168,29 @@ function resetAll() {
 </script>
 
 <template>
-  <div ref="root" class="filter surface-float">
-    <button
-      type="button"
-      class="reset-all"
-      title="Reset all filters"
-      aria-label="Reset all filters"
-      @click="resetAll"
-    >
-      <Icon name="reset" />
-    </button>
+  <div ref="root" class="filter surface-float panel-scroll" role="group" aria-label="Activity filters"
+    :style="motion" @pointerdown="leavePairs" @focusin="leavePairs">
+    <header class="subj">
+      <span class="heading">Filters</span>
+      <button type="button" class="icon-btn quiet reset-all" aria-label="Reset all filters" @click="resetAll">
+        <Icon name="reset" />Reset all
+      </button>
+    </header>
 
-    <section ref="dayPair" class="block pair">
+    <section ref="dayPair" class="block">
       <div class="subj">
         <span class="lab">Day</span>
-        <button type="button" class="reset" title="Reset day" @click="resetDay">
+        <button type="button" class="icon-btn quiet" aria-label="Reset day" title="Reset day" @click="resetDay">
           <Icon name="reset" />
         </button>
       </div>
       <!-- One row each, labels inline, like Time (V3.4 T53 Q7); each calendar shades the pair (Q6). -->
-      <div class="pair-rows">
+      <div>
         <div class="pair-row">
           <span class="cap">From</span>
           <DatePicker
+            look="filter"
+            @open-change="showCalendar"
             :model-value="modelValue.dayFrom"
             :other="modelValue.dayTo"
             label="Day from"
@@ -205,6 +201,8 @@ function resetAll() {
         <div class="pair-row">
           <span class="cap">To</span>
           <DatePicker
+            look="filter"
+            @open-change="showCalendar"
             :model-value="modelValue.dayTo"
             :other="modelValue.dayFrom"
             label="Day to"
@@ -215,314 +213,198 @@ function resetAll() {
       </div>
     </section>
 
-    <section ref="timePair" class="block pair">
-      <div class="subj">
-        <span class="lab">Time</span>
-        <button type="button" class="reset" title="Reset time" @click="resetTime">
-          <Icon name="reset" />
-        </button>
-      </div>
-      <!-- One row each, labels inline (V3.4 T52): a time picker needs 176px, more than a column. -->
-      <div class="pair-rows">
-        <div class="pair-row">
-          <span class="cap">From</span>
-          <TimePicker
-            :model-value="modelValue.timeFrom"
-            label="Time from"
-            nullable
-            @update:model-value="setTime('from', $event)"
-          />
+    <div v-show="!calendarOpen">
+      <section ref="timePair" class="block">
+        <div class="subj">
+          <span class="lab">Time</span>
+          <button type="button" class="icon-btn quiet" aria-label="Reset time" title="Reset time" @click="resetTime">
+            <Icon name="reset" />
+          </button>
         </div>
-        <div class="pair-row">
-          <span class="cap">To</span>
-          <TimePicker
-            :model-value="modelValue.timeTo"
-            label="Time to"
-            nullable
-            @update:model-value="setTime('to', $event)"
-          />
+        <!-- One row each, labels inline (V3.4 T52): a time picker needs 176px, more than a column. -->
+        <div>
+          <div class="pair-row">
+            <span class="cap">From</span>
+            <TimePicker
+              :model-value="modelValue.timeFrom"
+              label="Time from"
+              nullable
+              @update:model-value="setTime('from', $event)"
+            />
+          </div>
+          <div class="pair-row">
+            <span class="cap">To</span>
+            <TimePicker
+              :model-value="modelValue.timeTo"
+              label="Time to"
+              nullable
+              @update:model-value="setTime('to', $event)"
+            />
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <section class="block">
-      <div class="subj">
-        <span class="lab">Event type</span>
-        <button type="button" class="reset" title="Reset event type" @click="resetType">
-          <Icon name="reset" />
-        </button>
-      </div>
-      <div class="checks">
-        <label>
+      <section class="block">
+        <div class="subj">
+          <span class="lab">Event type</span>
+          <button type="button" class="icon-btn quiet" aria-label="Reset event type" title="Reset event type" @click="resetType">
+            <Icon name="reset" />
+          </button>
+        </div>
+        <div class="checks">
+          <label>
+            <input
+              type="checkbox"
+              :checked="modelValue.includeLine"
+              @change="
+                patch({ includeLine: ($event.target as HTMLInputElement).checked })
+              "
+            />
+            Line (Doing)
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              :checked="modelValue.includeDot"
+              @change="
+                patch({ includeDot: ($event.target as HTMLInputElement).checked })
+              "
+            />
+            Dot
+          </label>
+        </div>
+      </section>
+
+      <section class="block">
+        <div class="subj">
+          <span class="lab">Duration</span>
+          <button type="button" class="icon-btn quiet" aria-label="Reset duration" title="Reset duration" @click="resetDur">
+            <Icon name="reset" />
+          </button>
+        </div>
+        <div class="dur">
+          <span class="cap">Min</span>
+          <span />
+          <span class="cap end">Max</span>
           <input
-            type="checkbox"
-            :checked="modelValue.includeLine"
-            @change="
-              patch({ includeLine: ($event.target as HTMLInputElement).checked })
-            "
+            class="inp"
+            aria-label="Minimum minutes"
+            :value="durMinText"
+            @change="setDur('min', ($event.target as HTMLInputElement).value)"
           />
-          Line (Doing)
-        </label>
-        <label>
+          <DurationRuler
+            :min="modelValue.durationMin"
+            :max="modelValue.durationMax"
+            @update:min="patch({ durationMin: $event })"
+            @update:max="patch({ durationMax: $event })"
+          />
           <input
-            type="checkbox"
-            :checked="modelValue.includeDot"
-            @change="
-              patch({ includeDot: ($event.target as HTMLInputElement).checked })
-            "
+            class="inp"
+            aria-label="Maximum minutes"
+            :value="durMaxText"
+            @change="setDur('max', ($event.target as HTMLInputElement).value)"
           />
-          Dot
-        </label>
-      </div>
-    </section>
-
-    <section class="block">
-      <div class="subj">
-        <span class="lab">Duration</span>
-        <button type="button" class="reset" title="Reset duration" @click="resetDur">
-          <Icon name="reset" />
-        </button>
-      </div>
-      <div class="dur">
-        <span class="cap">Min</span>
-        <span />
-        <span class="cap end">Max</span>
-        <input
-          class="inp short"
-          :value="durMinText"
-          @change="setDur('min', ($event.target as HTMLInputElement).value)"
-        />
-        <DurationRuler
-          :min="modelValue.durationMin"
-          :max="modelValue.durationMax"
-          @update:min="patch({ durationMin: $event })"
-          @update:max="patch({ durationMax: $event })"
-        />
-        <input
-          class="inp short"
-          :value="durMaxText"
-          @change="setDur('max', ($event.target as HTMLInputElement).value)"
-        />
-      </div>
-    </section>
-
-    <section class="block last">
-      <div class="subj">
-        <span class="lab">Colour</span>
-        <button type="button" class="reset" title="Reset colour" @click="resetColour">
-          <Icon name="reset" />
-        </button>
-      </div>
-      <div class="xfer">
-        <div class="xfer-row">
-          <div class="side">
-            <button
-              v-for="hex in row1Selected"
-              :key="'s1' + hex"
-              type="button"
-              class="dot"
-              :style="{ background: hex }"
-              @click="toggleColour(hex)"
-            />
-          </div>
-          <span class="div" />
-          <div class="side grow">
-            <button
-              v-for="hex in row1Others"
-              :key="'o1' + hex"
-              type="button"
-              class="dot"
-              :style="{ background: hex }"
-              @click="toggleColour(hex)"
-            />
-            <button
-              v-if="colourOverflow"
-              type="button"
-              class="more"
-              :aria-expanded="colourOpen"
-              @click="colourOpen = !colourOpen"
-            >
-              <Chevron :dir="colourOpen ? 'up' : 'down'" />
-            </button>
-          </div>
         </div>
-        <div v-if="colourOpen && colourOverflow" class="xfer-row">
-          <div class="side">
-            <button
-              v-for="hex in extraSelected"
-              :key="'s2' + hex"
-              type="button"
-              class="dot"
-              :style="{ background: hex }"
-              @click="toggleColour(hex)"
-            />
-          </div>
-          <span class="div" />
-          <div class="side grow">
-            <button
-              v-for="hex in extraOthers"
-              :key="'o2' + hex"
-              type="button"
-              class="dot"
-              :style="{ background: hex }"
-              @click="toggleColour(hex)"
-            />
-          </div>
+      </section>
+
+      <section class="block">
+        <div class="subj">
+          <span class="lab">Colour</span>
+          <span class="cap count" aria-live="polite">{{ selected.size }} of {{ palette.length }} selected</span>
+          <button type="button" class="icon-btn quiet" aria-label="Reset colour" title="Reset colour" @click="resetColour">
+            <Icon name="reset" />
+          </button>
         </div>
-      </div>
-    </section>
+        <div class="palette">
+          <FilterSwatch v-for="hex in palette" :key="hex" :colour="hex"
+            :selected="selected.has(hex)" @click="toggleColour(hex)" />
+        </div>
+      </section>
+    </div>
   </div>
 </template>
 
+<style scoped src="../../styles/shared/icon-button.css"></style>
 <style scoped>
 .filter {
-  position: relative;
-  width: min(24rem, 100%);
-  padding: var(--pad);
-  padding-top: var(--u-4);
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: calc(var(--pad) - 1px);
   font-size: var(--size-body);
+  line-height: var(--lh-body);
   color: var(--color-text);
+  --field-inset: calc(5 * var(--unit));
 }
-.reset-all {
-  position: absolute;
-  top: var(--u-1);
-  right: var(--u-1);
-  display: inline-flex;
-  align-items: center;
-  height: var(--control-h);
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  padding: 0 var(--u-1);
-  color: var(--color-text);
+.heading {
+  font-size: var(--size-label);
+  font-weight: 700;
+  letter-spacing: var(--tracking-label);
+  color: var(--color-text-muted);
+  text-transform: uppercase;
 }
-.block {
-  margin-bottom: var(--u-2);
+.icon-btn.reset-all {
+  width: auto;
+  gap: var(--gap);
+  font: inherit;
 }
-.block.last {
-  margin-bottom: 0;
-}
-.pair {
-  position: relative;
-}
+.block { margin-top: var(--pad); }
 .subj {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: var(--u-1);
+  gap: var(--gap);
+  height: var(--u-3);
 }
-.lab {
-  font-weight: 700;
-  font-size: var(--size-body);
-}
-.reset {
-  display: inline-flex;
-  align-items: center;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  padding: 0;
-  color: var(--color-text);
-}
+.lab { font-weight: 700; }
 .cap {
   font-size: var(--size-label);
   color: var(--color-text-muted);
 }
-.cap.end {
-  text-align: right;
-}
-.pair-rows {
-  display: flex;
-  flex-direction: column;
-  gap: var(--u-1);
-}
+.end { text-align: right; }
+.count { margin-right: auto; font-variant-numeric: tabular-nums; }
 .pair-row {
   display: grid;
-  grid-template-columns: var(--u-4) minmax(0, 1fr);
-  column-gap: var(--u-1);
+  grid-template-columns: calc(var(--field-inset) - var(--gap)) minmax(0, 1fr);
+  gap: var(--gap);
   align-items: center;
+  margin-top: var(--gap);
 }
+.pair-row:first-child { --next-field: calc(var(--u-4) + var(--gap)); }
 .inp {
-  width: 100%;
-  box-sizing: border-box;
+  width: calc(7 * var(--unit));
   border-radius: var(--radius-control);
-  height: var(--control-h);
-  padding: 0 var(--u-1);
+  height: var(--u-3);
+  padding: 0 var(--gap);
   font: inherit;
+  font-variant-numeric: tabular-nums;
   background: var(--color-bg);
   color: var(--color-text);
   corner-shape: var(--corner-shape);
 }
-.inp.short {
-  width: 3.5rem;
-}
-.checks {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--u-2);
-}
-.checks label {
+.checks, .checks label {
   display: flex;
   align-items: center;
-  gap: var(--u-1);
+  gap: var(--gap);
 }
-.checks input {
-  accent-color: var(--color-accent);
-}
+.checks { gap: var(--u-3); margin-top: var(--gap); height: var(--u-3); }
+.checks label, .checks input { cursor: pointer; }
+.checks input { width: var(--u-2); height: var(--u-2); margin: 0; accent-color: var(--color-accent); }
 .dur {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-rows: auto auto;
-  column-gap: var(--u-1);
-  row-gap: var(--u-1);
+  gap: var(--gap) var(--pad);
+  margin-top: var(--gap);
   align-items: center;
 }
-.xfer {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+.palette {
+  display: grid;
+  margin-top: var(--gap);
+  grid-template-columns: repeat(7, 1fr);
+  row-gap: var(--gap);
 }
-.xfer-row {
-  display: flex;
-  align-items: center;
-  gap: var(--u-1);
-  min-height: var(--control-h);
-}
-.side {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--u-1);
-  min-height: var(--control-h);
-}
-.side.grow {
-  flex: 1 1 auto;
-}
-.dot {
-  width: var(--u-2);
-  height: var(--u-2);
-  border-radius: 999px;
-  border: 1px solid var(--color-border);
-  padding: 0;
-  cursor: pointer;
-}
-.more {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  padding: 0 2px;
-  font-size: var(--size-body);
-  line-height: 1;
-  color: var(--color-text);
-}
-.div {
-  width: 1px;
-  align-self: stretch;
-  min-height: var(--u-2);
-  background: var(--color-border);
+@container (height < 560px) {
+  .filter { padding-block: calc(var(--gap) - 1px); }
+  .block { margin-top: var(--gap); }
 }
 </style>

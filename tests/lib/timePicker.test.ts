@@ -3,6 +3,7 @@
 import { describe, expect, test } from "vitest";
 import {
   closePicker,
+  durationValue,
   growShift,
   minuteRow,
   minuteRows,
@@ -133,5 +134,32 @@ describe("growing into the wheels near an edge", () => {
   test("too close to the top it moves down just enough; to the bottom, up", () => {
     expect(growShift({ top: 40, bottom: 72 }, area, 64)).toBe(24);
     expect(growShift({ top: 560, bottom: 592 }, area, 64)).toBe(-56);
+  });
+});
+
+describe("elapsed time uses the same picker without a midnight boundary", () => {
+  test.each([1, 90, 1440, 6000, 10080])("keeps %i minutes", n => {
+    expect(durationValue(n, false)).toBe(n);
+  });
+
+  test("zero depends on the field, and a week is the exact upper bound", () => {
+    expect(durationValue(0, true)).toBe(0);
+    for (const n of [0, -1, 10081, 1.5, NaN]) expect(durationValue(n, false)).toBeNull();
+    expect(durationValue(10081, true)).toBeNull();
+  });
+
+  test("accepts three-digit hours without changing typing for clocks", () => {
+    expect(typeDigits("168", "hours", true).value).toBe(168);
+    expect(typeDigits("169", "hours", true).over).toBe(true);
+    expect(shouldAdvance("16", true)).toBe(false);
+    expect(shouldAdvance("16")).toBe(true);
+    expect(shouldAdvance("24", true)).toBe(true);
+    expect(shouldAdvance("100", true)).toBe(true);
+  });
+
+  test("arrow keys stop at the last hour and do not wrap below zero", () => {
+    expect(stepField(1380, "hours", 1, 1, true)).toBe(1440);
+    expect(stepField(10080, "hours", 1, 1, true)).toBe(10080);
+    expect(stepField(0, "hours", -1, 1, true)).toBe(0);
   });
 });

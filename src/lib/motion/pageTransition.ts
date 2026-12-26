@@ -16,11 +16,9 @@ export const pageTransition = {
   vueMode: "out-in" as PageVueMode,
   /** Cold start: no appear (rail load-in still runs on Timeline mount). */
   appear: false,
-  /** Enter: rise from below + fade. */
-  enterMs: 280,
-  enterTravelPx: 24,
-  /** Leave: mostly fade; ~30% faster than enter. Ignored when enter-only. */
-  leaveMs: 180,
+  // Fade out and in sequentially. Never move the full-height page outside the viewport.
+  enterMs: 110,
+  leaveMs: 70,
   ease: "cubic-bezier(0.16, 1, 0.3, 1)",
 } as const;
 
@@ -30,7 +28,6 @@ export function pageTransitionCssVars(): Record<string, string> {
   return {
     "--page-enter-ms": `${pageTransition.enterMs}ms`,
     "--page-leave-ms": `${leaveMs}ms`,
-    "--page-enter-travel": `${pageTransition.enterTravelPx}px`,
     "--page-ease": pageTransition.ease,
   };
 }

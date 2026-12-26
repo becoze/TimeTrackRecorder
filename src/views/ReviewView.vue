@@ -197,7 +197,7 @@ watch(focusedDate, async () => {
   <section class="review" :class="{ still: effectiveReduce }" :style="motionStyle" aria-label="Day review">
     <div
       ref="shelf"
-      class="review-shelf"
+      class="review-shelf panel-scroll"
       :style="{ '--minimum': foldedHeight + 'px' }"
       @scroll.passive="scrolled"
     >

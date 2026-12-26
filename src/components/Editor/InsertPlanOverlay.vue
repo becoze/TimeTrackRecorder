@@ -3,6 +3,7 @@ import { ref } from "vue";
 import { useRouter } from "vue-router";
 import { libraryError, newGroup } from "../../views/library/collection";
 import type { InsertableGroup } from "../../composables/useGroupTemplates";
+import GroupSwatches from "../Library/GroupSwatches.vue";
 import ClockMenu from "../Review/ClockMenu.vue";
 
 defineProps<{ card: HTMLElement; rows: InsertableGroup[] }>();
@@ -24,10 +25,7 @@ async function create(pomodoro: boolean) {
     <ul class="list">
       <li v-for="row in rows" :key="row.id">
         <button type="button" class="row" :title="row.name" @click="$emit('pick', row.id)">
-          <span class="colours" aria-hidden="true">
-            <i v-for="(part, index) in row.swatches" :key="index"
-              :style="{ backgroundColor: part.colour, flexGrow: part.duration }" />
-          </span>
+          <GroupSwatches :swatches="row.swatches" />
           <span class="name">{{ row.name }}</span>
           <span class="span">{{ row.span }}</span>
         </button>
@@ -54,17 +52,6 @@ async function create(pomodoro: boolean) {
   min-height: calc(5 * var(--unit));
   background: transparent;
   color: var(--color-text);
-}
-.colours {
-  display: flex;
-  flex: 0 0 var(--u-3);
-  gap: 2px;
-  height: var(--u-2);
-}
-.colours i {
-  min-width: 3px;
-  border-radius: var(--radius-control);
-  corner-shape: var(--corner-shape);
 }
 .name {
   flex: 1;

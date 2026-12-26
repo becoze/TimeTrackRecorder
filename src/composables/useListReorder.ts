@@ -43,6 +43,8 @@ export type ReorderOptions<S> = {
   commit: (id: number, slot: S) => void;
   /** Read layout metrics the slot maths needs, before a slot is picked. */
   measure?: () => void;
+  /** Keep the dragged copy below a labelled guide while it crosses the target row. */
+  guideGap?: number;
   /** Where the ghost lands after a drop. */
   landing?: (id: number) => DOMRect | null;
   onStart?: (id: number) => void;
@@ -88,7 +90,11 @@ export function useListReorder<S>(opts: ReorderOptions<S>) {
     }
     const box = root.getBoundingClientRect();
     const r = row.getBoundingClientRect();
-    insertLine.value = { top: r.top + r.height / 2 - box.top + root.scrollTop, left: r.left - box.left, width: r.width };
+    const y = r.top + r.height / 2;
+    insertLine.value = { top: y - box.top + root.scrollTop, left: r.left - box.left, width: r.width };
+    if (opts.guideGap && press && ghost.value && ghost.value.y >= y - r.height) {
+      ghost.value.y = Math.max(ghost.value.y, y + opts.guideGap);
+    }
   }
 
   function frame() {
@@ -274,10 +280,10 @@ export function useListReorder<S>(opts: ReorderOptions<S>) {
     void settle(mid, ghost.value);
   }
 
-  /** A press on a row's grip; `anchor` is what the ghost copies (its offset under the pointer). */
-  function pressOn(id: number, e: PointerEvent, anchor: HTMLElement) {
+  /** Start the copy at the row, or at a preview position clear of the drop guide. */
+  function pressOn(id: number, e: PointerEvent, anchor: HTMLElement | Pick<DOMRect, "left" | "top">) {
     if (settling || movingId.value != null || e.button !== 0) return;
-    const r = anchor.getBoundingClientRect();
+    const r = "getBoundingClientRect" in anchor ? anchor.getBoundingClientRect() : anchor;
     press = { id, x: e.clientX, y: e.clientY, ox: e.clientX - r.left, oy: e.clientY - r.top };
   }
 

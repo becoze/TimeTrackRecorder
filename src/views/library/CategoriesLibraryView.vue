@@ -20,8 +20,9 @@ import EmptyState from "../../components/ui/EmptyState.vue";
 import Icon from "../../components/ui/Icon.vue";
 import { useCategories } from "../../composables/useCategories";
 import { useActivities } from "../../composables/useActivities";
+import { useDismiss } from "../../composables/useDismiss";
 import { useListReorder } from "../../composables/useListReorder";
-import { vGridAnchor, vGridBlock } from "../../composables/gridPlacement";
+import { vGridAnchor } from "../../composables/gridPlacement";
 import {
   applyMoveInMemory,
   currentSlot,
@@ -32,9 +33,12 @@ import {
 } from "../../lib/categories/drag";
 import { buildCategoryTree, descendantIds } from "../../lib/categories/nest";
 import { tagUsage } from "../../lib/categories/usage";
+import { useReduceMotion } from "../../composables/useReduceMotion";
+import { editorMotionCssVars } from "../../lib/motion/editorMotion";
 import { tagDeletedText, tagDeleteReach } from "../../lib/categories/deleteReach";
 import { showDeleted } from "../../composables/deleteToast";
 import type { RowBand } from "../../lib/layout/listOrder";
+import { GRID_PX } from "../../lib/layout/grid";
 import {
   applyUsageFilter,
   defaultSelectedColours,
@@ -81,19 +85,27 @@ const filterOpen = ref<number | null>(null);
 const filters = reactive<Record<number, UsageFilterState>>({});
 /** Live activities on each tag, and with nested tags. */
 const usage = computed(() => tagUsage(activities.value, tree.value));
+const { effectiveReduce } = useReduceMotion();
+const treeMotion = computed(() => editorMotionCssVars(effectiveReduce.value));
 
 function usageRows(id: number): ActivityObject[] {
   return activities.value.filter((a) => a.category_ids.includes(id));
 }
 const skipAsk = ref(false);
 const askSkip = ref(false);
-const jumpAsk = ref<{ id: number; x: number; y: number } | null>(null);
+const jumpAsk = ref<{ id: number; x: number; y: number; trigger: HTMLElement } | null>(null);
 const jumpAskEl = ref<HTMLElement | null>(null);
+const askDismiss = useDismiss({
+  inside: target => !!jumpAskEl.value?.contains(target),
+  dismiss: by => closeAsk(by === "key"),
+  stop: true,
+});
 const colourPickFor = ref<number | null>(null);
 
 
 let expandSnap: { id: number; open: boolean } | null = null;
-let indentPx = 28;
+let indentPx = GRID_PX;
+let ghostWidth = 0;
 /** Where the last press on a grip started, for the sideways travel that picks a level (Q7). */
 let pressX = 0;
 
@@ -108,16 +120,23 @@ const reorder = useListReorder<DropSlot>({
   eq: slotEq,
   commit: commitMove,
   measure: captureMetrics,
+  guideGap: GRID_PX,
   landing: pillRect,
   onStart: collapseMover,
   onEnd: restoreMover,
-
 });
 const { movingId, previewSlot, ghost, insertLine, rowStyle } = reorder;
 /** The tag the ghost copies. */
 const ghostTag = computed(() => {
   const g = ghost.value;
   return g ? (categories.value.find((c) => c.id === g.id) ?? null) : null;
+});
+const destination = computed(() => {
+  const slot = previewSlot.value;
+  if (!slot || !ghostTag.value || slot.parentId === ghostTag.value.parent_id) return "";
+  if (slot.parentId == null) return "Top level";
+  const parent = categories.value.find(c => c.id === slot.parentId);
+  return parent ? `Under ${parent.name}` : "";
 });
 
 function onDocColourDown(e: PointerEvent) {
@@ -140,7 +159,7 @@ onUnmounted(() => {
   reorder.stop();
 
   document.removeEventListener("pointerdown", onDocColourDown, true);
-  document.removeEventListener("pointerdown", onAskOutside, true);
+  askDismiss.listen(false);
 });
 
 const displayTree = computed(() => {
@@ -152,22 +171,10 @@ const displayTree = computed(() => {
   );
 });
 
-function usageLabel(id: number): string {
-  const n = usage.value.own[id] ?? 0;
-  const nested = usage.value.family[id] ?? n;
-  return `${n} on tag · ${nested} with nested`;
-}
-
-
-function closeAsk() {
+function closeAsk(restoreFocus = false) {
+  askDismiss.listen(false);
+  if (restoreFocus) jumpAsk.value?.trigger.focus();
   jumpAsk.value = null;
-  document.removeEventListener("pointerdown", onAskOutside, true);
-}
-
-function onAskOutside(e: PointerEvent) {
-  const el = jumpAskEl.value;
-  if (el && e.target instanceof Node && el.contains(e.target)) return;
-  closeAsk();
 }
 
 function onUsageRow(id: number, e: MouseEvent) {
@@ -176,16 +183,21 @@ function onUsageRow(id: number, e: MouseEvent) {
     return;
   }
   const dock = panelDockRef.value?.getBoundingClientRect();
-  if (!dock) return;
+  const trigger = e.currentTarget;
+  if (!dock || !(trigger instanceof HTMLElement)) return;
+  // Enter and Space dispatch a click at (0, 0), even far down a scrolled list.
+  const row = e.detail === 0 ? trigger.getBoundingClientRect() : null;
   askSkip.value = false;
   jumpAsk.value = {
-    id,
-    x: e.clientX - dock.left,
-    y: e.clientY - dock.top,
+    id, trigger,
+    x: (row?.left ?? e.clientX) - dock.left,
+    y: (row ? row.top + row.height / 2 : e.clientY) - dock.top,
   };
-  void nextTick(() =>
-    document.addEventListener("pointerdown", onAskOutside, true),
-  );
+  askDismiss.listen(true);
+  void nextTick(() => {
+    jumpAskEl.value?.scrollIntoView({ block: "nearest" });
+    if (row) jumpAskEl.value?.querySelector("input")?.focus({ preventScroll: true });
+  });
 }
 
 function confirmAsk() {
@@ -217,7 +229,7 @@ function toggleExpand(id: number, e: Event) {
 }
 
 function isOpen(id: number): boolean {
-  if (movingId.value != null) return false;
+  if (movingId.value != null) return !!destination.value && previewSlot.value?.parentId === id;
   return openId.value === id;
 }
 
@@ -301,19 +313,15 @@ function applyFilter(id: number) {
 }
 
 function captureMetrics() {
-  let d0: number | null = null;
-  let d1: number | null = null;
   const root = treeScrollRef.value;
-  for (const [id, p] of reorder.layoutRows()) {
-    const depth = Number(
-      root
-        ?.querySelector(`[data-cat-row][data-cat-id="${id}"]`)
-        ?.getAttribute("data-cat-depth") ?? 0,
-    );
-    if (depth === 0 && d0 == null) d0 = p.x;
-    if (depth === 1 && d1 == null) d1 = p.x;
-  }
-  indentPx = d1 != null && d0 != null ? Math.max(16, d1 - d0) : 28;
+  const rows = reorder.layoutRows();
+  const firstX = (depth: number) => {
+    const row = root?.querySelector<HTMLElement>(`[data-cat-depth="${depth}"]`);
+    return rows.get(Number(row?.dataset.catId))?.x;
+  };
+  const d0 = firstX(0);
+  const d1 = firstX(1);
+  indentPx = d1 != null && d0 != null ? Math.max(GRID_PX, d1 - d0) : GRID_PX;
 }
 
 /** A dragged tag's children fold away while it moves; they come back as they were. */
@@ -339,6 +347,7 @@ function collectRowBands(): RowBand[] {
   if (!root) return [];
   const out: RowBand[] = [];
   for (const el of root.querySelectorAll<HTMLElement>("[data-cat-row]")) {
+    if (el.closest("[inert]")) continue;
     const id = Number(el.dataset.catId);
     if (!Number.isFinite(id)) continue;
     const r = el.getBoundingClientRect();
@@ -379,9 +388,12 @@ async function onTagNudge(cat: Category, dir: 1 | -1) {
 
 function onTagPointerDown(cat: Category, e: PointerEvent) {
   const grip = e.currentTarget as HTMLElement;
-  const pill = grip.closest("[data-cat-row]")?.querySelector<HTMLElement>(".tag-btn");
+  const pill = pillRect(cat.id);
+  if (!pill || movingId.value != null) return;
+  const handle = grip.getBoundingClientRect();
   pressX = e.clientX;
-  reorder.press(cat.id, e, pill ?? grip);
+  ghostWidth = pill.width;
+  reorder.press(cat.id, e, { left: handle.left - pill.width, top: e.clientY + GRID_PX * 1.5 });
 }
 
 watch(openCat, (cat) => {
@@ -411,17 +423,13 @@ async function deleteTag(id: number) {
 
 <template>
   <section class="page">
-    <div
-      ref="treeCardRef"
-      v-grid-block
-      class="tree-card"
-    >
+    <div ref="treeCardRef" class="tree-card">
       <header class="tree-head">Tags</header>
       <p v-if="error" class="err error-line">{{ error }}</p>
       <div class="card-body">
-        <div ref="treeScrollRef" class="tree-scroll">
+        <div ref="treeScrollRef" class="tree-scroll panel-scroll">
           <EmptyState v-if="displayTree.length === 0">No tags yet.</EmptyState>
-          <ul class="tree">
+          <ul class="tree" :style="treeMotion">
             <CategoryBranch
               v-for="node in displayTree"
               :key="node.category.id"
@@ -431,7 +439,7 @@ async function deleteTag(id: number) {
               :is-open="isOpen"
               :is-expanded="isExpanded"
               :row-style="rowStyle"
-              :usage-label="usageLabel"
+              :usage="usage"
               @toggle-expand="toggleExpand"
               @toggle-panel="togglePanel"
               @tag-pointer-down="onTagPointerDown"
@@ -443,104 +451,140 @@ async function deleteTag(id: number) {
             class="insert-line"
             :style="{
               top: `${insertLine.top}px`,
-              left: `${insertLine.left}px`,
-              width: `${insertLine.width}px`,
+              left: `calc(${insertLine.left}px + var(--u-4))`,
             }"
-          />
+          >
+            <span v-if="destination">{{ destination }}</span>
+          </div>
         </div>
 
       </div>
       <footer class="tree-foot">
-        <button type="button" class="btn primary" @click="begin">
-          <Icon name="plus" />Create Tag
+        <button type="button" class="btn" @click="begin">
+          <span class="create-label"><Icon name="plus" />Create Tag</span>
         </button>
       </footer>
     </div>
 
+    <div
+      v-if="openCat && !adding"
+      class="panel-layer panel-scroll"
+    >
+      <div ref="panelDockRef" class="panel-dock">
+        <CategoryPanel
+          :category="openCat"
+          :filters="filters"
+          :default-colours="filterDefaultColours"
+          :usage-open="usageOpen"
+          :filter-open="filterOpen"
+          :colour-pick-for="colourPickFor"
+          :filtered-usage="filteredUsage"
+          :usage-row="usageRow"
+          @toggle-panel="togglePanel"
+          @make-template="makeTemplate"
+          @update-name="(id, name) => update(id, { name })"
+          @update-colour="
+            (id, hex) => {
+              void update(id, { colour: hex });
+              colourPickFor = null;
+            }
+          "
+          @toggle-usage="
+            (id) => {
+              usageOpen[id] = !usageOpen[id];
+              if (!usageOpen[id] && filterOpen === id) filterOpen = null;
+            }
+          "
+          @toggle-filter="(id) => (filterOpen = filterOpen === id ? null : id)"
+          @filter-apply="applyFilter"
+          @update-filter="(id, f) => (filters[id] = f)"
+          @usage-row="onUsageRow"
+          :delete-reach="openDeleteReach"
+          @delete="deleteTag"
+          @toggle-colour-pick="
+            colourPickFor = colourPickFor === $event ? null : $event
+          "
+        />
         <div
-          v-if="openCat && !adding"
-          class="panel-layer"
+          v-if="jumpAsk"
+          ref="jumpAskEl"
+          v-grid-anchor="{ align: 'start', point: jumpAsk }"
+          class="jump-ask surface-float"
+          role="group"
+          aria-label="Show on canvas?"
         >
-          <div ref="panelDockRef" class="panel-dock">
-          <CategoryPanel
-            :category="openCat"
-            :filters="filters"
-            :default-colours="filterDefaultColours"
-            :usage-open="usageOpen"
-            :filter-open="filterOpen"
-            :colour-pick-for="colourPickFor"
-            :filtered-usage="filteredUsage"
-            :usage-row="usageRow"
-            @toggle-panel="togglePanel"
-            @make-template="makeTemplate"
-            @update-name="(id, name) => update(id, { name })"
-            @update-colour="
-              (id, hex) => {
-                void update(id, { colour: hex });
-                colourPickFor = null;
-              }
-            "
-            @toggle-usage="
-              (id) => {
-                usageOpen[id] = !usageOpen[id];
-                if (!usageOpen[id] && filterOpen === id) filterOpen = null;
-              }
-            "
-            @toggle-filter="(id) => (filterOpen = filterOpen === id ? null : id)"
-            @filter-apply="applyFilter"
-            @update-filter="(id, f) => (filters[id] = f)"
-            @usage-row="onUsageRow"
-            :delete-reach="openDeleteReach"
-            @delete="deleteTag"
-            @toggle-colour-pick="
-              colourPickFor = colourPickFor === $event ? null : $event
-            "
-          />
-          <div
-            v-if="jumpAsk"
-            ref="jumpAskEl"
-            v-grid-anchor="{ align: 'start', point: jumpAsk }"
-            class="jump-ask surface-float"
-          >
-            <p class="jump-ask-title">Show on canvas?</p>
-            <label class="jump-ask-skip">
-              <input v-model="askSkip" type="checkbox" />
-              Redirect without asking
-            </label>
-            <div class="jump-ask-actions">
-              <button type="button" class="jump-ask-btn" @click="closeAsk">
-                Cancel
-              </button>
-              <button type="button" class="jump-ask-btn ok" @click="confirmAsk">
-                OK
-              </button>
-            </div>
-          </div>
+          <p class="jump-ask-title">Show on canvas?</p>
+          <label class="jump-ask-skip">
+            <input v-model="askSkip" type="checkbox" />
+            Redirect without asking
+          </label>
+          <div class="jump-ask-actions">
+            <button type="button" class="btn" @click="closeAsk(true)">
+              Cancel
+            </button>
+            <button type="button" class="btn emphasis" @click="confirmAsk">
+              OK
+            </button>
           </div>
         </div>
+      </div>
+    </div>
     <LibraryOverview v-else :key="String(adding)" collection="Tags" :adding="adding" :count="categories.length"
       :detail="tree.length + ' top level · ' + (categories.length - tree.length) + ' nested'"
       @cancel="adding = false" @create="createTag">
-      <button type="button" class="btn primary" @click="begin">Create Tag</button>
+      <button type="button" class="btn" @click="begin"><Icon name="plus" />Create Tag</button>
     </LibraryOverview>
     <Teleport to="body">
       <div
         v-if="ghost"
         class="cat-ghost"
-        :style="{ left: `${ghost.x}px`, top: `${ghost.y}px` }"
+        aria-hidden="true"
+        :style="{ left: `${ghost.x}px`, top: `${ghost.y}px`, '--chip-width': `${ghostWidth}px` }"
       >
         <CategoryTag :name="ghostTag?.name ?? ''" :colour="ghostTag?.colour ?? null" />
+        <Icon name="grip" />
       </div>
     </Teleport>
 
   </section>
 </template>
 
-<style scoped src="../../styles/shared/buttons.css"></style>
+<style scoped src="../../styles/shared/actions.css"></style>
 <style scoped src="../../styles/shared/library.css"></style>
 
 <style scoped>
-.tree { padding: 0; margin: 0; list-style: none; }
+.tree { padding: 0; margin: 0; list-style: none; container-type: inline-size; }
+.tree-scroll { padding-left: var(--gap); }
+/* Centre the visible plus and lettering, allowing for the icon's inset and the type baseline. */
+.create-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap);
+  transform: translate(-2px, -1px);
+}
+.panel-layer { container-type: size; }
+.insert-line { right: var(--u-3); }
+.insert-line::after { display: none; }
+.insert-line::before {
+  left: 0;
+  width: var(--gap);
+  height: var(--gap);
+  margin-top: 0;
+  transform: translateY(-50%);
+  border: 2px solid var(--color-accent);
+  background: var(--color-surface);
+}
+.insert-line span {
+  position: absolute;
+  bottom: var(--gap);
+  left: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--size-label);
+  font-weight: 700;
+}
 .jump-ask {
   position: absolute;
   z-index: 6;
@@ -566,21 +610,7 @@ async function deleteTag(id: number) {
   justify-content: flex-end;
   gap: var(--u-1);
 }
-.jump-ask-btn {
-  border-radius: var(--radius-control);
-  corner-shape: var(--corner-shape);
-  background: var(--color-bg);
-  color: var(--color-text);
-  font: inherit;
-  font-size: var(--size-body);
-  height: var(--control-h);
-  padding: 0 var(--u-1);
-  cursor: pointer;
-}
-.jump-ask-btn.ok {
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-}
+
 
 </style>
 
@@ -589,6 +619,14 @@ async function deleteTag(id: number) {
   position: fixed;
   z-index: 40;
   pointer-events: none;
-  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+  padding: var(--gap);
+  margin: calc(-1 * var(--gap));
+  background: var(--color-bg);
+  border-radius: var(--radius-control);
+  corner-shape: var(--corner-shape);
 }
+.cat-ghost .cat-tag { max-width: var(--chip-width); }
 </style>

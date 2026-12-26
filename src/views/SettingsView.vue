@@ -2,6 +2,8 @@
 import { ref } from "vue";
 import { useGroupCreateMethod } from "../composables/useGroupCreateMethod";
 import { useDatabase } from "../composables/useDatabase";
+import Switch from "../components/ui/Switch.vue";
+import SettingPreview from "../components/Timeline/SettingPreview.vue";
 import SegmentControl from "../components/ui/SegmentControl.vue";
 import DialogShell from "../components/ui/DialogShell.vue";
 import {
@@ -24,16 +26,19 @@ import { placeUnplacedLines } from "../composables/linePlacement";
 import { clearAllHistories } from "../composables/canvasHistory";
 import { useToasts } from "../composables/useToasts";
 import { exportToast, importToast, transferFailedToast, type Reload } from "../composables/transferToasts";
-import { vGridBlock } from "../composables/gridPlacement";
+
 import { exportToFile, importFromFile } from "../lib/sync/fileDialogs";
 import { endSession } from "../composables/positionSession";
 import type { ImportMode } from "../lib/sync/types";
 
 const { createMethod: groupMethod, setCreateMethod: setGroupMethod } = useGroupCreateMethod();
 const sections = ["Timeline", "Appearance", "Desktop", "Data and backup"] as const;
+
+const methodPreview = ref<InstanceType<typeof SettingPreview>>();
 const active = ref<typeof sections[number]>("Timeline");
 const dbPath = useDatabase().path;
 const { createMethod, setCreateMethod } = useCreateMethod();
+const demo = ref<CreateMethod>(createMethod.value);
 const { reduceMotion, setReduceMotion } = useReduceMotion();
 const { corners, setCorners } = useCorners();
 const { gapHours, setGapHours } = useGapLimit();
@@ -56,8 +61,14 @@ function saveSetting(save: Promise<void>) {
   );
 }
 
-function onPick(method: CreateMethod) {
-  saveSetting(setCreateMethod(method));
+function showMethod(method: CreateMethod) {
+  demo.value = method;
+  methodPreview.value?.play();
+}
+
+function onPick(method: CreateMethod, group = false) {
+  showMethod(method);
+  saveSetting(group ? setGroupMethod(method) : setCreateMethod(method));
 }
 
 function onCornersPick(mode: Corners) {
@@ -74,16 +85,6 @@ function onGapBox(e: Event) {
   const hours = hoursFromBox(box.value, gapHours.value);
   box.value = hours === 0 ? "" : String(hours);
   if (hours !== gapHours.value) onGapPick(hours);
-}
-
-function onReduceMotionChange(e: Event) {
-  const checked = (e.target as HTMLInputElement).checked;
-  saveSetting(setReduceMotion(checked));
-}
-
-function onRightClickExitChange(e: Event) {
-  const checked = (e.target as HTMLInputElement).checked;
-  saveSetting(setRightClickExit(checked));
 }
 
 /**
@@ -161,44 +162,43 @@ function confirmReplaceImport() {
 
 <template>
   <section class="settings">
-    <nav aria-label="Settings">
-      <h1 v-grid-block>Settings</h1>
-      <button v-for="section in sections" :key="section" :aria-pressed="section === active" @click="active = section">{{ section }}</button>
+    <nav aria-label="Settings" class="panel-scroll">
+      <h1>Settings</h1>
+      <button v-for="section in sections" :key="section" :aria-pressed="section === active" class="btn" @click="active = section">{{ section }}</button>
     </nav>
-    <div class="options">
-    <div v-show="active === 'Timeline'">
+    <div :key="active" class="options panel-scroll">
+    <div v-if="active === 'Timeline'">
 
-    <section v-grid-block class="card">
+    <section class="card">
       <h2 class="card-title">Create method</h2>
       <p class="card-desc">
         Choose how to place new activities on each canvas. Existing activities keep their times.
       </p>
-      <h3>Home</h3>
+      <SettingPreview ref="methodPreview" :kind="demo" />
+      <div class="choice"><h3>Home</h3>
       <SegmentControl
         :model-value="createMethod"
         :options="CREATE_METHOD_OPTIONS"
         label="Create method"
         @update:model-value="onPick"
       />
-      <h3>Group editor</h3>
+      </div>
+      <div class="choice"><h3>Group editor</h3>
       <SegmentControl :model-value="groupMethod" :options="CREATE_METHOD_OPTIONS" label="Group create method"
-        @update:model-value="saveSetting(setGroupMethod($event))" />
-      <ul class="hints">
-        <li>
-          <strong>Draw</strong> — click-drag a line, or click for a dot.
-        </li>
-        <li>
-          <strong>Precision</strong> — place start, then end, with a ghost dot
-          and live time label.
-        </li>
-      </ul>
+        @update:model-value="onPick($event, true)" />
+      </div>
+      <div class="example-actions">
+        <button class="btn" @click="showMethod('draw')">Show Draw</button>
+        <button class="btn" @click="showMethod('precision')">Show Precision</button>
+      </div>
     </section>
 
-    <section v-grid-block class="card">
+    <section class="card">
       <h2 class="card-title">Empty time</h2>
       <p class="card-desc">
-        Dotted lines offer to fill time with nothing recorded, up to this long.
+        Choose the longest gap that should offer to add an activity.
       </p>
+      <SettingPreview kind="gap" :hours="gapHours" />
       <div class="gap-row">
         <SegmentControl
           class="gap-choices"
@@ -223,33 +223,25 @@ function confirmReplaceImport() {
     </section>
 
     </div>
-    <div v-show="active === 'Appearance'">
-    <section v-grid-block class="card">
+    <div v-if="active === 'Appearance'">
+    <section class="card">
       <h2 class="card-title">Motion</h2>
       <p class="card-desc">
-        Springs, page fades, and calendar motion. Also respects the system
-        “prefer reduced motion” setting.
+        The app also follows your system’s reduced motion setting.
       </p>
-      <label class="check-row">
-        <input
-          type="checkbox"
-          :checked="reduceMotion"
-          @change="onReduceMotionChange"
-        />
-        <span>Reduce motion</span>
-      </label>
+      <SettingPreview kind="motion" />
+      <div class="choice">Reduce motion<Switch label="Reduce motion" :model-value="reduceMotion" @update:model-value="saveSetting(setReduceMotion($event))" /></div>
       <p class="check-hint">
-        When on, page navigation and other animations show the final state
-        immediately (no fade or spring).
+        Skip springs and fades to see the result immediately.
       </p>
     </section>
 
-    <section v-grid-block class="card">
+    <section class="card">
       <h2 class="card-title">Corners</h2>
       <p class="card-desc">
-        The corner of cards, pop-ups and buttons. Round is a circular arc;
-        Squircle eases into the edge.
+        Choose a circular arc or a smoother curve into the edge.
       </p>
+      <SettingPreview kind="corners" :corners="corners" />
       <SegmentControl
         :model-value="corners"
         :options="CORNERS_OPTIONS"
@@ -259,40 +251,31 @@ function confirmReplaceImport() {
     </section>
 
     </div>
-    <div v-show="active === 'Desktop'">
-    <section v-grid-block class="card">
+    <div v-if="active === 'Desktop'">
+    <section class="card">
       <h2 class="card-title">Desktop</h2>
       <p class="card-desc">
         Mouse shortcuts on the Home screen (timeline and review panes).
       </p>
-      <label class="check-row">
-        <input
-          type="checkbox"
-          :checked="rightClickExit"
-          @change="onRightClickExitChange"
-        />
-        <span>Right-click exit</span>
-      </label>
+      <SettingPreview kind="exit" :exit-enabled="rightClickExit" />
+      <div class="choice">Right-click exit<Switch label="Right-click exit" :model-value="rightClickExit" @update:model-value="saveSetting(setRightClickExit($event))" /></div>
       <p class="check-hint">
-        When on, right-click on Home peels calendar, cancels an unfinished
-        create, or closes the editor — one layer at a time. Text fields keep
-        the system menu for copy/paste.
+        Right-click once to close the calendar, cancel an unfinished activity or close the editor. Text fields keep their usual menu.
       </p>
     </section>
 
     </div>
-    <div v-show="active === 'Data and backup'">
-    <section v-grid-block class="card">
+    <div v-if="active === 'Data and backup'">
+    <section class="card">
       <h2 class="card-title">Data</h2>
       <p class="card-desc">
-        Manual backup and sync between devices. No login — move the JSON file
-        yourself (USB, email, cloud folder).
+        Export a backup or move your data to another device using a JSON file.
       </p>
 
       <div class="actions">
         <button
           type="button"
-          class="btn primary"
+          class="btn emphasis"
           :disabled="busy"
           @click="onExport"
         >
@@ -330,7 +313,7 @@ function confirmReplaceImport() {
       </ul>
     </section>
 
-    <section v-grid-block class="card">
+    <section class="card">
       <h2 class="card-title">Database</h2>
       <p class="db-line">
         <span class="db-state">Connected</span>
@@ -361,30 +344,47 @@ function confirmReplaceImport() {
   </section>
 </template>
 
+<style scoped src="../styles/shared/actions.css"></style>
 <style scoped src="../styles/shared/card.css"></style>
 
 <style scoped>
 .settings {
   display: grid;
-  grid-template-columns: calc(16 * var(--grid) - var(--gap)) minmax(0, 1fr);
+  grid-template-columns: calc(var(--list-width) - 2 * var(--side-gap)) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: var(--side-gap);
+  padding: var(--side-gap);
+  font-size: var(--size-body);
+}
+.settings nav {
+  display: flex;
+  flex-direction: column;
   gap: var(--gap);
-  max-width: calc(60 * var(--grid));
-  padding: var(--pad) var(--pad) var(--u-3);
-  position: relative;
+  padding: var(--gap);
+  background: var(--color-surface);
+  border-radius: var(--radius-block);
+  corner-shape: var(--corner-shape);
+  overflow: auto;
 }
-
-.settings nav { display: flex; flex-direction: column; align-items: stretch; gap: var(--u-1); }
-.settings nav button { text-align: left; background: transparent; padding: var(--u-1) var(--u-2); border-radius: var(--radius-control); corner-shape: var(--corner-shape); font-size: var(--size-body); color: inherit; }
-.settings nav button:hover, .settings nav button[aria-pressed="true"] { background: var(--color-surface); font-weight: 700; }
-.options { min-width: 0; }
-.options h3 { margin: var(--u-2) 0 var(--u-1); font-size: var(--size-body); }
-.settings h1 {
-  margin: 0 0 var(--gap);
-  font-size: var(--size-page);
-  font-weight: 700;
-  line-height: var(--lh-page);
+.settings h1 { margin: var(--gap) var(--pad); font-size: var(--size-section); }
+nav .btn { justify-content: flex-start; font-weight: 400; }
+nav .btn[aria-pressed="true"] { background: var(--color-bg); font-weight: 700; }
+.options { overflow: auto; min-width: 0; }
+.options > div { width: min(100%, 616px); margin: 0 auto; }
+.card { padding: var(--u-3); margin-bottom: var(--side-gap); width: 100%; }
+.card:last-child { margin-bottom: 0; }
+.card-title { font-size: var(--size-section); line-height: var(--lh-section); color: var(--color-text); text-transform: none; letter-spacing: normal; }
+.options h3 { margin: 0; font-size: var(--size-body); }
+.choice, .example-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap); }
+.choice { justify-content: space-between; font-weight: 700; margin-top: var(--pad); }
+.example-actions { justify-content: center; margin-top: var(--gap); }
+.choice .segment { min-width: 184px; }
+@media (max-width: 720px) {
+  .settings { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .settings nav { flex-direction: row; overflow-x: auto; }
+  .settings h1 { display: none; }
+  nav .btn { flex-shrink: 0; padding-inline: var(--gap); }
 }
-
 .card-desc {
   margin: 0 0 var(--u-1);
   font-size: var(--size-body);
@@ -393,6 +393,7 @@ function confirmReplaceImport() {
 }
 
 .gap-row {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: var(--u-2);
@@ -409,24 +410,6 @@ function confirmReplaceImport() {
   font-size: var(--size-body);
 }
 
-.check-row {
-  display: flex;
-  align-items: center;
-  gap: var(--u-1);
-  font-size: var(--size-body);
-  font-weight: 700;
-  color: var(--color-text);
-  cursor: pointer;
-  user-select: none;
-}
-
-.check-row input {
-  width: 1rem;
-  height: 1rem;
-  accent-color: var(--color-accent);
-  cursor: pointer;
-}
-
 .check-hint {
   margin: var(--u-1) 0 0;
   font-size: var(--size-body);
@@ -441,7 +424,6 @@ function confirmReplaceImport() {
   margin-bottom: var(--u-1);
 }
 
-.btn,
 .gap-box input {
   background: var(--color-bg);
   color: var(--color-text);
@@ -462,33 +444,7 @@ function confirmReplaceImport() {
   cursor: text;
 }
 
-.btn:hover:not(:disabled) {
-  background: var(--color-border);
-}
-
-.btn:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-/* Solid fills keep their colour on hover (the .btn hover above would swap it) and fade to 85%. */
-.btn.primary,
-.btn.primary:hover:not(:disabled) {
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-}
-
-.btn.danger,
-.btn.danger:hover:not(:disabled) {
-  background: var(--color-danger);
-  color: var(--color-on-red);
-}
-
-.btn.primary:hover:not(:disabled),
-.btn.danger:hover:not(:disabled) {
-  opacity: 0.85;
-}
-
+.hints li { margin-bottom: var(--gap); }
 .hints {
   margin: var(--u-1) 0 0;
   padding-left: var(--u-2);

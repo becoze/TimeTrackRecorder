@@ -59,6 +59,17 @@ function onUp() {
   dragging.value = null;
 }
 
+function step(which: "min" | "max", e: KeyboardEvent) {
+  const value = which === "min" ? minPos.value : maxPos.value;
+  const targets: Record<string, number> = {
+    Home: 0, End: DURATION_UNBOUNDED_SLOT,
+    ArrowLeft: value - 1, ArrowDown: value - 1, ArrowRight: value + 1, ArrowUp: value + 1,
+  };
+  if (!(e.key in targets)) return;
+  e.preventDefault();
+  apply(which, Math.max(0, targets[e.key]));
+}
+
 function apply(which: "min" | "max", raw: number) {
   if (which === "min") {
     const cap =
@@ -99,6 +110,10 @@ function apply(which: "min" | "max", raw: number) {
       class="thumb"
       :style="{ left: pct(minPos) }"
       aria-label="Duration min"
+      role="slider"
+      :aria-valuenow="minPos"
+      :aria-valuemax="Math.min(maxPos, DURATION_MINUTE_CAP)"
+      @keydown="step('min', $event)"
       @pointerdown="onDown('min', $event)"
     />
     <button
@@ -106,6 +121,12 @@ function apply(which: "min" | "max", raw: number) {
       class="thumb"
       :style="{ left: pct(maxPos) }"
       aria-label="Duration max"
+      role="slider"
+      :aria-valuenow="maxPos"
+      :aria-valuemin="minPos"
+      :aria-valuemax="DURATION_UNBOUNDED_SLOT"
+      :aria-valuetext="maxPos === DURATION_UNBOUNDED_SLOT ? 'No maximum' : String(maxPos)"
+      @keydown="step('max', $event)"
       @pointerdown="onDown('max', $event)"
     />
   </div>
@@ -115,35 +136,42 @@ function apply(which: "min" | "max", raw: number) {
 .ruler {
   position: relative;
   flex: 1 1 auto;
-  min-width: 6rem;
-  height: 22px;
+  min-width: 0;
+  height: var(--u-3);
   touch-action: none;
 }
-.rail {
+.rail, .fill {
   position: absolute;
-  left: 0;
-  right: 0;
-  top: 10px;
-  height: 3px;
-  border-radius: 999px;
-  background: var(--color-border);
-}
-.fill {
-  position: absolute;
-  top: 10px;
-  height: 3px;
+  top: calc(50% - 1px);
+  height: 2px;
   border-radius: 999px;
   background: var(--color-accent);
 }
+.rail { inset-inline: 0; background: var(--color-border); }
 .thumb {
   position: absolute;
-  top: 3px;
-  width: 16px;
-  height: 16px;
-  margin-left: -8px;
-  border-radius: 999px;
-  background: var(--color-bg);
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: var(--u-3);
+  height: var(--u-3);
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: transparent;
+  border: none;
   padding: 0;
   cursor: grab;
 }
+.thumb::before {
+  content: "";
+  width: var(--u-2);
+  height: var(--u-2);
+  border-radius: 50%;
+  background: var(--color-surface);
+  border: 2px solid var(--color-accent);
+  box-sizing: border-box;
+}
+.thumb:hover::before { background: var(--color-border); }
+.thumb:active { cursor: grabbing; }
+.thumb:active::before { background: var(--color-accent); }
 </style>

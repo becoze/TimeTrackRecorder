@@ -4,10 +4,18 @@
  * which reaches the caller once, on confirm (Q4). The value is "HH:MM", 00:00–23:59, or null
  * where the caller allows empty (Q3).
  */
+import { GROUP_MAX_ABS_MIN } from "../timeline/group";
 import { formatMinutesToTime } from "../timeline/timeMath";
 
 export type PickerMode = "rest" | "scroll" | "type";
 export const FIELD_MAX = { hours: 23, minutes: 59 } as const;
+export const DURATION_HOURS = GROUP_MAX_ABS_MIN / 60;
+
+export function durationValue(minutes: number, allowZero: boolean) {
+  const min = allowZero ? 0 : 1;
+  return Number.isInteger(minutes) && minutes >= min && minutes <= GROUP_MAX_ABS_MIN ? minutes : null;
+}
+
 export type PickerField = keyof typeof FIELD_MAX;
 
 export type PickerState = {
@@ -85,16 +93,19 @@ export function withMinutes(minutes: number, mins: number): number {
  * What a segment keeps from typing: digits only, at most two; over the field's maximum it clamps
  * to it and reports `over`, for the shake (Q3b).
  */
-export function typeDigits(raw: string, field: PickerField): { text: string; value: number; over: boolean } {
-  const text = raw.replace(/\D/g, "").slice(-2);
-  const max = FIELD_MAX[field];
+export function typeDigits(raw: string, field: PickerField, elapsed = false): { text: string; value: number; over: boolean } {
+  const long = elapsed && field === "hours";
+  const text = raw.replace(/\D/g, "").slice(long ? -3 : -2);
+  const max = long ? DURATION_HOURS : FIELD_MAX[field];
   const n = text === "" ? 0 : Number(text);
+  if (elapsed && n > max) return { text, value: n, over: true };
   if (n > max) return { text: String(max), value: max, over: true };
   return { text, value: n, over: false };
 }
 
 /** Hours move on to minutes after two digits, or after one that no second digit can follow (3–9) (Q9a). */
-export function shouldAdvance(text: string): boolean {
+export function shouldAdvance(text: string, elapsed = false): boolean {
+  if (elapsed) return text.length >= 3 || Number(text) * 10 > DURATION_HOURS;
   return text.length >= 2 || (text.length === 1 && Number(text) > 2);
 }
 
@@ -102,7 +113,8 @@ export function shouldAdvance(text: string): boolean {
  * ↑ / ↓ in a field: hours by 1, minutes to the next mark of `step` in that direction; both wrap
  * within their field, as the native input did (Q9a).
  */
-export function stepField(minutes: number, field: PickerField, dir: 1 | -1, step: number): number {
+export function stepField(minutes: number, field: PickerField, dir: 1 | -1, step: number, elapsed = false): number {
+  if (elapsed && field === "hours") return withHours(minutes, Math.max(0, Math.min(DURATION_HOURS, hoursOf(minutes) + dir)));
   if (field === "hours") return withHours(minutes, (hoursOf(minutes) + dir + 24) % 24);
   const m = minutesOf(minutes);
   const mark = dir > 0 ? Math.floor(m / step) * step + step : Math.ceil(m / step) * step - step;

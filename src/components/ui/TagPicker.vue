@@ -125,7 +125,7 @@ defineExpose({ isOpen, escape, close });
       </button>
     </div>
     <!-- Placed once on open (and on resize), so chips that wrap while it is open don't shift it. -->
-    <div v-if="isOpen" v-grid-anchor="{ align: 'start' }" class="tag-pop surface-float" data-tag-pick>
+    <div v-if="isOpen" v-grid-anchor="{ align: 'start' }" class="tag-pop surface-float panel-scroll" data-tag-pick>
       <div class="tag-pop-head">
         <span>Tags</span>
         <button type="button" class="tag-edit" @click="onEditTags">Edit tags</button>
@@ -194,19 +194,6 @@ defineExpose({ isOpen, escape, close });
   max-height: 18rem;
   overflow: auto;
   padding: var(--u-1);
-}
-
-/* Thin scrollbar like the other lists; its track stops short of the rounded corners (T24 CHK-1).
-   WebKit rules only: the standard scrollbar-width / -color would switch them off. */
-.tag-pop::-webkit-scrollbar {
-  width: 4px;
-}
-.tag-pop::-webkit-scrollbar-thumb {
-  background: var(--color-text-muted);
-  border-radius: 999px;
-}
-.tag-pop::-webkit-scrollbar-track {
-  margin-block: calc(var(--radius-block) / 2);
 }
 
 .tag-pop-head {

@@ -1,10 +1,10 @@
 :root {
-  /* V3.2 palette (blueprint §5). Derived tones are literal so canvas readers get plain colours. */
-  --base: #e4dfd3;
-  --paper: #f4f1ea;
-  --line: #d6d2c8;
-  --grey: #5f5f5a;
-  --ink: #1a1a18;
+  /* Home and both canvases read the same palette. */
+  --base: #f4f5f2;
+  --paper: #ffffff;
+  --line: #e2e5df;
+  --grey: #626860;
+  --ink: #191b18;
   --red: #da291c;
   --white: #ffffff;
   --backdrop: rgba(26, 26, 24, 0.28);
@@ -93,9 +93,15 @@
      page panes square. Settings → Corners switches the mode (below). */
   --radius-block: 24px;
   --radius-control: 8px;
+  --radius-round-example: 32px;
+  --radius-squircle-example: 48px;
+  --size-summary: clamp(var(--size-body), 5cqw, var(--size-title));
   --corner-shape: round;
 
-  --toolbar-height: 3rem; /* the toolbar's slot; 40px show above the gap */
+  --toolbar-height: 3rem;
+  --side-gap: var(--u-2);
+  --list-width: round(nearest, clamp(224px, 24vw, 336px), var(--grid));
+  --action-h: calc(5 * var(--unit));
 
   /* Timeline canvas */
   --timeline-now: var(--red);
@@ -104,7 +110,7 @@
   --timeline-now-clock-date: rgba(95, 95, 90, 0.45);
   --size-now-clock: min(28cqi, 12rem);
   --size-countdown: min(20cqi, 6rem);
-  --timeline-ghost: var(--line);
+  --timeline-ghost: #999f95;
   --timeline-axis-bg: var(--paper);
   --timeline-preview: var(--ink);
   --timeline-shadow: rgba(26, 26, 24, 0.35); /* Ink at 35%: the running Doing head's shadow, the one shadow (V3.2 T51 U10) */
@@ -143,6 +149,10 @@
   --cal-surface: var(--base);
 }
 
+@media (max-width: 1119px), (max-height: 680px) {
+  :root { --side-gap: var(--u-1); }
+}
+
 /* Squircle mode: a squircle reads tighter than a circle at the same radius, so the radii grow. */
 :root[data-corners="squircle"] {
   --radius-block: 36px;
@@ -172,15 +182,6 @@
   color: var(--color-text);
 }
 
-/* Home shares these colours with its canvas, whose paint passes read the root tokens. */
-:root:has(.shell--home) {
-  --base: #f4f5f2;
-  --paper: #ffffff;
-  --line: #e2e5df;
-  --grey: #626860;
-  --ink: #191b18;
-  --timeline-ghost: #999f95;
-}
 
 /* On an activity's colour (V3.4 T59 Q8, CP-21; the property editor's band). The surface sets
    data-on="ink" or "paper" (lib/timeline/onColour.ts: the one with more contrast); its text and
@@ -204,3 +205,8 @@
 .on-colour .surface-float :focus-visible {
   outline-color: var(--color-mark);
 }
+
+/* Native scrolling stays in the panel. PanelHandle draws over its edge. */
+.panel-scroll { scrollbar-width: none; }
+.panel-scroll::-webkit-scrollbar { display: none; }
+[data-still] .btn { transition: none; }

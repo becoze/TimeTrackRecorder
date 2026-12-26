@@ -16,7 +16,7 @@ function runUntilIdle() {
 }
 
 /** A wheel over `count` values starting at `start`; `reduceMotion` picks the instant or spring path. */
-async function wheel(reduceMotion: boolean, count = 24, start = 9, row?: number) {
+async function wheel(reduceMotion: boolean, count = 24, start = 9, row?: number, bounded = false) {
   vi.resetModules();
   const spring = await import("../../src/lib/timeline/spring");
   spring.setSettingsReduceMotion(reduceMotion);
@@ -31,6 +31,7 @@ async function wheel(reduceMotion: boolean, count = 24, start = 9, row?: number)
       value.value = n;
     },
     row,
+    bounded,
   );
   return { w, value, writes };
 }
@@ -131,6 +132,18 @@ describe("with motion, a move settles on a spring", () => {
     expect(writes).toHaveLength(1);
     expect(writes[0]).toBeGreaterThan(9);
   });
+});
+
+test("duration rows stop at both ends and leave the surrounding slots blank", async () => {
+  const { w, writes } = await wheel(true, 169, 0, 32, true);
+  expect(w.slots[2].index).toBe(-1);
+  w.onClick(-1);
+  expect(w.slots[3].index).toBe(0);
+  w.onDown(pointer(100));
+  w.onMove(pointer(-6000));
+  w.onUp();
+  expect(writes[writes.length - 1]).toBe(168);
+  expect(w.slots[4].index).toBe(-1);
 });
 
 describe("dragging", () => {

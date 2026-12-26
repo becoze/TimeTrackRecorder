@@ -37,7 +37,7 @@ watchPostEffect(() => {
   const ctx = el?.getContext("2d");
   if (!el || !ctx) return;
   const styles = getComputedStyle(el);
-  const scale = window.devicePixelRatio;
+  const scale = window.devicePixelRatio * 2;
   el.width = 240 * scale;
   el.height = 176 * scale;
   ctx.scale(scale, scale);
@@ -83,5 +83,5 @@ function drawStations(ctx: CanvasRenderingContext2D, m: GroupTemplateMember, sur
 </template>
 
 <style scoped>
-canvas { display: block; margin: var(--u-1) auto 0; width: min(100%, 240px); height: auto; color: var(--color-text-muted); font-size: var(--size-label); }
+canvas { display: block; margin: var(--pad) auto; width: min(100%, 416px, 42vh); height: auto; color: var(--color-text-muted); font-size: var(--size-label); }
 </style>

@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
+import DurationPicker from "../ui/DurationPicker.vue";
+import Switch from "../ui/Switch.vue";
+import Icon from "../ui/Icon.vue";
 import { useCategories } from "../../composables/useCategories";
 import { useTemplates } from "../../composables/useTemplates";
 import { pomodoroSetting } from "../../composables/pomodoroSetting";
@@ -41,12 +44,13 @@ function choose(key: Interval, event: Event) {
     @submit.prevent="!busy && !result.error && emit('create', result.rows, JSON.stringify(setup))"
     @keydown.esc.stop.prevent="emit('close')">
     <h2>Create Pomodoro</h2>
+    <div class="form-body panel-scroll" tabindex="0">
     <div class="pair">
-      <label>Start (min)<input v-model.number="start" type="number" min="0" /></label>
+      <div>Start from 0h<DurationPicker label="Start" :minutes="start" allow-zero @change="start = $event" /></div>
       <label>Cycles<input v-model.number="setup.cycles" type="number" min="1" /></label>
     </div>
     <template v-for="key in intervals" :key="key">
-      <label v-if="key === 'long'" class="check"><input v-model="setup.longEnabled" type="checkbox" />Long breaks</label>
+      <div v-if="key === 'long'" class="check">Long breaks<Switch v-model="setup.longEnabled" label="Long breaks" /></div>
       <fieldset v-if="key !== 'long' || setup.longEnabled">
         <legend>{{ labels[key] }}</legend>
         <select v-if="templates.length || (key === 'long' && setup.long.fallback)" :value="setup[key].source" :aria-label="labels[key] + ' Template'" @change="choose(key, $event)">
@@ -66,8 +70,10 @@ function choose(key: Interval, event: Event) {
               <input v-model="setup[key].topic" :aria-label="labels[key] + ' topic'" @input="setup[key].source = ''" />
             </div>
           </div>
-          <label>Minutes<input v-model.number="setup[key].minutes" type="number"
-            :min="key === 'pause' ? 0 : 1" @input="setup[key].manual = true" /></label>
+          <div>Duration
+            <DurationPicker :label="labels[key] + ' duration'" :minutes="setup[key].minutes" :allow-zero="key === 'pause'"
+              @change="setup[key].minutes = $event; setup[key].manual = true" />
+          </div>
         </div>
         <div v-if="palette === key" class="palette">
           <button v-for="hex in COLOUR_CYCLE" :key="hex" type="button" class="colour"
@@ -76,30 +82,39 @@ function choose(key: Interval, event: Event) {
         </div>
       </fieldset>
     </template>
-    <label class="check"><input v-model="setup.lastBreak" type="checkbox" />Include a final break</label>
+    <div class="check">Include a final break<Switch v-model="setup.lastBreak" label="Include a final break" /></div>
+    </div>
+    <div class="result">
     <p v-if="result.error || fail" class="error-line" role="alert">{{ result.error || fail }}</p>
     <p v-else>{{ result.rows.length }} activities · {{ formatDuration(latestMinutes(result.rows) - start) }}</p>
     <footer>
       <button type="button" class="btn" :disabled="busy" @click="emit('close')">Cancel</button>
-      <button type="submit" class="btn primary" :disabled="busy || !!result.error">Create</button>
+      <button type="submit" class="btn emphasis" :disabled="busy || !!result.error"><Icon name="plus" />Create</button>
     </footer>
+    </div>
   </form>
 </template>
 
-<style scoped src="../../styles/shared/buttons.css"></style>
+<style scoped src="../../styles/shared/actions.css"></style>
 <style scoped>
-.builder { overflow: auto; background: var(--color-surface); padding: var(--pad); font-size: var(--size-body); }
-h2 { font-size: var(--size-title); margin: 0 0 var(--u-2); }
+.form-body { min-height: 0; flex: 1; overflow: auto; padding-inline: var(--pad); }
+.result { padding-inline: var(--pad); }
+.result p { margin: var(--gap) 0 0; }
+.builder { display: flex; flex-direction: column; background: var(--color-surface); padding: var(--pad) 0 0; font-size: var(--size-body); }
+h2 { font-size: var(--size-section); margin: 0 var(--pad) var(--pad); }
 fieldset { margin: var(--u-2) 0; border: 0; border-top: 1px solid var(--color-border); padding: var(--u-1) 0 0; min-width: 0; }
 legend { font-weight: 700; padding-right: var(--u-1); }
-.pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(calc(8 * var(--unit)), 32%); gap: var(--u-1); }
-input:not([type=checkbox]), select { display: block; border-radius: var(--radius-control); corner-shape: var(--corner-shape); padding: 0 var(--u-1); background: var(--color-bg); width: 100%; min-width: 0; height: var(--control-h); color: inherit; }
+.pair { display: grid; gap: var(--pad); }
+.pair > * { display: grid; gap: var(--gap); min-width: 0; }
+label { display: block; }
+.check { justify-content: space-between; }
+select { border: 0; font: inherit; }
+input, select { display: block; border-radius: var(--radius-control); corner-shape: var(--corner-shape); padding: 0 var(--u-1); background: var(--color-bg); width: 100%; min-width: 0; height: var(--u-4); color: inherit; }
 select, .check { margin-bottom: var(--u-1); }
 .topic, .check, footer { display: flex; align-items: center; gap: var(--u-1); }
-.check input { accent-color: var(--color-text); }
 .palette { display: flex; flex-wrap: wrap; gap: var(--gap); padding: var(--u-1) 0; }
 .colour { flex: 0 0 var(--control-h); height: var(--control-h); border-radius: 50%; }
 .colour[aria-pressed=true] { outline: 2px solid var(--color-text); outline-offset: 1px; }
 .interval > * { min-width: 0; }
-footer { position: sticky; bottom: 0; background: var(--color-surface); padding: var(--u-1) 0; }
+footer { justify-content: space-between; background: var(--color-surface); padding: var(--u-1) 0; }
 </style>

@@ -8,7 +8,9 @@ import MetroLine from "./MetroLine.vue";
 import { useToasts } from "../../composables/useToasts";
 import AoNoteEditor from "./AoNoteEditor.vue";
 import { useCategories } from "../../composables/useCategories";
-import { formatRelStamp } from "../../lib/timeline/relAxis";
+import DurationPicker from "../ui/DurationPicker.vue";
+import { useReduceMotion } from "../../composables/useReduceMotion";
+import { editorMotionCssVars } from "../../lib/motion/editorMotion";
 import { useTemplates } from "../../composables/useTemplates";
 import { memberTiming } from "../../lib/timeline/group";
 import { useGroupMembers } from "../../composables/useGroupMembers";
@@ -18,6 +20,7 @@ import { useCanvasHistory } from "../../composables/useCanvasHistory";
 import { endSession } from "../../composables/positionSession";
 import type { GroupTemplateMember } from "../../lib/models/types";
 
+const { effectiveReduce } = useReduceMotion();
 const props = defineProps<{
   member: GroupTemplateMember;
 }>();
@@ -193,11 +196,8 @@ function setTiming(start: number, duration: number) {
   void persist(timing);
 }
 
-function changeTime(field: "start" | "duration" | "end", event: Event) {
-  const input = event.target as HTMLInputElement;
-  const value = input.valueAsNumber;
+function changeTime(field: "start" | "duration" | "end", value: number) {
   const { offset_min: start, duration_min: duration } = props.member;
-  input.value = String({ start, end: start + duration, duration }[field]);
   if (field === "start") setTiming(value, duration);
   else setTiming(start, field === "end" ? value - start : value);
 }
@@ -249,7 +249,7 @@ async function confirmDeleteAction() {
 
 <template>
   <aside
-    class="member-pane"
+    class="member-pane" :style="editorMotionCssVars(effectiveReduce)"
     aria-label="Member properties"
     @focusout="onFocusOut"
     @pointerdown.capture="leaveCanvas"
@@ -264,16 +264,15 @@ async function confirmDeleteAction() {
       </template>
     </ActivityBand>
     <p v-if="saveError" role="alert" class="error-line">{{ saveError }}</p>
-    <div class="body">
+    <div class="body panel-scroll">
       <MetroLine :colour="colour" :end="isDot ? 'none' : 'ring'">
         <template v-for="(value, field) in { start: member.offset_min, duration: member.duration_min, end: member.offset_min + member.duration_min }"
           :key="field" #[field]>
-          <label class="station" :class="{ duration: field === 'duration' }">
-            <span class="label">{{ field }} (min)</span>
-            <input class="input" type="number" min="0" step="1" :value="value" :aria-label="field + ' in minutes'"
-              @change="changeTime(field, $event)" @keydown.enter="($event.target as HTMLInputElement).blur()" />
-            <span class="stamp">{{ formatRelStamp(value) }}</span>
-          </label>
+          <div class="station">
+            <span class="label">{{ field === "duration" ? "Duration" : field === "start" ? "Start from 0h" : "End from 0h" }}</span>
+            <DurationPicker :label="field" :minutes="value" :allow-zero="field === 'start'" :station="field !== 'duration'"
+              @change="changeTime(field, $event)" />
+          </div>
         </template>
         <template #tags>
           <TagPicker ref="tagPicker" class="field" :model-value="categoryIds" @update:model-value="persistTagIds">
@@ -311,17 +310,7 @@ async function confirmDeleteAction() {
 }
 
 .error-line { margin: var(--u-1) var(--pad); }
-.body { min-height: 0; overflow: auto; scrollbar-width: thin; }
+.body { min-height: 0; overflow: auto; }
 .kind-switches { display: flex; gap: var(--gap); }
-.station { display: grid; grid-template-columns: minmax(0, 1fr) 1fr; align-items: center; gap: 0 var(--gap); }
-.station .label { grid-column: 1 / -1; line-height: var(--u-3); }
-.station .input { min-width: 0; width: 100%; padding: 0 var(--u-1); height: calc(5 * var(--unit)); font-size: var(--size-title); font-weight: 700; }
-.duration .input { font-size: var(--size-body); height: var(--control-h); }
-.stamp {
-  margin: 0;
-  font-size: var(--size-body);
-  font-variant-numeric: tabular-nums;
-  color: var(--color-text);
-}
-
+.station .label { line-height: var(--u-3); }
 </style>

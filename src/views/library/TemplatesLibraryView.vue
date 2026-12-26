@@ -14,12 +14,16 @@ import { useCategories } from "../../composables/useCategories";
 import { useFlatListReorder } from "../../composables/useListReorder";
 import { useTemplateNote } from "../../composables/useTemplateNote";
 import { useTemplates } from "../../composables/useTemplates";
-import { vGridBlock } from "../../composables/gridPlacement";
 import type { Template } from "../../lib/models/types";
 
 const { load: loadTemplates, templates, createFrom, update, remove, reorder: saveOrder, error } =
   useTemplates();
-const { load: loadCategories } = useCategories();
+const { load: loadCategories, categories } = useCategories();
+const tags = computed(() => new Map(categories.value.map(t => [t.id, t.name])));
+function details(t: Template) {
+  return [t.duration_min ? formatDuration(t.duration_min) : "No duration", ...t.category_ids.map(id => tags.value.get(id))]
+    .filter(Boolean).join(" · ");
+}
 
 const treeCardRef = ref<HTMLElement | null>(null);
 const listScrollRef = ref<HTMLElement | null>(null);
@@ -29,8 +33,6 @@ seedTemplate(null);
 const { selected, adding, begin } = useCollection("templates", listScrollRef);
 const openId = computed(() => templates.value.find(t => t.uuid === selected.value)?.id ?? null);
 if (seed != null) begin();
-const colourPickOpen = ref(false);
-
 // Reordering leaves the selected Template open.
 const rows = useFlatListReorder({
   root: listScrollRef,
@@ -48,27 +50,17 @@ const openTpl = computed(() => {
 const { note, flush, discard } = useTemplateNote(openTpl);
 onBeforeRouteLeave(flush);
 
-function onDocColourDown(e: PointerEvent) {
-  if (!colourPickOpen.value) return;
-  const t = e.target;
-  if (t instanceof Element && t.closest("[data-colour-pick]")) return;
-  colourPickOpen.value = false;
-}
-
 onMounted(() => {
   void loadTemplates();
   void loadCategories();
-  document.addEventListener("pointerdown", onDocColourDown, true);
   rows.listen(true);
 });
 onUnmounted(() => {
   rows.stop();
-  document.removeEventListener("pointerdown", onDocColourDown, true);
 });
 
 function togglePanel(tpl: Template) {
   if (movingId.value != null) return;
-  colourPickOpen.value = false;
   selected.value = selected.value === tpl.uuid ? undefined : tpl.uuid;
 }
 
@@ -86,7 +78,6 @@ function onColourUpdate(hex: string) {
   const id = openId.value;
   if (id == null) return;
   void update(id, { colour: hex });
-  colourPickOpen.value = false;
 }
 
 function onCategoryIdsUpdate(ids: number[]) {
@@ -138,13 +129,13 @@ async function deleteOpen() {
 
 <template>
   <section class="page">
-    <div ref="treeCardRef" v-grid-block class="tree-card">
+    <div ref="treeCardRef" class="tree-card">
       <header class="tree-head">Templates</header>
       <p v-if="error" class="err error-line">{{ error }}</p>
       <div class="card-body">
         <div
           ref="listScrollRef"
-          class="tree-scroll"
+          class="tree-scroll panel-scroll"
         >
           <EmptyState v-if="templates.length === 0">No templates yet.</EmptyState>
           <ul class="list">
@@ -158,13 +149,14 @@ async function deleteOpen() {
                 :data-tpl-id="tpl.id"
                 :open="openId === tpl.id"
                 :grip-label="`Move ${tpl.topic}`"
+                tabindex="0" @keydown.enter.self="togglePanel(tpl)" @keydown.space.self.prevent="togglePanel(tpl)"
                 @click="togglePanel(tpl)"
                 @grip-down="(e) => pressRow(tpl.id, e)"
                 @nudge="(dir) => nudge(tpl.id, dir)"
               >
                 <span class="swatch" :style="{ background: tpl.colour }" />
                 <span class="topic" :title="tpl.topic">{{ tpl.topic }}</span>
-                <template v-if="tpl.duration_min" #stat>{{ formatDuration(tpl.duration_min) }}</template>
+                <template #stat>{{ details(tpl) }}</template>
               </LibraryRow>
             </li>
           </ul>
@@ -177,40 +169,32 @@ async function deleteOpen() {
 
       </div>
       <footer class="tree-foot">
-        <button type="button" class="btn primary" @click="begin">
+        <button type="button" class="btn" @click="begin">
           <Icon name="plus" />Create Template
         </button>
       </footer>
     </div>
 
-        <div
-          v-if="openTpl && !adding"
-          class="panel-layer"
-        >
-          <div class="panel-dock">
-            <TemplatePanel
-              :key="openTpl.id"
-              v-model:note="note"
-              :template="openTpl"
-              :colour-pick-open="colourPickOpen"
-              @close="closePanel"
-              @make-group="makeGroup"
-              @duplicate="duplicate"
-              @update-duration="update(openTpl.id, { duration_min: $event }).catch(libraryError)"
-              @delete="deleteOpen"
-              @update-topic="onTopicUpdate"
-              @update-colour="onColourUpdate"
-              @update-category-ids="onCategoryIdsUpdate"
-              @toggle-colour-pick="colourPickOpen = !colourPickOpen"
-              @close-colour-pick="colourPickOpen = false"
-            />
-          </div>
-        </div>
+    <div v-if="openTpl && !adding" class="template-dock">
+      <TemplatePanel
+        :key="openTpl.id"
+        v-model:note="note"
+        :template="openTpl"
+        @close="closePanel"
+        @make-group="makeGroup"
+        @duplicate="duplicate"
+        @update-duration="update(openTpl.id, { duration_min: $event }).catch(libraryError)"
+        @delete="deleteOpen"
+        @update-topic="onTopicUpdate"
+        @update-colour="onColourUpdate"
+        @update-category-ids="onCategoryIdsUpdate"
+      />
+    </div>
     <LibraryOverview
       v-else :key="String(adding)" collection="Templates" :count="templates.length" :adding="adding"
       :detail="templates.filter(t => t.duration_min).length + ' with a default duration'"
       @cancel="adding = false; seed = null" @create="addTemplate">
-      <button type="button" class="btn primary" @click="begin">Create Template</button>
+      <button type="button" class="btn" @click="begin"><Icon name="plus" />Create Template</button>
     </LibraryOverview>
     <Teleport to="body">
       <div
@@ -226,10 +210,9 @@ async function deleteOpen() {
   </section>
 </template>
 
-<style scoped src="../../styles/shared/buttons.css"></style>
+<style scoped src="../../styles/shared/actions.css"></style>
+<style scoped>
+.template-dock { display: grid; place-items: center; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+</style>
 <style scoped src="../../styles/shared/rows.css"></style>
 <style scoped src="../../styles/shared/library.css"></style>
-
-<style scoped>
-
-</style>

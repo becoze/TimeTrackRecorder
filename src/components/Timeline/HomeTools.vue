@@ -13,8 +13,8 @@ const compact = defineModel<boolean>("compact", { required: true });
   <section class="map-tools" aria-label="Map controls">
     <div class="arrange">
       <button type="button" class="icon-btn layout-toggle" :aria-pressed="compact"
-        :title="groupKey ? (compact ? 'Show Templates' : 'Hide Templates') : compact ? 'Restore full activities' : 'Compact activities and move controls left'"
-        :aria-label="groupKey ? 'Collapse Templates' : 'Compact activities'" @click="compact = !compact">
+        :title="groupKey ? (compact ? 'Restore full Templates' : 'Compact Templates and move controls left') : compact ? 'Restore full activities' : 'Compact activities and move controls left'"
+        :aria-label="groupKey ? 'Compact Templates' : 'Compact activities'" @click="compact = !compact">
         <Icon name="chevron" />
       </button>
       <StyleButton kind="sort" :history-key="props.groupKey ?? HOME_HISTORY" />

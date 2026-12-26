@@ -20,12 +20,13 @@ const props = defineProps<{
   /** A plan member: the topic, colour and template are the group's (Q7). */
   locked: boolean;
   folded: boolean;
-  templateOptions: ListOption[];
+  templateOptions?: ListOption[];
   /** How far the trash's open group runs left of it, px; 0 while closed (Q15, CHK-3). */
   trashReach?: number;
 }>();
 
 const emit = defineEmits<{
+  commit: [value: string];
   "update:topic": [value: string];
   pickTemplate: [key: string];
   pickColour: [hex: string];
@@ -70,7 +71,8 @@ watch(
     :style="{ '--band': colour ?? 'var(--color-bg)' }"
   >
     <div class="band-row">
-      <ListPicker
+      <slot name="actions" />
+      <ListPicker v-if="templateOptions"
         look="on-colour"
         label="Template"
         prompt="Apply a template"
@@ -81,6 +83,7 @@ watch(
       <span ref="spacerEl" class="spacer" />
       <button
         type="button"
+        v-if="templateOptions"
         class="on-btn show"
         :class="`show--${giveWay}`"
         :style="giveWayMotion"
@@ -105,6 +108,7 @@ watch(
       autocomplete="off"
       spellcheck="true"
       :disabled="locked"
+      @change="emit('commit', ($event.target as HTMLInputElement).value)"
       @input="emit('update:topic', ($event.target as HTMLInputElement).value)"
     />
     <div class="fold">

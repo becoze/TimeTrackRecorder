@@ -111,7 +111,7 @@ watch(selectedId, () => {
     </header>
     <div class="days">
       <Transition :name="reviewTransition" :css="!effectiveReduce" @before-leave="leaveDay">
-        <div :key="focusedDate" ref="list" class="day">
+        <div :key="focusedDate" ref="list" class="day panel-scroll">
           <p v-if="loading">Loading…</p>
           <EmptyState v-else-if="!journey.routes.length">Nothing recorded for this day.</EmptyState>
           <ActivityRail v-else :rail="journey" :hovered="hovered" :muted="muted">
@@ -202,7 +202,6 @@ header .icon { transition: transform var(--ed-turn-ms) var(--ed-ease); }
 .day {
   height: 100%;
   overflow-y: auto;
-  scrollbar-width: thin;
 }
 .activity-list {
   display: grid;

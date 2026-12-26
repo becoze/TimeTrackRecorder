@@ -1,9 +1,4 @@
 <script setup lang="ts">
-// One Library list row (V3.4 T55; Tags, Templates, Groups): a 32px row on the grid lines, the
-// list's content centred in it at the left, a muted stat after it, the 6-dot grip at the right.
-// Hover and open fill Base (style.md §5). The grip starts a drag (`gripDown`, for
-// useListReorder) and moves the row one place with ↑ / ↓ (`nudge`). The host owns what a click
-// on the row does, and passes data attributes for measuring through to the root.
 import Icon from "../ui/Icon.vue";
 
 withDefaults(
@@ -34,8 +29,10 @@ function onGripKey(e: KeyboardEvent) {
 
 <template>
   <div class="lib-row" :class="{ 'lib-row--fill': fill, 'lib-row--open': fill && open }">
-    <div class="lib-row__content"><slot /></div>
-    <span v-if="$slots.stat" class="lib-row__stat"><slot name="stat" /></span>
+    <div class="lib-row__body">
+      <div class="lib-row__content"><slot /></div>
+      <span v-if="$slots.stat" class="lib-row__stat"><slot name="stat" /></span>
+    </div>
     <button
       v-if="grip"
       type="button"
@@ -58,7 +55,7 @@ function onGripKey(e: KeyboardEvent) {
   display: flex;
   align-items: center;
   gap: var(--u-1);
-  min-height: var(--u-4);
+  min-height: var(--library-row, var(--u-4));
   padding: 0 var(--u-1);
   border-radius: var(--radius-control);
   corner-shape: var(--corner-shape);
@@ -71,6 +68,7 @@ function onGripKey(e: KeyboardEvent) {
 [data-reordering] .lib-row {
   pointer-events: none;
 }
+.lib-row__body { flex: 1; min-width: 0; }
 .lib-row__content {
   display: flex;
   align-items: center;
@@ -79,13 +77,16 @@ function onGripKey(e: KeyboardEvent) {
   min-width: 0;
 }
 .lib-row__stat {
+  display: block;
+  line-height: var(--lh-body);
+  margin-top: 2px;
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--color-text-muted);
-  font-size: var(--size-body);
+  font-size: var(--size-label);
   font-variant-numeric: tabular-nums;
 }
 .lib-row__grip {

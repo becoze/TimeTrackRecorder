@@ -7,12 +7,12 @@ import { showDeleted } from "../../composables/deleteToast";
 import { useCategories } from "../../composables/useCategories";
 import { computed, nextTick, onMounted, onUnmounted, ref } from "vue";
 import { useRouter } from "vue-router";
+import GroupSwatches from "../../components/Library/GroupSwatches.vue";
 import LibraryRow from "../../components/Library/LibraryRow.vue";
 import EmptyState from "../../components/ui/EmptyState.vue";
 import Icon from "../../components/ui/Icon.vue";
-import { useGroupTemplates } from "../../composables/useGroupTemplates";
+import { groupSwatches, useGroupTemplates } from "../../composables/useGroupTemplates";
 import { useFlatListReorder } from "../../composables/useListReorder";
-import { vGridBlock } from "../../composables/gridPlacement";
 
 const router = useRouter();
 const { load, groups, copy, remove, allMembers, reorder: saveOrder, sizes: readSizes, error } = useGroupTemplates();
@@ -24,6 +24,7 @@ const sizes = ref<Record<number, string>>({});
 const { selected } = useCollection("groups", listScrollRef);
 const current = computed(() => groups.value.find(g => g.uuid === selected.value));
 const members = ref<Awaited<ReturnType<typeof allMembers>>>([]);
+const swatches = computed(() => groupSwatches(members.value));
 const own = computed(() => members.value.filter(m => m.group_id === current.value?.id));
 const { load: loadTags } = useCategories();
 const ready = ref(false);
@@ -85,11 +86,11 @@ function openGroup(id: number) {
 
 <template>
   <section class="page">
-    <div ref="treeCardRef" v-grid-block class="tree-card">
+    <div ref="treeCardRef" class="tree-card">
       <header class="tree-head">Groups</header>
       <p v-if="error" class="err error-line">{{ error }}</p>
       <div class="card-body">
-        <div ref="listScrollRef" class="tree-scroll">
+        <div ref="listScrollRef" class="tree-scroll panel-scroll">
           <EmptyState v-if="groups.length === 0">No groups yet.</EmptyState>
           <ul class="list">
             <li v-for="g in shown" :key="g.id">
@@ -109,6 +110,7 @@ function openGroup(id: number) {
                 @grip-down="(e) => pressRow(g.id, e)"
                 @nudge="(dir) => nudge(g.id, dir)"
               >
+                <GroupSwatches :swatches="swatches.get(g.id)" />
                 <span class="topic" :title="g.name">{{ g.name }}</span>
                 <template v-if="sizes[g.id]" #stat>{{ sizes[g.id] }}</template>
               </LibraryRow>
@@ -122,22 +124,22 @@ function openGroup(id: number) {
         </div>
       </div>
       <footer class="tree-foot">
-        <button type="button" class="btn primary" @click="addGroup()"><Icon name="plus" />Create Group</button>
-        <button type="button" class="btn" @click="addGroup(true)">Create Pomodoro</button>
+        <button type="button" class="btn" @click="addGroup()"><Icon name="plus" />Create Group</button>
+        <button type="button" class="btn" @click="addGroup(true)"><Icon name="timer" />Create Pomodoro</button>
       </footer>
     </div>
     <div v-if="current && ready" class="panel-layer preview">
       <header class="tools">
-        <button class="btn primary" @click="openGroup(current.id)">Edit Group</button>
-        <button class="btn" @click="duplicate">Duplicate</button>
-        <DeleteButton label="Delete group" within=".preview" @confirm="deleteGroup" />
-        <button class="btn" aria-label="Close preview" @click="selected = undefined"><Icon name="close" /></button>
+        <button class="btn emphasis" @click="openGroup(current.id)"><Icon name="pen" />Edit Group</button>
+        <button class="btn icon" @click="duplicate" aria-label="Duplicate" title="Duplicate"><Icon name="copy" /></button>
+        <DeleteButton look="bare" align="start" label="Delete group" within=".preview" @confirm="deleteGroup" />
+        <button class="btn icon" title="Close preview" aria-label="Close preview" @click="selected = undefined"><Icon name="close" /></button>
       </header>
       <GroupSummary :key="current.uuid" :title="current.name" :members="own" />
     </div>
     <LibraryOverview v-else collection="Groups" :count="groups.length">
-      <button class="btn primary" @click="addGroup()">Create Group</button>
-      <button class="btn" @click="addGroup(true)">Create Pomodoro</button>
+      <button class="btn" @click="addGroup()"><Icon name="plus" />Create Group</button>
+      <button class="btn" @click="addGroup(true)"><Icon name="timer" />Create Pomodoro</button>
     </LibraryOverview>
 
     <Teleport to="body">
@@ -152,12 +154,14 @@ function openGroup(id: number) {
   </section>
 </template>
 
-<style scoped src="../../styles/shared/buttons.css"></style>
+<style scoped src="../../styles/shared/actions.css"></style>
 <style scoped src="../../styles/shared/rows.css"></style>
 <style scoped src="../../styles/shared/library.css"></style>
 
 <style scoped>
 .preview { display: flex; flex-direction: column; min-height: 0; }
-.tools { padding: var(--u-1) var(--pad); display: flex; align-items: center; flex-wrap: wrap; gap: var(--u-1); }
-.tools :last-child { margin-left: auto; }
+.preview { overflow: hidden; background: transparent; gap: var(--gap); }
+.tools { padding: var(--gap) var(--pad); display: flex; align-items: center; flex-wrap: wrap; gap: var(--gap); background: var(--color-surface); border-radius: var(--radius-block); corner-shape: var(--corner-shape); --control-h: var(--action-h); }
+.tools > :last-child { margin-left: auto; }
+.row-link :deep(.lib-row__stat) { padding-left: var(--u-4); }
 </style>

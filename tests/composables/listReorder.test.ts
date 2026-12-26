@@ -18,7 +18,7 @@ let removed: string[];
 const tops: Record<number, number> = {};
 const rowEl = (id: number) => ({ dataset: { id: String(id) }, getBoundingClientRect: () => rect(0, tops[id]) });
 
-async function make(reduceMotion: boolean) {
+async function make(reduceMotion: boolean, guideGap?: number) {
   vi.resetModules();
   const spring = await import("../../src/lib/timeline/spring");
   spring.setSettingsReduceMotion(reduceMotion);
@@ -40,6 +40,7 @@ async function make(reduceMotion: boolean) {
   const r = useListReorder<{ before: number | null }>({
     root,
     area,
+    guideGap,
     rowSelector: "[data-row]",
     rowId: (el) => Number(el.dataset.id),
     current: (id) => ({ before: id === 3 ? null : id + 1 }),
@@ -103,6 +104,18 @@ describe("a press", () => {
     expect(calls.onStart).toHaveBeenCalledWith(3);
     expect(r.ghost.value).toEqual({ id: 3, x: 20, y: 54 });
     expect(r.previewSlot.value).toEqual({ before: null });
+  });
+
+  test("a copy anchored beside the grip clears the guide and follows the pointer away", async () => {
+    const { r } = await make(true, 16);
+    r.press(3, pointer(180, 70), { left: 120, top: 94 });
+    handlers.pointermove(pointer(196, 48));
+    await settleAll();
+    expect(r.ghost.value).toEqual({ id: 3, x: 136, y: 96 });
+    handlers.pointermove(pointer(180, 110));
+    expect(r.ghost.value).toEqual({ id: 3, x: 120, y: 134 });
+    handlers.pointermove(pointer(180, -60));
+    expect(r.ghost.value).toEqual({ id: 3, x: 120, y: -36 });
   });
 
   test("a right-button press, or a release before moving, starts nothing", async () => {

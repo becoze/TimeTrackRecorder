@@ -98,6 +98,33 @@ test("build capture fixture", async () => {
   await insertMember(group.id, { topic: "Run", colour: "#A0CE62", note: null, category_ids: [health.id], offset_min: 7 * 60, duration_min: 60 });
   await insertMember(group.id, { topic: "Retreat", colour: "#768BFD", note: null, category_ids: [], offset_min: 20 * 60, duration_min: 14 * 60 });
 
+  // Keep the extra history out of all other scenes.
+  if (process.env.CAPTURE_TAG_USAGE === "1") {
+    const pink = "#C540B5";
+    const sample = await createCategory({ name: "Sample", colour: pink });
+    const long = await createCategory({ name: "Long history", colour: "#A66FF0" });
+    for (const [day, name, start, end, colour] of [
+      ["09-28", "test", "15:25", "16:50", "#4670F6"],
+      ["09-27", "Work", "08:40", "09:10", pink],
+      ["09-23", "Work", "18:00", "18:30", pink],
+      ["09-19", "Work", "16:50", "18:20", pink],
+      ["09-08", "Work", "01:15", "03:40", pink],
+      ["08-30", "1", "21:50", "23:00", "#AEBDC3"],
+      ["08-30", "4", "20:40", "22:30", pink],
+    ]) {
+      await add(name, colour, at("2026-" + day, start), at("2026-" + day, end), [sample.id, long.id]);
+    }
+    await updateActivity(doing.id, { category_ids: [long.id] });
+    const event = at(TODAY, "09:00");
+    await add("Check in", "#A0CE62", event, event, [long.id]);
+    await add("Review the quarterly design and project planning document together", pink,
+      at("2026-09-30", "22:00"), at(TODAY, "01:00"), [long.id]);
+    for (let i = 0; i < 100; i++) {
+      const date = new Date(Date.UTC(2026, 7, 29 - i)).toISOString().slice(0, 10);
+      await add("Session " + (i + 1), "#4670F6", at(date, "09:00"), at(date, "09:30"), [long.id]);
+    }
+  }
+
   writeFileSync(out, exportSqlite());
   writeFileSync(
     manifest,

@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { RouterLink, RouterView } from "vue-router";
-import { vGridBlock } from "../composables/gridPlacement";
 </script>
 
 <template>
   <section class="library">
-    <h1>Library</h1>
-    <nav v-grid-block class="nav subnav" aria-label="Library sections">
+    <Teleport to="#toolbar-context">
+    <nav class="nav subnav" aria-label="Library sections">
       <RouterLink to="/library/categories" active-class="active">
         Tags
       </RouterLink>
@@ -17,6 +16,7 @@ import { vGridBlock } from "../composables/gridPlacement";
         Groups
       </RouterLink>
     </nav>
+    </Teleport>
     <RouterView />
   </section>
 </template>
@@ -25,24 +25,14 @@ import { vGridBlock } from "../composables/gridPlacement";
 
 <style scoped>
 .library {
+  padding: var(--side-gap);
+  height: 100%;
   display: flex;
   flex-direction: column;
-  padding: var(--pad);
-  height: 100%;
   min-width: 0;
 }
-.library h1 {
-  margin: 0 0 var(--gap);
-  font-size: var(--size-page);
-  line-height: var(--lh-page);
-}
-.subnav {
-  flex: none;
-  margin-bottom: var(--pad);
-}
-
-.subnav a {
-  font-size: var(--size-body);
-  font-weight: 700;
+.subnav a.active { font-weight: 700; }
+@media (max-width: 720px) {
+  .subnav { gap: 0; }
 }
 </style>

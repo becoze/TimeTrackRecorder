@@ -8,7 +8,7 @@ import {
   updateGroupName,
   type GroupDeleteMode,
 } from "../lib/db/groups";
-import type { GroupTemplate } from "../lib/models/types";
+import type { GroupTemplate, GroupTemplateMember } from "../lib/models/types";
 import { groupSpanMinutes } from "../lib/timeline/planMath";
 import { formatRelStamp } from "../lib/timeline/relAxis";
 import { formatDuration } from "../lib/review/daySummary";
@@ -22,6 +22,18 @@ export interface InsertableGroup {
   name: string;
   span: string;
   swatches: { colour: string; duration: number }[];
+}
+
+/** Library and Home show the first three AOs in time order, including repeated colours. */
+export function groupSwatches(members: readonly GroupTemplateMember[]) {
+  const result = new Map<number, InsertableGroup["swatches"]>();
+  for (const m of [...members].sort((a, b) => a.offset_min - b.offset_min)) {
+    const bars = result.get(m.group_id) ?? [];
+    if (bars.length === 3) continue;
+    bars.push({ colour: m.colour, duration: Math.max(1, m.duration_min) });
+    result.set(m.group_id, bars);
+  }
+  return result;
 }
 
 const {
@@ -86,12 +98,11 @@ export function useGroupTemplates() {
   /** Groups that can be inserted on Home (live, with members) and their span label; members read fresh. */
   async function insertable(): Promise<InsertableGroup[]> {
     const [, members] = await Promise.all([load(), listAllLiveMembers()]);
+    const previews = groupSwatches(members);
     return groups.value.flatMap((g) => {
-      const own = members.filter((m) => m.group_id === g.id);
-      if (own.length === 0) return [];
-      const swatches = own.sort((a, b) => a.offset_min - b.offset_min).slice(0, 3)
-        .map(m => ({ colour: m.colour, duration: Math.max(1, m.duration_min) }));
-      const minutes = groupSpanMinutes(own);
+      const swatches = previews.get(g.id);
+      if (!swatches) return [];
+      const minutes = groupSpanMinutes(members.filter(m => m.group_id === g.id));
       const span = minutes < 60 ? formatDuration(minutes) : formatRelStamp(minutes);
       return [{ id: g.id, name: g.name, span, swatches }];
     });

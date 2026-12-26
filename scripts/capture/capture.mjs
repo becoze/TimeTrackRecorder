@@ -211,7 +211,10 @@ function buildFixture(base) {
   execFileSync(process.execPath, [VITEST_CLI, "run", "--config", "scripts/capture/vitest.fixture.config.ts"], {
     cwd: ROOT,
     stdio: "inherit",
-    env: { ...process.env, CAPTURE_BASE: base, CAPTURE_OUT: out, CAPTURE_MANIFEST: manifest },
+    env: {
+      ...process.env, CAPTURE_BASE: base, CAPTURE_OUT: out, CAPTURE_MANIFEST: manifest,
+      CAPTURE_TAG_USAGE: only?.includes("tag-usage") ? "1" : "0",
+    },
   });
   return { db: out, manifest: JSON.parse(readFileSync(manifest, "utf8")) };
 }
@@ -839,7 +842,7 @@ async function openTemplate(page, topic) {
   await page.goto(`${DEV_URL}/library/templates`);
   await settle(page);
   await page.locator("[data-tpl-row]", { hasText: topic }).click();
-  await page.locator(".panel-layer .tag-field").waitFor();
+  await page.locator(".template-dock .tag-field").waitFor();
 }
 
 /** Shared UI pieces (T44): the tag pop in each editor, the template editor, the tag editor panel. */
@@ -935,13 +938,13 @@ async function surfaceScenes(page, manifest, dir) {
   });
   await scene(page, dir, "library-template-delete", async () => {
     await openTemplate(page, "Walk");
-    return openDelete(".panel-layer");
+    return openDelete(".template-dock");
   });
   // Opens left over the name; Draw / Precision stay uncovered.
   await scene(page, dir, "sandbox-group-delete", async () => {
     await page.goto(`${DEV_URL}/library/groups/${manifest.groupId}`);
     await settle(page);
-    return openDelete(".sandbox-head");
+    return openDelete(".group-name");
   });
   // The property editor's trash, on the band (V3.4 T59): the bubble below with its warning.
   await scene(page, dir, "editor-delete-open", async () => {
@@ -1012,7 +1015,7 @@ async function surfaceScenes(page, manifest, dir) {
   });
   await scene(page, dir, "library-colour-pack", async () => {
     await openTagPanel(page, "Health");
-    await page.locator(".panel-layer .swatch-one").click();
+    await page.locator(".panel-layer [data-colour-pick] .btn").click();
     await page.locator(".panel-layer .swatches").waitFor();
   });
   const openFilter = async () => {
@@ -1039,7 +1042,7 @@ async function surfaceScenes(page, manifest, dir) {
   await scene(page, dir, "library-jump-ask", async () => {
     await openTagPanel(page, "Health");
     await page.locator(".panel-layer .used").click();
-    await page.locator(".panel-layer .usage li").first().click();
+    await page.locator(".panel-layer .usage .activity-row").first().click();
     await page.locator(".jump-ask").waitFor();
   });
 }
@@ -1180,6 +1183,21 @@ async function shellScenes(page, manifest, dir) {
 
 /** Step 3: open each screen on the fixed date and screenshot it. */
 async function captureScenes(page, manifest, dir) {
+  if (only?.includes("tag-usage")) {
+    const { verifyTagUsage } = await import("./tagUsage.mjs");
+    await verifyTagUsage(page, dir, openTagPanel);
+    return;
+  }
+  if (only?.includes("tag-filter")) {
+    const { verifyTagFilter } = await import("./tagFilter.mjs");
+    await verifyTagFilter(page, dir, openTagPanel);
+    return;
+  }
+  if (only?.includes("tag-tree")) {
+    const { verifyTagTree } = await import("./tagTree.mjs");
+    await verifyTagTree(page, dir, DEV_URL);
+    return;
+  }
   if (only?.includes("routines")) {
     const { verifyRoutines } = await import("./routines.mjs");
     await verifyRoutines(page, dir, DEV_URL);

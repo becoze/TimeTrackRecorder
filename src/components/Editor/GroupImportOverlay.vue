@@ -36,7 +36,7 @@ function end(e: PointerEvent, id: number) {
     <h2>Templates</h2>
     <input v-model="query" type="search" placeholder="Search Templates" aria-label="Search Templates" />
     <p>{{ templates.length ? 'Click to append or drag onto the timeline.' : 'Save a member as a Template to reuse it here.' }}</p>
-    <div class="entries">
+    <div class="entries panel-scroll">
       <button v-for="t in filtered" :key="t.uuid" :disabled="disabled" :title="t.topic"
         @pointerdown="start" @pointermove="move($event, t.topic)" @pointerup="end($event, t.id)"
         @lostpointercapture="press = null; ghost = undefined"
@@ -46,6 +46,7 @@ function end(e: PointerEvent, id: number) {
       </button>
       <p v-if="query && !filtered.length">No matches.</p>
     </div>
+    <slot />
     <Teleport to="body">
       <span v-if="ghost" class="drag surface-float" :style="{ left: ghost.x + 'px', top: ghost.y + 'px' }">{{ ghost.topic }}</span>
     </Teleport>
@@ -53,13 +54,21 @@ function end(e: PointerEvent, id: number) {
 </template>
 
 <style scoped>
-.shelf { display: flex; flex-direction: column; min-height: 0; padding: var(--pad) var(--u-1); flex: 1; gap: var(--u-1); }
-h2 { margin: 0; font-size: var(--size-title); }
+.shelf { min-width: 0; container-type: inline-size; font-size: var(--size-body); display: flex; flex-direction: column; min-height: 0; padding: var(--pad) var(--u-1); flex: 1; gap: var(--u-1); }
+h2 { margin: 0; font-size: var(--size-section); }
 input, button { width: 100%; font: inherit; min-height: var(--u-4); border-radius: var(--radius-control); corner-shape: var(--corner-shape); text-align: left; }
 input, button:hover { background: var(--color-bg); }
 input { padding: 0 var(--u-1); }
 p, span { margin: 0; font-size: var(--size-label); color: var(--color-text-muted); }
-.entries { overflow: auto; }
+.entries { flex: 1; overflow: auto; }
+.entries button { display: grid; grid-template-columns: auto minmax(0, 1fr); row-gap: 0; padding: var(--gap); }
+.entries i { grid-row: span 2; }
+.shelf :slotted(.segment) { align-self: center; }
+@container (max-width: 152px) {
+  .shelf > p { display: none; }
+  .entries button { padding-inline: 0; }
+  input { font-size: var(--size-label); }
+}
 button { background: transparent; color: inherit; display: flex; gap: var(--u-1); align-items: center; cursor: grab; touch-action: none; }
 strong { flex: 1; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 i { width: var(--u-1); height: var(--u-2); border-radius: var(--radius-control); corner-shape: var(--corner-shape); flex-shrink: 0; }

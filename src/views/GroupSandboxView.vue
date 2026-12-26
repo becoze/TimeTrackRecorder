@@ -5,7 +5,8 @@ import { reopenPlans } from "./library/collection";
 import GroupCanvas from "../components/Timeline/GroupCanvas.vue";
 import DayRail from "../components/Timeline/DayRail.vue";
 import CanvasRailRow from "../components/Timeline/CanvasRailRow.vue";
-import HomeTools from "../components/Timeline/HomeTools.vue";
+import CanvasWorkspace from "../components/Timeline/CanvasWorkspace.vue";
+import Icon from "../components/ui/Icon.vue";
 import DialogShell from "../components/ui/DialogShell.vue";
 import { pomodoroSetting } from "../composables/pomodoroSetting";
 import { useCategories } from "../composables/useCategories";
@@ -16,7 +17,6 @@ import { showDeleted } from "../composables/deleteToast";
 import { asOneStep, groupHistory } from "../composables/canvasHistory";
 import { deleteMotionCssVars } from "../lib/motion/deleteMotion";
 import { prefersReducedMotion } from "../lib/timeline/spring";
-import SplitPane from "../components/ui/SplitPane.vue";
 import GroupMemberPane from "../components/Editor/GroupMemberPane.vue";
 import GroupSummary from "../components/Editor/GroupSummary.vue";
 import GroupImportOverlay from "../components/Editor/GroupImportOverlay.vue";
@@ -29,7 +29,6 @@ import { useGroupMembers } from "../composables/useGroupMembers";
 import { errorText } from "../composables/listStore";
 import { CREATE_METHOD_OPTIONS, type CreateMethod } from "../composables/useCreateMethod";
 import { useRightClickExit } from "../composables/useRightClickExit";
-import { vGridBlock } from "../composables/gridPlacement";
 import {
   isHomeTextEditTarget,
   peelCalOrCreate,
@@ -70,7 +69,7 @@ const {
   preview,
 } = useGroupMembers();
 const canvasRef = ref<InstanceType<typeof GroupCanvas>>();
-const compact = ref(false);
+const savedSummary = ref<InstanceType<typeof GroupSummary>["$props"]["saved"]>();
 const { load: loadCategories } = useCategories();
 const home = route.query.from === "home";
 const busy = ref(false);
@@ -356,13 +355,20 @@ onUnmounted(() => {
     class="sandbox"
     @contextmenu="onContextMenu"
   >
-    <!-- The band wraps at narrow widths; it stretches to whole squares so the split starts on a line (T25 CHK-7). -->
-    <header v-grid-block class="sandbox-head">
-      <button type="button" class="btn back" @click="goBack"><Chevron dir="left" />{{ home ? 'Home' : 'Groups' }}</button>
-      <template v-if="group">
+    <Teleport to="#toolbar-actions">
+      <div class="sandbox-head">
+        <button type="button" class="btn back" @click="goBack"><Chevron dir="left" />{{ home ? 'Home' : 'Groups' }}</button>
+        <button v-if="group" type="button" class="btn" data-pomodoro-builder :aria-expanded="builderOpen" @click="toggleBuilder">
+          <Icon name="timer" />{{ builderOpen ? "Close preview" : "Create Pomodoro" }}
+        </button>
+      </div>
+    </Teleport>
+    <Teleport to="#toolbar-context">
+      <div v-if="group" class="group-name">
         <input
           v-model="nameDraft"
           class="name"
+          :title="nameDraft"
           :class="{ 'name--yield': nameYields }"
           :style="yieldMotion"
           type="text"
@@ -370,29 +376,25 @@ onUnmounted(() => {
           @input="onNameInput"
           @blur="flushName"
         />
-        <DeleteButton label="Delete group" align="end" @confirm="deleteGroup" @open="onDeleteOpen" />
-        <button type="button" class="btn" data-pomodoro-builder :aria-expanded="builderOpen" @click="toggleBuilder">
-          {{ builderOpen ? "Close preview" : "Create Pomodoro" }}
-        </button>
-        <p v-if="stampError" class="stamp-err error-line">{{ stampError }}</p>
-      </template>
-    </header>
+        <DeleteButton look="bare" label="Delete group" align="end" within=".group-name" @confirm="deleteGroup" @open="onDeleteOpen" />
+      </div>
+    </Teleport>
+    <p v-if="stampError" class="stamp-err error-line" role="alert">{{ stampError }}</p>
 
     <DialogShell v-if="ask" title="Discard this Pomodoro preview?" @cancel="answer(false)">
       Your saved Group will stay as it is.
       <template #actions>
         <button class="btn" @click="answer(false)">Keep editing</button>
-        <button class="btn primary" @click="answer(true)">Discard</button>
+        <button class="btn danger" @click="answer(true)">Discard</button>
       </template>
     </DialogShell>
-    <div v-if="group" class="workspace">
-      <aside class="templates" :class="{ compact }">
-        <GroupImportOverlay v-show="!compact" :templates="templates" :disabled="busy || builderOpen" @pick="onImportPick" />
-        <SegmentControl v-if="!compact" :model-value="createMethod" :options="CREATE_METHOD_OPTIONS" label="Create method" @update:model-value="onPick" />
-        <button v-else class="btn method" title="Switch between Draw and Precision" @click="onPick(CREATE_METHOD_OPTIONS.find(o => o.value !== createMethod)!.value)">{{ createMethod }}</button>
-        <HomeTools v-model:compact="compact" :class="{ vertical: compact }" :group-key="groupHistory(group.id)" />
-      </aside>
-    <SplitPane class="sandbox-split" gutter-label="Resize canvas and member pane">
+    <CanvasWorkspace v-if="group" class="workspace" :group-key="groupHistory(group.id)" gutter-label="Resize canvas and member pane">
+      <template #list="{ compact }">
+        <GroupImportOverlay class="journey" :templates="templates" :disabled="busy || builderOpen" @pick="onImportPick">
+          <SegmentControl v-if="!compact" :model-value="createMethod" :options="CREATE_METHOD_OPTIONS" label="Create method" @update:model-value="onPick" />
+          <button v-else class="btn method" title="Switch between Draw and Precision" @click="onPick(CREATE_METHOD_OPTIONS.find(o => o.value !== createMethod)!.value)">{{ createMethod }}</button>
+        </GroupImportOverlay>
+      </template>
       <template #main>
         <CanvasRailRow>
           <template #canvas>
@@ -435,19 +437,19 @@ onUnmounted(() => {
         />
         <GroupSummary
           v-else
-          key="summary"
+          key="summary" :saved="savedSummary"
+          @remember="savedSummary = $event"
           :members="members"
           @select="onSummarySelect"
           @highlight="(ids, id) => { muted = ids; hovered = id }"
         />
       </template>
-    </SplitPane>
-    </div>
+    </CanvasWorkspace>
     <p v-else-if="loadError" class="err error-line" role="alert">Couldn't load this group. {{ loadError }}</p>
   </section>
 </template>
 
-<style scoped src="../styles/shared/buttons.css"></style>
+<style scoped src="../styles/shared/actions.css"></style>
 <style scoped>
 .sandbox {
   display: flex;
@@ -455,21 +457,12 @@ onUnmounted(() => {
   width: 100%;
   height: 100%;
   min-height: 0;
-  overflow: hidden;
+  position: relative;
 }
-.sandbox-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--u-1);
-  flex: 0 0 auto;
-  margin-bottom: var(--gap);
-  padding: var(--u-1) var(--pad);
-  background: var(--color-surface);
-}
-.back {
-  flex: 0 0 auto;
-}
+.sandbox-head, .group-name { display: flex; align-items: center; gap: var(--gap); }
+.group-name { width: min(30vw, 368px); max-width: 100%; --control-h: var(--action-h); }
+.name { text-align: center; }
+.sandbox-head .btn { padding-inline: var(--gap); }
 .name {
   flex: 1 1 auto;
   min-width: 0;
@@ -491,20 +484,8 @@ onUnmounted(() => {
   clip-path: inset(0 calc(var(--control-h) * 2 + var(--u-1)) 0 0 round var(--radius-control));
   transition: clip-path var(--del-open-ms) var(--del-ease);
 }
-.workspace { display: flex; flex: 1; min-height: 0; gap: var(--gap); }
-.templates { display: flex; flex-direction: column; justify-content: flex-end; background: var(--color-surface); flex: 0 0 calc(13 * var(--grid) - var(--gap)); min-width: 0; border-radius: var(--radius-block); corner-shape: var(--corner-shape); }
-.method { align-self: center; text-transform: capitalize; text-align: center; font-size: var(--size-label); }
-.templates.compact { flex-basis: calc(5 * var(--grid) - var(--gap)); }
-.templates :deep(.history-panel) { left: 0; }
-.templates :deep(.vertical .history-panel) { left: 100%; }
-.templates > .segment { align-self: center; }
-.stamp-err {
-  flex: 1 1 100%;
-  margin: 0;
-}
-.sandbox-split {
-  flex: 1 1 auto;
-}
+.method { align-self: center; text-transform: capitalize; }
+.stamp-err { position: absolute; top: var(--gap); left: 25%; z-index: 6; background: var(--color-surface); padding: var(--gap); }
 .err {
   margin: var(--pad);
 }

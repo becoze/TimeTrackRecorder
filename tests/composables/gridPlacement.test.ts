@@ -12,7 +12,8 @@ function runFrames() {
   for (const cb of due.values()) cb(0);
 }
 
-let observed: { cb: () => void; disconnected: boolean }[] = [];
+type Observation = { cb: () => void; disconnected: boolean; targets: Fake[] };
+let observed: Observation[] = [];
 let resizeListeners: (() => void)[] = [];
 
 type Fake = {
@@ -54,7 +55,7 @@ function fake(content: { width: number; height: number }, at = { left: 0, top: 0
   return el;
 }
 
-const binding = <T>(value: T, oldValue: T | null = null) => ({ value, oldValue }) as DirectiveBinding<T>;
+const binding = <T>(value: T, oldValue: T | null = null) => ({ value, oldValue, modifiers: {} }) as DirectiveBinding<T>;
 const asEl = (f: Fake) => f as unknown as HTMLElement;
 
 beforeEach(() => {
@@ -76,12 +77,14 @@ beforeEach(() => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
-      entry: { cb: () => void; disconnected: boolean };
+      entry: Observation;
       constructor(cb: () => void) {
-        this.entry = { cb, disconnected: false };
+        this.entry = { cb, disconnected: false, targets: [] };
         observed.push(this.entry);
       }
-      observe() {}
+      observe(target: Fake) {
+        this.entry.targets.push(target);
+      }
       disconnect() {
         this.entry.disconnected = true;
       }
@@ -121,6 +124,20 @@ describe("v-grid-block", () => {
     observed[0].cb();
     runFrames();
     expect(block.style.minHeight).toBe("40px");
+  });
+
+  test("a content block watches its sections even when the minimum height hides a collapse", () => {
+    const section = fake({ width: 100, height: 400 });
+    const block = { ...fake(section.content), children: [section] };
+    const options = binding(undefined);
+    options.modifiers.content = true;
+    vGridBlock.mounted?.(asEl(block), options, null as never, null);
+    expect(observed[0].targets).toEqual([block, section]);
+    section.content.height = 60;
+    expect(block.getBoundingClientRect().height).toBe(408);
+    observed[0].cb();
+    runFrames();
+    expect(block.style.minHeight).toBe("72px");
   });
 
   test("re-measuring a stretched block never grows it", () => {

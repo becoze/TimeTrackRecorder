@@ -222,6 +222,28 @@ describe("Home: plans come back whole (Q4)", () => {
     await homeMatchesDb();
   });
 
+  test("using a Group twice keeps its work, break and work bars through Undo and Redo", async () => {
+    const groups = useGroupTemplates();
+    await groups.refresh();
+    const g = await groups.create();
+    const work = { topic: "Work", colour: "#336699", note: null, category_ids: [], duration_min: 25 };
+    await insertMember(g.id, { ...work, offset_min: 30 });
+    await insertMember(g.id, { ...work, offset_min: 0 });
+    await insertMember(g.id, { ...work, topic: "Break", colour: "#008800", offset_min: 25, duration_min: 5 });
+    const [preview] = await groups.insertable();
+    expect(preview.swatches).toEqual([
+      { colour: work.colour, duration: 25 },
+      { colour: "#008800", duration: 5 },
+      { colour: work.colour, duration: 25 },
+    ]);
+    await usePlans().insertGroup(g.id);
+    const once = await read();
+    await usePlans().insertGroup(g.id);
+    expect(await roundTrip(read)).toEqual(once);
+    await homeMatchesDb();
+    expect(await groups.insertable()).toEqual([preview]);
+  });
+
   test("insert plan", async () => {
     const g = await createGroup();
     await updateGroupName(g.id, "Morning");

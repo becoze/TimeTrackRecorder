@@ -669,7 +669,7 @@ onUnmounted(() => {
       </template>
     </ActivityBand>
 
-    <div class="editor-body" :inert="noting || undefined">
+    <div class="editor-body panel-scroll" :inert="noting || undefined">
         <p v-if="saveError" class="error error-line band-error">{{ saveError }}</p>
         <MetroLine :colour="colour" :end="lineEnd">
           <template #start>
@@ -805,7 +805,7 @@ onUnmounted(() => {
             Fold <Icon name="chevron" />
           </button>
         </div>
-        <div class="sheet-body">
+        <div class="sheet-body panel-scroll">
           <AoNoteEditor
             v-if="selected"
             :key="selected.id"
@@ -847,6 +847,7 @@ onUnmounted(() => {
 
 <style scoped src="../../styles/shared/editor.css"></style>
 
+<style scoped src="../../styles/shared/note-sheet.css"></style>
 <style scoped>
 .property-editor {
   position: relative;
@@ -880,25 +881,6 @@ onUnmounted(() => {
   display: block;
   padding: var(--band-h) 0 0;
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
-}
-.editor-body:hover,
-.editor-body:focus-within {
-  scrollbar-color: var(--color-text-muted) transparent;
-}
-.editor-body::-webkit-scrollbar {
-  width: var(--scrollbar-w);
-}
-.editor-body::-webkit-scrollbar-track {
-  margin-top: var(--band-h);
-}
-.editor-body::-webkit-scrollbar-thumb {
-  background: transparent;
-  border-radius: 999px;
-}
-.editor-body:hover::-webkit-scrollbar-thumb {
-  background: var(--color-text-muted);
 }
 /* A station: its label row (the date beside it), then its time. */
 .sl {
@@ -944,56 +926,6 @@ onUnmounted(() => {
 .kind-switches {
   display: flex;
   gap: var(--u-1);
-}
-.note-preview {
-  margin: 0;
-  color: var(--color-text-muted);
-  line-height: var(--lh-prose);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.up {
-  transform: rotate(180deg);
-}
-.note-open,
-.sheet-head .btn-secondary {
-  display: inline-flex;
-  align-items: center;
-  gap: calc(var(--u-1) / 2);
-}
-/* The note's sheet (Q9): rises over the line while the band folds; Fold or Esc drops it. */
-.note-sheet {
-  position: absolute;
-  z-index: 2;
-  inset: var(--band-h) 0 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--color-surface);
-  border-top: 1px solid var(--color-border);
-  transform: translateY(100%);
-  visibility: hidden;
-  transition:
-    transform var(--ed-fold-ms) var(--ed-ease),
-    visibility 0s linear var(--ed-fold-ms);
-}
-.note-sheet.on {
-  transform: none;
-  visibility: visible;
-  transition: transform var(--ed-fold-ms) var(--ed-ease);
-}
-.sheet-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--u-1) var(--pad);
-}
-.sheet-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 0 var(--pad) var(--pad);
 }
 .btn-secondary:hover {
   background: var(--color-border);

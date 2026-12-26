@@ -1,0 +1,50 @@
+.note-preview {
+  margin: 0;
+  color: var(--color-text-muted);
+  line-height: var(--lh-prose);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.up {
+  transform: rotate(180deg);
+}
+.note-open,
+.sheet-head .btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--u-1) / 2);
+}
+/* The note's sheet (Q9): rises over the line while the band folds; Fold or Esc drops it. */
+.note-sheet {
+  position: absolute;
+  z-index: 2;
+  inset: var(--band-h) 0 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface);
+  border-top: 1px solid var(--color-border);
+  transform: translateY(100%);
+  visibility: hidden;
+  transition:
+    transform var(--ed-fold-ms) var(--ed-ease),
+    visibility 0s linear var(--ed-fold-ms);
+}
+.note-sheet.on {
+  transform: none;
+  visibility: visible;
+  transition: transform var(--ed-fold-ms) var(--ed-ease);
+}
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--u-1) var(--pad);
+}
+.sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 var(--pad) var(--pad);
+}

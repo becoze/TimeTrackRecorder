@@ -16,6 +16,8 @@ import { useTimeWheel } from "../../composables/useTimeWheel";
 import {
   closePicker,
   FIELD_MAX,
+  DURATION_HOURS,
+  durationValue,
   growShift,
   hoursOf,
   minuteRow,
@@ -43,6 +45,7 @@ const REST = 0.001;
 const SHELL: Record<PickerMode, ShellMode> = { rest: "rest", type: "type", scroll: "open" };
 const ARROWS: Record<string, 1 | -1> = { ArrowUp: 1, ArrowDown: -1 };
 
+defineOptions({ inheritAttrs: false });
 const props = withDefaults(
   defineProps<{
     modelValue: string | null;
@@ -52,6 +55,9 @@ const props = withDefaults(
     step?: number;
     /** Empty allowed: Rest shows "-- : --" (Q3c). */
     nullable?: boolean;
+    /** Elapsed values arrive and leave as whole minutes. Clock values stay HH:MM. */
+    elapsed?: boolean;
+    allowZero?: boolean;
     disabled?: boolean;
     /** `field` (a 32px field), or `station` (the bare digits on a metro station, T59). */
     look?: "field" | "station";
@@ -72,12 +78,17 @@ const row = station ? STATION_ROW : FIELD_ROW;
 /** Scroll grows two rows up and two down around the value (Q6). */
 const reach = 2 * row;
 
-const state = ref<PickerState>(restState(props.modelValue));
+function resting(value: string | null) {
+  return props.elapsed ? { ...restState(null), draft: Number(value) } : restState(value);
+}
+const state = ref<PickerState>(resting(props.modelValue));
+const invalid = ref(false);
+const max = props.elapsed ? { ...FIELD_MAX, hours: DURATION_HOURS } : FIELD_MAX;
 const isOpen = computed(() => state.value.mode !== "rest");
 watch(
   () => props.modelValue,
   (v) => {
-    if (!isOpen.value) state.value = restState(v);
+    if (!isOpen.value) state.value = resting(v);
   },
 );
 
@@ -106,10 +117,10 @@ const parts = {
     read: hoursOf,
     write: withHours,
     wheel: useTimeWheel(
-      24,
+      max.hours + 1,
       () => hoursOf(state.value.draft),
       (h) => setDraft(withHours(state.value.draft, h)),
-      row,
+      row, props.elapsed,
     ),
   },
   minutes: {
@@ -154,7 +165,8 @@ function enter(next: PickerState) {
 function open(mode: "scroll" | "type") {
   if (props.disabled) return;
   shell.begin();
-  enter(openPicker(props.modelValue, mode));
+  invalid.value = false;
+  enter(props.elapsed ? { ...resting(props.modelValue), mode } : openPicker(props.modelValue, mode));
 }
 
 function onModeButton() {
@@ -163,6 +175,17 @@ function onModeButton() {
 
 function close(how: "confirm" | "cancel", refocus: boolean) {
   if (!isOpen.value) return;
+  if (props.elapsed) {
+    const value = durationValue(state.value.draft, props.allowZero);
+    const empty = props.nullable && props.modelValue == null && state.value.draft === 0;
+    invalid.value = how === "confirm" && !empty && (value == null || Number(texts.minutes) > 59 || Number(texts.hours) > max.hours);
+    state.value = resting(props.modelValue);
+    shell.end(refocus);
+    if (how === "confirm" && !invalid.value && value != null && String(value) !== props.modelValue) {
+      emit("update:modelValue", String(value));
+    }
+    return;
+  }
   const result = closePicker(state.value, how, props.modelValue);
   state.value = result.state;
   shell.end(refocus);
@@ -171,12 +194,12 @@ function close(how: "confirm" | "cancel", refocus: boolean) {
 
 function onInput(field: PickerField, e: Event) {
   const input = e.target as HTMLInputElement;
-  const typed = typeDigits(input.value, field);
+  const typed = typeDigits(input.value, field, props.elapsed);
   input.value = typed.text;
   texts[field] = typed.text;
-  setDraft(parts[field].write(state.value.draft, typed.value));
+  setDraft(parts[field].write(state.value.draft, Math.min(typed.value, max[field])));
   if (typed.over) shell.shake(field);
-  if (field === "hours" && shouldAdvance(typed.text)) focusField("minutes");
+  if (field === "hours" && shouldAdvance(typed.text, props.elapsed)) focusField("minutes");
 }
 
 function onFieldFocus(field: PickerField, e: FocusEvent) {
@@ -189,7 +212,7 @@ function onTypeKey(e: KeyboardEvent) {
   const dir = ARROWS[e.key];
   if (dir) {
     e.preventDefault();
-    setDraft(stepField(state.value.draft, field, dir, props.step));
+    setDraft(stepField(state.value.draft, field, dir, props.step, props.elapsed));
     syncTexts();
     return;
   }
@@ -237,7 +260,8 @@ onBeforeUnmount(() => {
   <PickerFrame
     ref="frame"
     class="tp"
-    :class="{ 'tp--station': station }"
+    v-bind="$attrs"
+    :class="{ 'tp--station': station, 'tp--duration': elapsed }"
     :label="label"
     :raised="shell.motion.grow > REST"
     :muted="disabled || blank"
@@ -245,7 +269,7 @@ onBeforeUnmount(() => {
     @keydown="onKeydown"
   >
     <template v-for="(part, field) in parts" :key="field">
-      <span v-if="field === 'minutes'" class="picker__sep tp__colon" aria-hidden="true">:</span>
+      <span v-if="field === 'minutes'" class="picker__sep tp__colon" aria-hidden="true">{{ elapsed ? 'h' : ':' }}</span>
       <div class="picker__seg picker__seg--num" :class="`tp__seg--${field}`">
         <input
           v-if="state.mode === 'type'"
@@ -255,7 +279,7 @@ onBeforeUnmount(() => {
           role="spinbutton"
           :aria-label="part.label"
           aria-valuemin="0"
-          :aria-valuemax="FIELD_MAX[field]"
+          :aria-valuemax="max[field]"
           :aria-valuenow="part.read(state.draft)"
           :value="texts[field]"
           @input="onInput(field, $event)"
@@ -270,7 +294,7 @@ onBeforeUnmount(() => {
           role="spinbutton"
           :aria-label="part.label"
           aria-valuemin="0"
-          :aria-valuemax="FIELD_MAX[field]"
+          :aria-valuemax="max[field]"
           :aria-valuenow="part.read(state.draft)"
           @pointerdown="part.wheel.onDown"
           @pointermove="part.wheel.onMove"
@@ -282,6 +306,8 @@ onBeforeUnmount(() => {
             <button
               v-for="slot in part.wheel.slots"
               :key="slot.step"
+              :disabled="slot.index < 0"
+              :style="slot.index < 0 ? { visibility: 'hidden' } : undefined"
               type="button"
               tabindex="-1"
               class="tp__wheel-num"
@@ -294,6 +320,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </template>
+    <span v-if="elapsed" class="picker__sep tp__colon" aria-hidden="true">m</span>
     <span class="picker__fill" />
     <span class="picker__gap" />
     <div class="picker__seg picker__seg--mode">
@@ -329,10 +356,11 @@ onBeforeUnmount(() => {
       class="picker__hit"
       :class="{ 'picker__hit--full': disabled }"
       :disabled="disabled"
-      :aria-label="`${label}, ${restText('hours')}:${restText('minutes')}`"
+      :aria-label="elapsed ? label + (blank ? ', unset' : ', ' + state.draft + ' minutes') : `${label}, ${restText('hours')}:${restText('minutes')}`"
       @click="open('type')"
     />
   </PickerFrame>
+  <p v-if="invalid" class="error-line" role="alert">Enter {{ allowZero ? "0 minutes" : "1 minute" }} to 168 hours. Minutes must be below 60.</p>
 </template>
 
 <style scoped>
@@ -475,6 +503,13 @@ onBeforeUnmount(() => {
 .tp--station .tp__wheel-num.far {
   font-size: var(--size-section);
 }
+.tp--duration .tp__seg--hours { width: calc(32px + ((100% - 112px) / 2 - 32px) * var(--wide)); }
+.tp--duration .tp__seg--minutes { width: calc(16px + ((100% - 112px) / 2 - 16px) * var(--wide)); }
+.tp--duration .tp__colon { width: var(--u-2); font-size: var(--size-body); color: var(--color-text-muted); }
+.tp--duration.tp--station { width: 100%; max-width: calc(28 * var(--unit)); min-width: 0; font-size: var(--size-title); }
+.tp--duration.tp--station .tp__seg--hours { width: calc(6 * var(--unit)); }
+.tp--duration.tp--station .tp__seg--minutes { width: var(--u-4); }
+.tp--duration.tp--station .tp__wheel-num.on { font-size: var(--size-title); }
 </style>
 
 <style scoped src="../../styles/shared/picker.css"></style>

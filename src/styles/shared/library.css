@@ -3,8 +3,8 @@
 .page {
   position: relative;
   display: grid;
-  grid-template-columns: calc(round(down, 44%, var(--grid)) - var(--gap)) minmax(0, 1fr);
-  gap: var(--gap);
+  grid-template-columns: calc(var(--list-width) - 2 * var(--side-gap)) minmax(0, 1fr);
+  gap: var(--side-gap);
   flex: 1;
   min-height: 0;
   min-width: 0;
@@ -15,12 +15,17 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: var(--color-surface);
+  background: transparent;
   border-radius: var(--radius-block);
   corner-shape: var(--corner-shape);
 }
 
 .card-body {
+  background: var(--color-surface);
+  border-bottom-left-radius: var(--radius-block);
+  border-bottom-right-radius: var(--radius-block);
+  corner-shape: var(--corner-shape);
+  overflow: hidden;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -30,6 +35,10 @@
 }
 
 .tree-head {
+  background: var(--color-surface);
+  border-top-left-radius: var(--radius-block);
+  border-top-right-radius: var(--radius-block);
+  corner-shape: var(--corner-shape);
   flex: 0 0 auto;
   padding: var(--u-1) var(--pad);
   font-size: var(--size-label);
@@ -46,20 +55,25 @@
   gap: var(--gap);
   flex: 0 0 auto;
   padding: var(--u-1) var(--pad);
-  border-top: 1px solid var(--color-border);
+  background: var(--color-surface);
+  margin-top: var(--side-gap);
+  border-radius: var(--radius-block);
+  corner-shape: var(--corner-shape);
+  padding: var(--gap);
+  justify-content: center;
 }
 
-.row {
-  align-items: center;
-  min-height: var(--u-4); /* list rows are 32, the developer's call (T25) */
-  padding: 0 var(--u-1);
-}
+.topic { font-weight: 700; }
+.row-link :deep(.lib-row__stat) { padding-left: var(--u-3); }
+.tree-scroll :deep(.empty-state .disc) { display: none; }
+.tree-scroll :deep(.empty-state) { padding-block: var(--pad); }
+.tree-foot .btn { flex: 1 0 auto; padding-inline: var(--gap); }
 
 .panel-layer {
   min-width: 0;
   position: relative;
   overflow: hidden auto;
-  scrollbar-width: thin;
+  min-height: 0;
   border-radius: var(--radius-block);
   corner-shape: var(--corner-shape);
   background: var(--color-surface);
@@ -77,6 +91,7 @@
 }
 
 .tree-scroll {
+  --library-row: calc(7 * var(--unit));
   position: relative;
   flex: 1 1 auto;
   width: 100%;
@@ -86,32 +101,13 @@
   overflow: auto;
   /* Inset 16 like the head, so the rows start on a line (T25). The box reaches 3px up into the
      head's gap, so the first tag's active ring (3px outside its chip) isn't cut (V3.4 T54). */
-  padding: 3px var(--pad) var(--u-1);
+  padding: 3px var(--gap) var(--gap) var(--pad);
   margin-top: -3px;
 }
 
-.tree-scroll::-webkit-scrollbar {
-  width: 4px;
-}
-
-.tree-scroll::-webkit-scrollbar-button {
-  display: none;
-  width: 0;
-  height: 0;
-}
-
-.tree-scroll::-webkit-scrollbar-thumb {
-  background: var(--color-text-muted);
-  border-radius: 999px;
-}
-
-.tree-scroll::-webkit-scrollbar-track {
-  background: transparent;
-  margin-block: calc(var(--radius-block) / 2);
-}
-
 .err {
-  margin: 0 var(--pad) var(--u-1);
+  background: var(--color-surface);
+  margin: 0;
 }
 
 /* Where a dragged row will go (V3.4 T55: moved here from the Tags view, shared by all three lists). */
@@ -149,7 +145,7 @@
   display: flex;
   align-items: center;
   gap: var(--u-1);
-  height: var(--u-4);
+  height: var(--library-row, 56px);
   padding: 0 var(--u-1);
   background: var(--color-bg);
   border-radius: var(--radius-control);

@@ -35,7 +35,8 @@ const emit = defineEmits<{ "update:modelValue": [value: T] }>();
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
   border-radius: var(--radius-control);
-  overflow: hidden;
+  padding: 2px;
+  gap: 2px;
   background: var(--color-bg);
   corner-shape: var(--corner-shape);
 }
@@ -45,9 +46,11 @@ const emit = defineEmits<{ "update:modelValue": [value: T] }>();
 }
 
 .segment-btn {
+  border-radius: var(--radius-control);
+  corner-shape: var(--corner-shape);
   border: none;
   background: transparent;
-  height: var(--control-h);
+  min-height: var(--u-4);
   padding: 0 var(--u-1);
   font: inherit;
   font-size: var(--size-body);
@@ -56,13 +59,11 @@ const emit = defineEmits<{ "update:modelValue": [value: T] }>();
   color: var(--color-text-muted);
 }
 
-.segment-btn + .segment-btn {
-  border-left: 1px solid var(--color-border);
-}
+
 
 .segment-btn.active {
-  background: var(--color-accent);
-  color: var(--color-on-accent);
+  background: var(--color-surface);
+  color: var(--color-text);
 }
 
 .segment-btn:hover:not(.active) {

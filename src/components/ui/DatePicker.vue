@@ -41,6 +41,7 @@ const FIELDS: readonly DateField[] = ["day", "month", "year"];
 const NAMES: Record<DateField, string> = { day: "Day", month: "Month", year: "Year" };
 const BLANK: Record<DateField, string> = { day: "DD", month: "MM", year: "YYYY" };
 const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
+const FILTER_WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 /** The open box (Q8, Q18): the field's width, 18 squares tall. */
 const HEIGHT = 288;
 const STATION_WIDTH = 16 * GRID_PX;
@@ -61,8 +62,8 @@ const props = withDefaults(
     disabled?: boolean;
     /** The other end of a range (the filter, Q6): only drawn, as shading. */
     other?: string | null;
-    /** `field` (a 32px field), or `station` (the date as text on a metro station, T59). */
-    look?: "field" | "station";
+    /** In the filter the calendar spans both columns below the From and To fields. */
+    look?: "field" | "station" | "filter";
     /** A station's rest text. */
     text?: string;
   }>(),
@@ -71,7 +72,10 @@ const props = withDefaults(
 
 const station = props.look === "station";
 
-const emit = defineEmits<{ "update:modelValue": [value: string] }>();
+const emit = defineEmits<{
+  "update:modelValue": [value: string];
+  "open-change": [open: boolean];
+}>();
 
 const frame = ref<InstanceType<typeof PickerFrame> | null>(null);
 const root = computed(() => frame.value?.root ?? null);
@@ -174,8 +178,9 @@ function open(field: DateField) {
   pageFrom.value = 0;
   state.value = openDate(props.modelValue, today.value, field);
   syncTexts();
-  measureShift();
+  if (props.look !== "filter") measureShift();
   shell.moveTo("open");
+  emit("open-change", true);
   void nextTick(() => focusPart(field));
 }
 
@@ -184,6 +189,7 @@ function close(how: "confirm" | "cancel", refocus: boolean) {
   const result = closeDate(state.value, how, props.modelValue, today.value);
   state.value = result.state;
   shell.end(refocus);
+  emit("open-change", false);
   if (result.emit !== undefined) emit("update:modelValue", result.emit);
 }
 
@@ -269,7 +275,7 @@ onBeforeUnmount(() => shell.stop());
   <PickerFrame
     ref="frame"
     class="dp"
-    :class="{ 'dp--station': station }"
+    :class="{ 'dp--station': station, 'dp--filter': look === 'filter' }"
     :label="label"
     :raised="shell.motion.grow > REST"
     :muted="disabled || blank"
@@ -349,7 +355,7 @@ onBeforeUnmount(() => shell.stop());
           </button>
         </div>
         <div class="dp__dow" aria-hidden="true">
-          <span v-for="(w, i) in WEEKDAYS" :key="i">{{ w }}</span>
+          <span v-for="(w, i) in look === 'filter' ? FILTER_WEEKDAYS : WEEKDAYS" :key="i">{{ w }}</span>
         </div>
         <div
           :key="state.view"
@@ -390,6 +396,8 @@ onBeforeUnmount(() => shell.stop());
    up by --shift-y only to stay inside its pane; the field row stays on top. */
 .dp {
   min-width: 176px;
+  --day-height: var(--u-3);
+  --week-gap: var(--gap);
   --box-top: calc(var(--grow) * var(--shift-y));
   --box-height: calc(32px + 256px * var(--grow));
   --row-pad: var(--u-1);
@@ -447,8 +455,8 @@ onBeforeUnmount(() => shell.stop());
 .dp__weeks {
   position: relative;
   display: grid;
-  grid-template-rows: repeat(6, var(--u-3));
-  row-gap: var(--u-1);
+  grid-template-rows: repeat(6, var(--day-height));
+  row-gap: var(--week-gap);
   animation: dp-page var(--dp-page-ms) var(--dp-page-ease);
 }
 @keyframes dp-page {
@@ -467,7 +475,7 @@ onBeforeUnmount(() => shell.stop());
 }
 .dp__day {
   position: relative;
-  height: var(--u-3);
+  height: var(--day-height);
   border: 0;
   padding: 0;
   background: transparent;
@@ -538,8 +546,8 @@ onBeforeUnmount(() => shell.stop());
   top: 0;
   left: 0;
   width: calc(100% / 7);
-  height: var(--u-3);
-  transform: translate(calc(var(--col) * 100%), calc(var(--row) * 32px));
+  height: var(--day-height);
+  transform: translate(calc(var(--col) * 100%), calc(var(--row) * (var(--day-height) + var(--week-gap))));
   transition: transform var(--dp-slide-ms) var(--dp-slide-ease);
 }
 /* Today (Q5): a Red bar just under its cell. */
@@ -567,6 +575,39 @@ onBeforeUnmount(() => shell.stop());
   --box-width: calc(100% + (var(--station-width) - 100%) * var(--grow));
   min-width: 0;
   width: max-content;
+}
+/* Keep the month inside the picker for focus and outside presses. Only its visible
+   box reaches across the label column. The input and tick stay in their row. */
+.dp--filter {
+  --box-height: var(--u-4);
+  --day-height: calc(5 * var(--unit));
+}
+.dp--filter :deep(.picker__box) { overflow: visible; }
+.dp--filter .dp__cal {
+  top: calc(100% + var(--next-field, 0px));
+  left: calc(-1 * var(--field-inset));
+  right: 0;
+  padding-top: calc(5 * var(--unit));
+  clip-path: inset(0 0 calc((1 - var(--grow)) * 100% - var(--gap)) 0);
+}
+.dp--filter .dp__head {
+  height: var(--u-4);
+  gap: var(--gap);
+  font-size: var(--size-section);
+}
+.dp--filter .dp__head span { order: -1; margin-right: auto; }
+.dp--filter .dp__nav { width: var(--u-4); height: var(--u-4); }
+.dp--filter .dp__dow { align-items: center; height: var(--u-3); font-weight: 700; }
+.dp--filter .dp__day:is(.on, .end-other) { font-weight: 700; }
+.dp--filter .dp__day:enabled:hover:not(.on, .end-other) {
+  background: var(--color-border);
+  border-radius: var(--radius-control);
+  corner-shape: var(--corner-shape);
+}
+@container (height < 560px) {
+  .dp--filter { --day-height: var(--u-4); --week-gap: 0px; }
+  .dp--filter .dp__cal { padding-top: var(--pad); }
+  .dp--filter .dp__day.today::after { top: auto; bottom: 0; }
 }
 .dp__text {
   font-size: var(--size-label);
