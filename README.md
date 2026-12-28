@@ -1,70 +1,119 @@
-# TimeTrackRecorder — Desktop
+# TimeTrackRecorder
 
-A local-first desktop time tracker. Activities sit on a vertical day timeline: a **Line** has a start and an end, a **Dot** marks a moment, and a **Doing** is a Line still running. The **Library** holds tags (a tree), templates and groups (reusable plans you build in a sandbox and insert into a day); **Settings** holds behaviour and data export / import. Everything is stored in a local SQLite file; nothing leaves the machine except the JSON files you export.
+TimeTrackRecorder is a desktop app for seeing where your day went. Draw activities on a vertical timeline, track them as they happen or mark a single moment. Your time log stays on your computer. No account is needed.
 
-Built with Tauri 2 (Rust shell) + Vue 3 + TypeScript + SQLite. Full stack and tooling: [`../TTR-Design/V3/platforms/Desktop/tech-stack.md`](../TTR-Design/V3/platforms/Desktop/tech-stack.md).
+![Home shows a morning run, breakfast, reading and work on a timeline, with an activity list on the left and time by category on the right.](./docs/screenshots/home.png)
 
-## Requirements
+*A morning with fictional data. At 11:45, the blue arrow shows that “Draw the route map” is still running.*
 
-- Node.js 24 and npm
-- The Rust toolchain (`rustup`, stable), for the Tauri shell
-- Microsoft WebView2 (Windows; usually already installed)
+## Quick Start 
+Require: 
+1. [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/)
+2. Rust
+3. Node.js 24
+4. Microsoft Edge WebView2. usually already installed.
 
-## Commands
-
-| Command | What it does |
-|---|---|
-| `npm install` | Install dependencies |
-| `npm run tauri dev` | Run the app (Vite dev server + the Rust shell) |
-| `npm run tauri build` | Build the installer |
-| `npm test` | Unit tests (Vitest; DB code runs on in-memory SQLite) |
-| `npm run check` | **The quality gate** — run before every commit (below) |
-| `npm run capture` / `npm run capture:diff` | Screenshot the app on a fixed fixture day / compare with the baseline (parity check) |
-
-`npm run check` runs, in order:
-
-1. `vue-tsc --noEmit` and `tsc --noEmit -p tsconfig.node.json` — types, including the Vite and Vitest configs
-2. `vite build` — compiles every Vue template (catches compiler errors `vue-tsc` passes, such as two `v-if` / `v-else` branches with one key)
-3. `npm run lint` — ESLint with Sonar rules (cognitive complexity ≤ 15); no suppressions
-4. `npm run dup` — jscpd duplication
-5. `npm run dead` — knip: unused files, exports and dependencies
-6. `npm run coverage` — tests with coverage
-7. `npm run ratchet` — coverage and duplication may not get worse (`ratchet.json`)
-8. `npm run audit:deps` — no high-severity advisory in shipped dependencies
-
-## Architecture
-
-```
-views/ + components/        Vue screens and widgets (Home, Library, Settings, the canvases, editors)
-        │
-composables/                stores and behaviour: one store per table (useActivities, usePlans,
-        │                   useCategories, …), the canvas shell, cameras, gestures
-        │
-lib/                        plain TypeScript, no Vue: timeline maths and canvas paint (timeline/),
-        │                   tag tree (categories/), usage filter, review summary, motion
-        │
-lib/db/   lib/sync/         SQL statements and reads; export / import bundle (JSON)
-        │
-Tauri                       SQL plugin (SQLite, migrations in src-tauri/migrations),
-                            db_batch (atomic multi-statement writes + backup), dialog, fs
+Check that Node.js, npm and Rust are ready
+```bat
+node --version
+npm --version
+cargo --version
+rustup show active-toolchain
 ```
 
-Rules the code keeps (details in the quality contract below): components talk to stores, never to `lib/db` directly; a store updates its own state from what a write returns (no reload after a write); every multi-row write is one atomic batch; product rules live in `lib` with tests.
 
-| Folder | Holds |
-|---|---|
-| `src/app/` | App shell, router |
-| `src/views/` | One file per screen |
-| `src/components/` | `Timeline/` (canvases, day rail, month picker), `Editor/`, `Library/`, `filter/`, `ui/` (shared pieces: TagPicker, SegmentControl, PopoverShell, SplitPane) |
-| `src/composables/` | Stores and reusable behaviour |
-| `src/lib/` | Pure logic and the DB / sync layer |
-| `src/styles/` | Design tokens, base styles, `shared/` style families |
-| `src-tauri/` | Rust shell, capabilities, migrations |
-| `tests/` | Vitest tests; `tests/support/` has the in-memory SQL plugin and canvas helpers |
-| `scripts/` | Parity capture, ratchet |
+Clone or download this repository. Open a terminal in the folder containing [package.json](./package.json) and run these commands in order.
+```sh
+npm install
+npm run tauri dev
+```
 
-## Design and process docs
+More - [Run from source on Windows](./DEVELOPMENT.md#run-from-source)
 
-- What the app does and how it looks, as built (the blueprint): [`../TTR-Design/V3/canon/INDEX.md`](../TTR-Design/V3/canon/INDEX.md)
-- Quality contract (the rules above, one core per family, the gate): [`../TTR-Design/V3/platforms/Desktop/quality-contract.md`](../TTR-Design/V3/platforms/Desktop/quality-contract.md); the reasons behind its rules are in the personal skill `quality-of-code`
-- Active task board: see [`../AGENTS.md`](../AGENTS.md) ("Source of truth")
+## Visual timeline
+
+Your meeting just finished and you forgot to start a timer. You can still record it.
+
+1. **Draw the meeting.** Drag from 09:00 to 09:40 and name the activity *Team meeting*.
+2. **Time the follow-up.** Start *Write notes* at 09:40 and stop it at 10:00.
+3. **Mark the moment.** Add a Dot at 10:00 for *Notes sent*. It marks the time without adding minutes to your day.
+
+<details>
+<summary>See the meeting details and notes</summary>
+
+Open *Team meeting* to check the times, add a tag or keep a checklist with the meeting notes.
+
+![The Team meeting editor shows a 40-minute activity with the Meetings tag.](./docs/screenshots/activity.png)
+![The meeting note records the chosen route. Sending the map to the team is still on the checklist.](./docs/screenshots/notes.png)
+
+</details>
+
+## Look back and plan ahead
+
+- **Follow a goal.** Set up a tracking calendar for *Reading* with a daily goal of 30 minutes. See which days you reached it and open any day to review the entries.
+- **Reuse a routine.** In the **Library**, create a **Template** for a recurring activity. For a whole routine, arrange activities on a separate timeline in the **Group** editor, then insert the group into your day as a plan.
+- **Organise your tags.** Nest *Meetings* and *Writing* under *Work* so you can find related tags together.
+
+<details>
+<summary>See daily totals and progress towards a reading goal</summary>
+
+Friday’s nine entries add up to five hours. Select Wednesday in the reading calendar to see how two short sessions took you past your 30-minute goal.
+
+![Friday’s breakdown shows five hours tracked, including 1 hour 20 minutes of design and 40 minutes of meetings.](./docs/screenshots/daily-review.png)
+![On Wednesday 25 November, 20 minutes on the train and 35 in the evening added up to 55 minutes of reading.](./docs/screenshots/reading-goal.png)
+
+</details>
+
+<details>
+<summary>See tags and templates in the Library</summary>
+
+Select *Writing* to find the notes you wrote after the meeting alongside earlier writing sessions.
+
+![The Writing tag under Work lists 20 activities with dates, start and end times, and durations.](./docs/screenshots/tags.png)
+
+Save a *Team meeting* template with the usual duration, tag and agenda ready for next week.
+
+![The Team meeting template includes a 40-minute duration, the Meetings tag and a weekly checklist.](./docs/screenshots/templates.png)
+
+</details>
+
+<details>
+<summary>See a saved routine and edit its timeline</summary>
+
+The *Studio morning* group fits five activities into two and a half hours.
+
+![The Groups library shows the Studio morning routine, its total duration and the time spent in each category.](./docs/screenshots/groups.png)
+
+Open the group to arrange the steps, from planning the day to reviewing the work with the team.
+
+![The Group editor shows planning, sketching, a coffee walk, writing and a team review on a single timeline.](./docs/screenshots/group-editor.png)
+
+</details>
+
+<details>
+<summary>See a Pomodoro writing session</summary>
+
+Preview four 25-minute writing sessions with five-minute breaks in between.
+
+![The Pomodoro builder shows four writing sessions and three breaks totalling 1 hour and 55 minutes.](./docs/screenshots/pomodoro.png)
+
+</details>
+
+## Your data
+
+TimeTrackRecorder stores your log in a local SQLite database. In **Settings**, you can change how the app behaves and export your log as a JSON file. Keep the file as a backup or import it on another computer. Your preferences stay on each device.
+
+<details>
+<summary>See timeline settings and backup options</summary>
+
+Choose **Draw** or **Precision** separately for Home and the Group editor.
+
+![Timeline settings show how to draw an activity with one drag or click once to add a Dot.](./docs/screenshots/timeline-settings.png)
+
+In **Data and backup**, export your log or choose whether to merge an imported log with your current entries or replace them.
+
+![Data and backup settings show the Export, Import (merge) and Import (replace) options.](./docs/screenshots/backup.png)
+
+</details>
+
+The [developer guide](./DEVELOPMENT.md) covers setup, testing and how the app is built.
